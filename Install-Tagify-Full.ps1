@@ -9,7 +9,7 @@
     Automates installation and updates for Spicetify CLI and Tagify custom app.
 #>
 
-$SCRIPT_VERSION = "1.0.36"
+$SCRIPT_VERSION = "1.0.37"
 
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -563,7 +563,8 @@ function Test-Paths {
     catch {
         Write-Log "Path test FAILED: $_" -ForegroundColor Red
         Write-Log "This indicates environment variables are not accessible in PowerShell context"
-        Write-ErrorAndExit "Environment configuration error: $_" -Step environment
+        Write-Log "Environment configuration error: $_"
+        Write-ErrorAndExit "Tagify setup couldn't find your Windows user folders. Restart your PC, then try again." -Step environment
     }
     Write-Log "=== DIAGNOSTIC TEST END ===" -ForegroundColor Cyan
 }
@@ -674,7 +675,7 @@ function Test-Prerequisites {
     # Check PowerShell version
     $PSMinVersion = [version]'5.1'
     if ($PSVersionTable.PSVersion -lt $PSMinVersion) {
-        Write-ErrorAndExit "PowerShell 5.1 or higher is required. You have PowerShell $($PSVersionTable.PSVersion).`n`nInstall:`nhttps://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows" -Step environment
+        Write-ErrorAndExit "This PC needs a newer Windows PowerShell (5.1 or later, you have $($PSVersionTable.PSVersion)) before Tagify can be set up. Run Windows Update, then try again." -Step environment
     }
     Write-Log "PowerShell $($PSVersionTable.PSVersion) is compatible"
     
@@ -692,7 +693,13 @@ function Test-Prerequisites {
     $spotifyPath = "$env:LOCALAPPDATA\Spotify"
     
     if (-not (Test-Path $spotifyPath)) {
-        Write-ErrorAndExit "Spotify not found at: $spotifyPath`nPlease install Spotify first from: https://www.spotify.com/download" -Step spotify_check
+        Write-Log "Spotify not found at: $spotifyPath"
+        $storeSpotify = $null
+        try { $storeSpotify = Get-AppxPackage -Name 'SpotifyAB.SpotifyMusic' -ErrorAction SilentlyContinue } catch { }
+        if ($storeSpotify) {
+            Write-ErrorAndExit "The Microsoft Store version of Spotify can't run Tagify. Uninstall it, download Spotify from spotify.com/download, open it and sign in, then try again. Your playlists and music come back as soon as you sign in." -Step spotify_check
+        }
+        Write-ErrorAndExit "Tagify works inside Spotify's desktop app. Download it from spotify.com/download, open it, sign in and leave it open for a minute, then try again." -Step spotify_check
     }
     
     Write-Log "Spotify found at: $spotifyPath"
@@ -1196,7 +1203,8 @@ function Install-SpicetifyCore {
     }
     catch {
         if ($script:GITHUB_RATE_LIMIT_MESSAGE) { Write-ErrorAndExit $script:GITHUB_RATE_LIMIT_MESSAGE -Step spicetify_install }
-        Write-ErrorAndExit "Failed to install Spicetify: $_" -Step spicetify_install
+        Write-Log "Failed to install Spicetify: $_"
+        Write-ErrorAndExit "Spicetify couldn't be downloaded. Check your internet, and turn off any VPN or firewall that blocks GitHub, then try again." -Step spicetify_install
     }
 }
 
@@ -1245,12 +1253,14 @@ function Install-Spicetify {
     
     $spicetifyExe = Get-SpicetifyPath
     if (-not $spicetifyExe) {
-        Write-ErrorAndExit "Spicetify installation verification failed: executable not found after installation" -Step spicetify_install
+        Write-Log "Spicetify installation verification failed: executable not found after installation"
+        Write-ErrorAndExit "Spicetify didn't finish installing. An antivirus app may have removed it. Choose Try again, or ask on Discord and we'll help." -Step spicetify_install
     }
     
     $installedVersion = Get-SpicetifyVersion
     if (-not $installedVersion) {
-        Write-ErrorAndExit "Spicetify installation verification failed: could not get version" -Step spicetify_install
+        Write-Log "Spicetify installation verification failed: could not get version"
+        Write-ErrorAndExit "Spicetify didn't start after it was installed. An antivirus app may be blocking it. Choose Try again, or ask on Discord and we'll help." -Step spicetify_install
     }
     
     Write-Log "Spicetify verified: $installedVersion"
@@ -1289,7 +1299,8 @@ function Install-CommunityRecoveryBootstrap {
 
     $extensionPath = Join-Path $TagifyDir "extension.js"
     if (-not (Test-Path $extensionPath)) {
-        Write-ErrorAndExit "Tagify extension.js is missing; automatic Community reconnection could not be installed" -Step tagify_install
+        Write-Log "Tagify extension.js is missing; automatic Community reconnection could not be installed"
+        Write-ErrorAndExit "The Tagify download is incomplete. Choose Try again, or ask on Discord and we'll help." -Step tagify_install
     }
     $source = [IO.File]::ReadAllText($extensionPath)
     $bootstrap = "globalThis.__tagifyInstallRecoveryKey=`"$recoveryKey`";`n"
@@ -1359,7 +1370,8 @@ function Download-TagifyRelease {
         Invoke-WebRequest -Uri $DownloadUrl -OutFile $zipPath -UseBasicParsing
         
         if (-not (Test-Path -LiteralPath $zipPath) -or (Get-Item -LiteralPath $zipPath).Length -eq 0) {
-            Write-ErrorAndExit "Downloaded file is missing or empty" -Step tagify_download
+            Write-Log "Downloaded file is missing or empty"
+            Write-ErrorAndExit "Tagify couldn't download. Check your internet, and turn off any VPN or firewall that blocks GitHub, then try again." -Step tagify_download
         }
         
         if ((Get-Item -LiteralPath $zipPath).Length -ne $asset.size -or (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash -ne $asset.digest.Substring(7)) { throw "The download did not pass verification. Try again." }
@@ -1377,7 +1389,8 @@ function Download-TagifyRelease {
     catch {
         Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
         if ($script:GITHUB_RATE_LIMIT_MESSAGE) { Write-ErrorAndExit $script:GITHUB_RATE_LIMIT_MESSAGE -Step tagify_download }
-        Write-ErrorAndExit "Failed to download Tagify: $_" -Step tagify_download
+        Write-Log "Failed to download Tagify: $_"
+        Write-ErrorAndExit "Tagify couldn't download. Check your internet, and turn off any VPN or firewall that blocks GitHub, then try again." -Step tagify_download
     }
 }
 
@@ -1425,7 +1438,8 @@ function Install-TagifyFiles {
                 Get-ChildItem -LiteralPath $TempDir | Copy-Item -Destination $tagifyDir -Recurse -Force
             }
             else {
-                Write-ErrorAndExit "No files found in downloaded archive" -Step tagify_install
+                Write-Log "No files found in downloaded archive"
+                Write-ErrorAndExit "The Tagify download is incomplete. Choose Try again, or ask on Discord and we'll help." -Step tagify_install
             }
         }
     }
@@ -1435,12 +1449,14 @@ function Install-TagifyFiles {
     
     # Verify installation
     if (-not (Test-Path $tagifyDir)) {
-        Write-ErrorAndExit "Tagify directory not found after installation" -Step tagify_install
+        Write-Log "Tagify directory not found after installation"
+        Write-ErrorAndExit "Tagify's files couldn't be saved. An antivirus app may have removed them. Choose Try again, or ask on Discord and we'll help." -Step tagify_install
     }
     
     $installedFileCount = (Get-ChildItem $tagifyDir -File -Recurse).Count
     if ($installedFileCount -eq 0) {
-        Write-ErrorAndExit "Tagify directory is empty after installation" -Step tagify_install
+        Write-Log "Tagify directory is empty after installation"
+        Write-ErrorAndExit "Tagify's files couldn't be saved. An antivirus app may have removed them. Choose Try again, or ask on Discord and we'll help." -Step tagify_install
     }
 
     Install-CommunityRecoveryBootstrap -TagifyDir $tagifyDir
@@ -1467,7 +1483,8 @@ function Set-SpicetifyTagifyConfiguration {
             # Get config path again after initialization
             $configFile = Get-SpicetifyConfigPath
             if (-not $configFile) {
-                Write-ErrorAndExit "Spicetify config still not found after initialization." -Step spicetify_config
+                Write-Log "Spicetify config still not found after initialization."
+                Write-ErrorAndExit "Spicetify's settings couldn't be created. Choose Try again, or ask on Discord and we'll help." -Step spicetify_config
             }
         }
         
@@ -1485,7 +1502,8 @@ function Set-SpicetifyTagifyConfiguration {
         Write-Log "Tagify added to Spicetify config"
     }
     catch {
-        Write-ErrorAndExit "Failed to configure Spicetify for Tagify: $_" -Step spicetify_config
+        Write-Log "Failed to configure Spicetify for Tagify: $_"
+        Write-ErrorAndExit "Tagify couldn't be added to Spicetify's settings. Choose Try again, or ask on Discord and we'll help." -Step spicetify_config
     }
 }
 
@@ -1510,14 +1528,14 @@ function Install-Tagify {
 #region System Control
 function Stop-SpotifyProcess {
     Set-SetupStep 'spotify_stop'
-    Write-UserProgress "Stopping Spotify..."
+    Write-UserProgress "Closing Spotify for a moment. Anything playing will stop."
     Write-Log "Managing Spotify process..." -ForegroundColor DarkMagenta
     
     $spotifyProcesses = Get-Process -Name "Spotify" -ErrorAction SilentlyContinue
     
     if ($spotifyProcesses) {
         Write-Log "Stopping Spotify ($($spotifyProcesses.Count)) processes..."
-        Show-Notification "Tagify Installer" "Stopping Spotify..."
+        Show-Notification "Tagify Installer" "Closing Spotify for a moment while Tagify is added."
         
         $spotifyProcesses | Stop-Process -Force -ErrorAction SilentlyContinue
         
@@ -1660,8 +1678,16 @@ function Assert-SpotifyCanBeBackedUp {
     param([string]$SpicetifyOutput)
 
     if ($SpicetifyOutput -match 'cannot be backed up at this state' -or $SpicetifyOutput -match 'Reinstall Spotify and try again') {
-        Write-ErrorAndExit "Spotify's app files need a fresh copy before Tagify can be added (Spotify cannot be backed up at this state). Reinstall Spotify from https://www.spotify.com/download, then run setup again. Your music and playlists stay in your Spotify account." -Step spotify_check
+        Write-Log "Spotify cannot be backed up at this state."
+        Write-ErrorAndExit "Spotify needs a fresh install before Tagify can be added. Download Spotify from spotify.com/download, install it over this copy, then try again. Your music and playlists stay in your account." -Step spotify_check
     }
+}
+
+function Stop-ApplyFailed {
+    param([string]$Detail)
+    # The raw Spicetify output stays in the log; people see what happened and what to do.
+    Write-Log "Spicetify apply failed: $Detail"
+    Write-ErrorAndExit "Tagify couldn't be added to this version of Spotify. Choose Try again. If it still fails, Spotify may have just updated: ask on Discord and we'll help." -Step apply
 }
 
 function Apply-SpicetifyConfiguration {
@@ -1671,12 +1697,12 @@ function Apply-SpicetifyConfiguration {
     )
     Set-SetupStep 'apply'
     
-    Write-UserProgress "Applying Spicetify patches..."
+    Write-UserProgress "Adding Tagify to Spotify..."
     Write-Log "Applying Spicetify patches..." -ForegroundColor Cyan
     
     # If this is after a Spicetify update, always do full 'spicetify restore backup apply'
     if ($ForceRestore) {
-        Write-UserProgress "Updating Spicetify patches..."
+        Write-UserProgress "Adding Tagify to this Spotify version..."
         Write-Log "Running: spicetify restore backup apply (post-update)"
         
         $result = Invoke-Spicetify -Arguments "restore backup apply"
@@ -1691,11 +1717,11 @@ function Apply-SpicetifyConfiguration {
             
             if (-not $result.Success) {
                 Assert-SpotifyCanBeBackedUp "$($result.Output)`n$($result.Error)"
-                Write-ErrorAndExit "Spicetify restore backup apply failed: $($result.Error)" -Step apply
+                Stop-ApplyFailed "restore backup apply: $($result.Error)"
             }
         }
         
-        Write-UserProgress "Spicetify patches updated"
+        Write-UserProgress "Tagify is added to Spotify"
         Write-Log "Spicetify restore backup apply successful"
         return
     }
@@ -1704,7 +1730,7 @@ function Apply-SpicetifyConfiguration {
     $result = Invoke-Spicetify -Arguments "apply"
     
     if ($result.Success) {
-        Write-UserProgress "Spicetify patches applied successfully"
+        Write-UserProgress "Tagify is added to Spotify"
         Write-Log "Spicetify apply successful"
         return
     }
@@ -1718,39 +1744,39 @@ function Apply-SpicetifyConfiguration {
         $combinedOutput -match 'Please run\s+"spicetify\s+restore\s+backup\s+apply"' -or
         $combinedOutput -match 'spotify is outdated') {
         
-        Write-UserProgress "Updating Spicetify patches..."
+        Write-UserProgress "Adding Tagify to this Spotify version..."
         Write-Log "Preprocessed data is outdated (detected from error message)" -ForegroundColor Yellow
         
         $result = Invoke-Spicetify -Arguments "restore backup apply"
         
         if (-not $result.Success) {
-            Write-ErrorAndExit "Spicetify restore backup apply failed: $($result.Error)" -Step apply
+            Stop-ApplyFailed "restore backup apply: $($result.Error)"
         }
         
-        Write-UserProgress "Spicetify patches updated"
+        Write-UserProgress "Tagify is added to Spotify"
         Write-Log "Spicetify restore backup apply successful"
         return
     }
     
     # Check for backup-related errors
     if ($combinedOutput -match 'backup' -or $combinedOutput -match 'Backup') {
-        Write-UserProgress "Repairing Spicetify configuration..."
+        Write-UserProgress "Fixing Spicetify's settings and trying again..."
         Write-Log "Apply failed with backup-related error, attempting: spicetify backup apply" -ForegroundColor Yellow
         
         $result = Invoke-Spicetify -Arguments "backup apply"
         
         if (-not $result.Success) {
             Assert-SpotifyCanBeBackedUp "$($result.Output)`n$($result.Error)"
-            Write-ErrorAndExit "Spicetify backup apply failed: $($result.Error)" -Step apply
+            Stop-ApplyFailed "backup apply: $($result.Error)"
         }
         
-        Write-UserProgress "Spicetify configuration repaired"
+        Write-UserProgress "Spicetify's settings are fixed"
         Write-Log "Spicetify backup apply successful"
         return
     }
     
     # Generic fallback for other apply failures - try backup apply
-    Write-UserProgress "Repairing Spicetify configuration..."
+    Write-UserProgress "Fixing Spicetify's settings and trying again..."
     Write-Log "Apply failed with error: $($result.Error)" -ForegroundColor Yellow
     Write-Log "Attempting fallback: spicetify backup apply"
     
@@ -1763,11 +1789,11 @@ function Apply-SpicetifyConfiguration {
         $result = Invoke-Spicetify -Arguments "apply"
         
         if (-not $result.Success) {
-            Write-ErrorAndExit "Spicetify apply failed after multiple attempts. Error: $($result.Error)" -Step apply
+            Stop-ApplyFailed "after multiple attempts: $($result.Error)"
         }
     }
     
-    Write-UserProgress "Spicetify configuration applied"
+    Write-UserProgress "Tagify is added to Spotify"
     Write-Log "Spicetify apply successful (after fallback)"
 }
 #endregion System Control
@@ -1854,7 +1880,7 @@ function Main {
             Write-Log " - $($op.Description)" -ForegroundColor Yellow
         }
 
-        Write-UserProgress "Stopping Spotify..."
+        Write-UserProgress "Closing Spotify for a moment..."
         Stop-SpotifyProcess
 
         # Execute actions
@@ -1866,14 +1892,15 @@ function Main {
         #     Apply-SpicetifyConfiguration
         # }
 
-        Write-UserProgress "Applying Spicetify configuration..."
+        Write-UserProgress "Adding Tagify to Spotify..."
         Apply-SpicetifyConfiguration
         
         # Final verification
         Write-UserProgress "Verifying installation..."
         $verificationPassed = Test-FinalInstallation
         if (-not $verificationPassed) {
-            Write-ErrorAndExit "Installation verification failed. Tagify may not be properly installed." -Step verification
+            Write-Log "Installation verification failed. Tagify may not be properly installed."
+            Write-ErrorAndExit "Setup finished, but Tagify didn't show up in Spotify. Choose Try again, or ask on Discord and we'll help." -Step verification
         }
 
         # Build completion summary from what was actually executed
