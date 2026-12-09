@@ -3,13 +3,13 @@
     Tagify Installer for Windows - Full installation of Spicetify & Tagify
 
 .VERSION
-    1.0.34
+    1.0.36
 
 .DESCRIPTION
     Automates installation and updates for Spicetify CLI and Tagify custom app.
 #>
 
-$SCRIPT_VERSION = "1.0.34"
+$SCRIPT_VERSION = "1.0.36"
 
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -23,6 +23,13 @@ $script:USER_LOG = ""
 $script:INSTALLATION_FAILED = $false
 $script:INSTALLATION_ACTION = "Unknown"
 $script:INSTALL_START_TIME = $null
+# Coarse setup steps for Tagify Manager's install statistics (failure_step). A fixed list: never a
+# path, user name or error text. On failure setup prints one "FAILURE_STEP: <step>" line, which the
+# Manager reads like the "PROGRESS:" lines. Keep in sync with InstallerAnalytics.ScriptFailureSteps.
+$script:FAILURE_STEPS = @('environment', 'permissions', 'github_access', 'spotify_check', 'state_check', 'spotify_stop', 'spicetify_install', 'tagify_download', 'tagify_install', 'spicetify_config', 'apply', 'verification')
+# The step running now; used when something fails without naming its step.
+$script:CURRENT_STEP = 'environment'
+$script:FAILURE_STEP = $null
 # GitHub's API allows 60 unsigned requests an hour per internet address. Each run reads the two
 # release records once and reuses them; the rate-limit message is kept so later steps can show it.
 $script:GITHUB_API_CACHE = @{}
@@ -271,12 +278,29 @@ function Write-Log {
 }
 
 
+function Set-SetupStep {
+    param([string]$Step)
+    if ($script:FAILURE_STEPS -contains $Step) { $script:CURRENT_STEP = $Step }
+}
+
+function Write-FailureStep {
+    # One line per run, in the same form as PROGRESS; the step comes from the fixed list only.
+    $step = if ($script:FAILURE_STEP) { $script:FAILURE_STEP } else { $script:CURRENT_STEP }
+    if ($script:FAILURE_STEPS -cnotcontains $step) { $step = 'unknown' }
+    Write-Information "FAILURE_STEP: $step" -InformationAction Continue
+}
+
 function Write-ErrorAndExit {
-    param([string]$Message)
+    param(
+        [string]$Message,
+        # One of $script:FAILURE_STEPS; anything else falls back to the step running now.
+        [string]$Step
+    )
 
     # Report the first, most specific failure once; outer handlers that catch the stop rethrow it.
     if (-not $script:INSTALLATION_FAILED) {
         $script:INSTALLATION_FAILED = $true
+        $script:FAILURE_STEP = if ($script:FAILURE_STEPS -ccontains $Step) { $Step } else { $script:CURRENT_STEP }
         $global:TAGIFY_INSTALL_EXIT_CODE = 1
         $global:TAGIFY_INSTALL_ERROR_MESSAGE = $Message
 
@@ -500,12 +524,12 @@ function Test-GitHubAccess {
         $details = Get-HttpErrorDetails $_
         if (-not $details.HasResponse) {
             Write-Log "GitHub could not be reached: $_"
-            Write-ErrorAndExit "Tagify setup couldn't reach GitHub (api.github.com), where Tagify downloads from. Check that you're connected to the internet. If you are, a firewall, antivirus, VPN or network filter may be blocking GitHub: allow github.com and api.github.com, or try another connection."
+            Write-ErrorAndExit "Tagify setup couldn't reach GitHub (api.github.com), where Tagify downloads from. Check that you're connected to the internet. If you are, a firewall, antivirus, VPN or network filter may be blocking GitHub: allow github.com and api.github.com, or try another connection." -Step github_access
         }
         # GitHub answered, so the connection works; the release checks below report anything else.
         Write-Log "GitHub answered the connection check with HTTP $($details.StatusCode)"
         if (Test-GitHubRateLimited $details) {
-            Write-ErrorAndExit (Get-GitHubRateLimitMessage -ResetEpoch $details.Reset)
+            Write-ErrorAndExit (Get-GitHubRateLimitMessage -ResetEpoch $details.Reset) -Step github_access
         }
         return
     }
@@ -514,7 +538,7 @@ function Test-GitHubAccess {
     Write-Log "Internet connection OK (GitHub API requests left this hour: $($core.remaining) of $($core.limit))"
     $needed = @($script:TAGIFY_RELEASE_URL, $script:SPICETIFY_RELEASE_URL | Where-Object { -not $script:GITHUB_API_CACHE.ContainsKey($_) }).Count
     if ($null -ne $core.remaining -and [long]$core.remaining -lt $needed) {
-        Write-ErrorAndExit (Get-GitHubRateLimitMessage -ResetEpoch $core.reset)
+        Write-ErrorAndExit (Get-GitHubRateLimitMessage -ResetEpoch $core.reset) -Step github_access
     }
 }
 #endregion GitHub API
@@ -539,7 +563,7 @@ function Test-Paths {
     catch {
         Write-Log "Path test FAILED: $_" -ForegroundColor Red
         Write-Log "This indicates environment variables are not accessible in PowerShell context"
-        Write-ErrorAndExit "Environment configuration error: $_"
+        Write-ErrorAndExit "Environment configuration error: $_" -Step environment
     }
     Write-Log "=== DIAGNOSTIC TEST END ===" -ForegroundColor Cyan
 }
@@ -623,7 +647,7 @@ function Test-Elevation {
     $runningUser = ($elevation.AccountName -split '\\')[-1]
     $desktopUser = ($elevation.DesktopAccountName -split '\\')[-1]
     if ($runningUser -and $desktopUser -and ($runningUser -ne $desktopUser)) {
-        Write-ErrorAndExit "Tagify Manager is running as a different Windows account ($($elevation.AccountName)) than the one you're signed in to ($($elevation.DesktopAccountName)), so Tagify would be set up for the wrong account. Close Tagify Manager and open it again by double-clicking it, without 'Run as administrator' and without entering another account's password."
+        Write-ErrorAndExit "Tagify Manager is running as a different Windows account ($($elevation.AccountName)) than the one you're signed in to ($($elevation.DesktopAccountName)), so Tagify would be set up for the wrong account. Close Tagify Manager and open it again by double-clicking it, without 'Run as administrator' and without entering another account's password." -Step permissions
     }
 
     if ($elevation.Unavoidable) {
@@ -632,7 +656,7 @@ function Test-Elevation {
         return
     }
 
-    Write-ErrorAndExit "Tagify Manager was opened as administrator, and Spicetify can't set up Spotify that way. Close Tagify Manager and open it again by double-clicking it (not right-click > 'Run as administrator', and not from another program or installer that's running as administrator). If it keeps happening: right-click Tagify Manager > Properties > Compatibility, untick 'Run this program as an administrator', then click OK."
+    Write-ErrorAndExit "Tagify Manager was opened as administrator, and Spicetify can't set up Spotify that way. Close Tagify Manager and open it again by double-clicking it (not right-click > 'Run as administrator', and not from another program or installer that's running as administrator). If it keeps happening: right-click Tagify Manager > Properties > Compatibility, untick 'Run this program as an administrator', then click OK." -Step permissions
 }
 
 function Get-SpicetifyArguments {
@@ -650,22 +674,25 @@ function Test-Prerequisites {
     # Check PowerShell version
     $PSMinVersion = [version]'5.1'
     if ($PSVersionTable.PSVersion -lt $PSMinVersion) {
-        Write-ErrorAndExit "PowerShell 5.1 or higher is required. You have PowerShell $($PSVersionTable.PSVersion).`n`nInstall:`nhttps://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows"
+        Write-ErrorAndExit "PowerShell 5.1 or higher is required. You have PowerShell $($PSVersionTable.PSVersion).`n`nInstall:`nhttps://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows" -Step environment
     }
     Write-Log "PowerShell $($PSVersionTable.PSVersion) is compatible"
     
+    Set-SetupStep 'permissions'
     Test-Elevation
     
     
     # Test internet connection
+    Set-SetupStep 'github_access'
     Test-GitHubAccess
 
     # Check Spotify installation
+    Set-SetupStep 'spotify_check'
     Write-Log "Verifying Spotify installation..."
     $spotifyPath = "$env:LOCALAPPDATA\Spotify"
     
     if (-not (Test-Path $spotifyPath)) {
-        Write-ErrorAndExit "Spotify not found at: $spotifyPath`nPlease install Spotify first from: https://www.spotify.com/download"
+        Write-ErrorAndExit "Spotify not found at: $spotifyPath`nPlease install Spotify first from: https://www.spotify.com/download" -Step spotify_check
     }
     
     Write-Log "Spotify found at: $spotifyPath"
@@ -970,6 +997,7 @@ function Get-SpicetifyConfigPath {
 
 #region System Analysis
 function Get-SystemState {
+    Set-SetupStep 'state_check'
     Write-Log "==========================================" -ForegroundColor Cyan
     Write-Log "ANALYZING SYSTEM STATE" -ForegroundColor Cyan
     Write-Log "==========================================" -ForegroundColor Cyan
@@ -978,7 +1006,7 @@ function Get-SystemState {
     $currentTagify = Get-InstalledTagifyVersion
     $latestTagifyInfo = Get-LatestTagifyVersion
     if (-not $latestTagifyInfo.Success -and $script:GITHUB_RATE_LIMIT_MESSAGE) {
-        Write-ErrorAndExit $script:GITHUB_RATE_LIMIT_MESSAGE
+        Write-ErrorAndExit $script:GITHUB_RATE_LIMIT_MESSAGE -Step github_access
     }
     $spicetifyState = Test-SpicetifyState
     
@@ -1105,6 +1133,7 @@ function Move-OldSpicetifyFolder {
 function Install-SpicetifyCore {
     [CmdletBinding()]
     param()
+    Set-SetupStep 'spicetify_install'
 
     Write-UserProgress "Downloading Spicetify..."
     Write-Log 'Installing/updating Spicetify...' -ForegroundColor DarkMagenta
@@ -1153,7 +1182,12 @@ function Install-SpicetifyCore {
             $path = "$path;$spicetifyFolderPath"
         }
         [Environment]::SetEnvironmentVariable('PATH', $path, $user)
-        $env:PATH = $path
+        # The rest of setup must run the copy just installed. An older copy elsewhere (an older installer's
+        # folder, or the one the Manager passed in TAGIFY_SPICETIFY_PATH) would otherwise keep being used,
+        # and applying Tagify with it failed until a second try. Keep the rest of this run's PATH (it holds
+        # the system folders too); the user PATH alone is only what Windows adds to it.
+        $env:PATH = "$spicetifyFolderPath;$env:PATH"
+        $env:TAGIFY_SPICETIFY_PATH = Join-Path $spicetifyFolderPath 'spicetify.exe'
         Write-Log "Added to PATH"
         
         Remove-Item -LiteralPath $archivePath -Force -ErrorAction 'SilentlyContinue'
@@ -1161,8 +1195,8 @@ function Install-SpicetifyCore {
         Write-Log 'Spicetify installation completed'
     }
     catch {
-        if ($script:GITHUB_RATE_LIMIT_MESSAGE) { Write-ErrorAndExit $script:GITHUB_RATE_LIMIT_MESSAGE }
-        Write-ErrorAndExit "Failed to install Spicetify: $_"
+        if ($script:GITHUB_RATE_LIMIT_MESSAGE) { Write-ErrorAndExit $script:GITHUB_RATE_LIMIT_MESSAGE -Step spicetify_install }
+        Write-ErrorAndExit "Failed to install Spicetify: $_" -Step spicetify_install
     }
 }
 
@@ -1211,12 +1245,12 @@ function Install-Spicetify {
     
     $spicetifyExe = Get-SpicetifyPath
     if (-not $spicetifyExe) {
-        Write-ErrorAndExit "Spicetify installation verification failed: executable not found after installation"
+        Write-ErrorAndExit "Spicetify installation verification failed: executable not found after installation" -Step spicetify_install
     }
     
     $installedVersion = Get-SpicetifyVersion
     if (-not $installedVersion) {
-        Write-ErrorAndExit "Spicetify installation verification failed: could not get version"
+        Write-ErrorAndExit "Spicetify installation verification failed: could not get version" -Step spicetify_install
     }
     
     Write-Log "Spicetify verified: $installedVersion"
@@ -1255,7 +1289,7 @@ function Install-CommunityRecoveryBootstrap {
 
     $extensionPath = Join-Path $TagifyDir "extension.js"
     if (-not (Test-Path $extensionPath)) {
-        Write-ErrorAndExit "Tagify extension.js is missing; automatic Community reconnection could not be installed"
+        Write-ErrorAndExit "Tagify extension.js is missing; automatic Community reconnection could not be installed" -Step tagify_install
     }
     $source = [IO.File]::ReadAllText($extensionPath)
     $bootstrap = "globalThis.__tagifyInstallRecoveryKey=`"$recoveryKey`";`n"
@@ -1303,6 +1337,7 @@ function Install-ManagerAnalyticsOffer {
 function Download-TagifyRelease {
     [CmdletBinding()]
     param([string]$DownloadUrl)
+    Set-SetupStep 'tagify_download'
     
     Write-UserProgress "Downloading Tagify..."
     Write-Log "Downloading Tagify..." -ForegroundColor DarkMagenta
@@ -1324,7 +1359,7 @@ function Download-TagifyRelease {
         Invoke-WebRequest -Uri $DownloadUrl -OutFile $zipPath -UseBasicParsing
         
         if (-not (Test-Path -LiteralPath $zipPath) -or (Get-Item -LiteralPath $zipPath).Length -eq 0) {
-            Write-ErrorAndExit "Downloaded file is missing or empty"
+            Write-ErrorAndExit "Downloaded file is missing or empty" -Step tagify_download
         }
         
         if ((Get-Item -LiteralPath $zipPath).Length -ne $asset.size -or (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash -ne $asset.digest.Substring(7)) { throw "The download did not pass verification. Try again." }
@@ -1341,8 +1376,8 @@ function Download-TagifyRelease {
     }
     catch {
         Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
-        if ($script:GITHUB_RATE_LIMIT_MESSAGE) { Write-ErrorAndExit $script:GITHUB_RATE_LIMIT_MESSAGE }
-        Write-ErrorAndExit "Failed to download Tagify: $_"
+        if ($script:GITHUB_RATE_LIMIT_MESSAGE) { Write-ErrorAndExit $script:GITHUB_RATE_LIMIT_MESSAGE -Step tagify_download }
+        Write-ErrorAndExit "Failed to download Tagify: $_" -Step tagify_download
     }
 }
 
@@ -1352,6 +1387,7 @@ function Install-TagifyFiles {
         [Parameter(Mandatory = $true)]
         [string]$TempDir
     )
+    Set-SetupStep 'tagify_install'
 
     Write-UserProgress "Installing Tagify files..."
     Write-Log "Installing Tagify files..." -ForegroundColor DarkMagenta
@@ -1389,7 +1425,7 @@ function Install-TagifyFiles {
                 Get-ChildItem -LiteralPath $TempDir | Copy-Item -Destination $tagifyDir -Recurse -Force
             }
             else {
-                Write-ErrorAndExit "No files found in downloaded archive"
+                Write-ErrorAndExit "No files found in downloaded archive" -Step tagify_install
             }
         }
     }
@@ -1399,12 +1435,12 @@ function Install-TagifyFiles {
     
     # Verify installation
     if (-not (Test-Path $tagifyDir)) {
-        Write-ErrorAndExit "Tagify directory not found after installation"
+        Write-ErrorAndExit "Tagify directory not found after installation" -Step tagify_install
     }
     
     $installedFileCount = (Get-ChildItem $tagifyDir -File -Recurse).Count
     if ($installedFileCount -eq 0) {
-        Write-ErrorAndExit "Tagify directory is empty after installation"
+        Write-ErrorAndExit "Tagify directory is empty after installation" -Step tagify_install
     }
 
     Install-CommunityRecoveryBootstrap -TagifyDir $tagifyDir
@@ -1415,6 +1451,7 @@ function Install-TagifyFiles {
 }
 
 function Set-SpicetifyTagifyConfiguration {
+    Set-SetupStep 'spicetify_config'
     Write-UserProgress "Configuring Tagify..."
     Write-Log "Configuring Spicetify for Tagify..." -ForegroundColor DarkMagenta
     
@@ -1430,7 +1467,7 @@ function Set-SpicetifyTagifyConfiguration {
             # Get config path again after initialization
             $configFile = Get-SpicetifyConfigPath
             if (-not $configFile) {
-                Write-ErrorAndExit "Spicetify config still not found after initialization."
+                Write-ErrorAndExit "Spicetify config still not found after initialization." -Step spicetify_config
             }
         }
         
@@ -1448,7 +1485,7 @@ function Set-SpicetifyTagifyConfiguration {
         Write-Log "Tagify added to Spicetify config"
     }
     catch {
-        Write-ErrorAndExit "Failed to configure Spicetify for Tagify: $_"
+        Write-ErrorAndExit "Failed to configure Spicetify for Tagify: $_" -Step spicetify_config
     }
 }
 
@@ -1472,6 +1509,7 @@ function Install-Tagify {
 
 #region System Control
 function Stop-SpotifyProcess {
+    Set-SetupStep 'spotify_stop'
     Write-UserProgress "Stopping Spotify..."
     Write-Log "Managing Spotify process..." -ForegroundColor DarkMagenta
     
@@ -1622,7 +1660,7 @@ function Assert-SpotifyCanBeBackedUp {
     param([string]$SpicetifyOutput)
 
     if ($SpicetifyOutput -match 'cannot be backed up at this state' -or $SpicetifyOutput -match 'Reinstall Spotify and try again') {
-        Write-ErrorAndExit "Spotify's app files need a fresh copy before Tagify can be added (Spotify cannot be backed up at this state). Reinstall Spotify from https://www.spotify.com/download, then run setup again. Your music and playlists stay in your Spotify account."
+        Write-ErrorAndExit "Spotify's app files need a fresh copy before Tagify can be added (Spotify cannot be backed up at this state). Reinstall Spotify from https://www.spotify.com/download, then run setup again. Your music and playlists stay in your Spotify account." -Step spotify_check
     }
 }
 
@@ -1631,6 +1669,7 @@ function Apply-SpicetifyConfiguration {
         [Parameter(Mandatory = $false)]
         [bool]$ForceRestore = $false
     )
+    Set-SetupStep 'apply'
     
     Write-UserProgress "Applying Spicetify patches..."
     Write-Log "Applying Spicetify patches..." -ForegroundColor Cyan
@@ -1652,7 +1691,7 @@ function Apply-SpicetifyConfiguration {
             
             if (-not $result.Success) {
                 Assert-SpotifyCanBeBackedUp "$($result.Output)`n$($result.Error)"
-                Write-ErrorAndExit "Spicetify restore backup apply failed: $($result.Error)"
+                Write-ErrorAndExit "Spicetify restore backup apply failed: $($result.Error)" -Step apply
             }
         }
         
@@ -1685,7 +1724,7 @@ function Apply-SpicetifyConfiguration {
         $result = Invoke-Spicetify -Arguments "restore backup apply"
         
         if (-not $result.Success) {
-            Write-ErrorAndExit "Spicetify restore backup apply failed: $($result.Error)"
+            Write-ErrorAndExit "Spicetify restore backup apply failed: $($result.Error)" -Step apply
         }
         
         Write-UserProgress "Spicetify patches updated"
@@ -1702,7 +1741,7 @@ function Apply-SpicetifyConfiguration {
         
         if (-not $result.Success) {
             Assert-SpotifyCanBeBackedUp "$($result.Output)`n$($result.Error)"
-            Write-ErrorAndExit "Spicetify backup apply failed: $($result.Error)"
+            Write-ErrorAndExit "Spicetify backup apply failed: $($result.Error)" -Step apply
         }
         
         Write-UserProgress "Spicetify configuration repaired"
@@ -1724,7 +1763,7 @@ function Apply-SpicetifyConfiguration {
         $result = Invoke-Spicetify -Arguments "apply"
         
         if (-not $result.Success) {
-            Write-ErrorAndExit "Spicetify apply failed after multiple attempts. Error: $($result.Error)"
+            Write-ErrorAndExit "Spicetify apply failed after multiple attempts. Error: $($result.Error)" -Step apply
         }
     }
     
@@ -1735,6 +1774,7 @@ function Apply-SpicetifyConfiguration {
 
 #region Verification
 function Test-FinalInstallation {
+    Set-SetupStep 'verification'
     Write-UserProgress "Verifying installation..."
     Write-Log "==========================================" -ForegroundColor Magenta
     Write-Log "VERIFYING INSTALLATION" -ForegroundColor Magenta
@@ -1833,7 +1873,7 @@ function Main {
         Write-UserProgress "Verifying installation..."
         $verificationPassed = Test-FinalInstallation
         if (-not $verificationPassed) {
-            Write-ErrorAndExit "Installation verification failed. Tagify may not be properly installed."
+            Write-ErrorAndExit "Installation verification failed. Tagify may not be properly installed." -Step verification
         }
 
         # Build completion summary from what was actually executed
@@ -1869,6 +1909,7 @@ function Main {
         Write-Log "- Log file: $script:USER_LOG" -ForegroundColor Red
         Write-Log "==========================================" -ForegroundColor Red
         
+        Write-FailureStep
         Write-UserProgress "Installation failed"
         Finalize-Log 1
     }
