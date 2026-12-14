@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions and help
+    url: https://discord.gg/C4qbPUbBKV
+    about: The Tagify Discord is the quickest place to get help.
+  - name: Ideas and feature requests
+    url: https://tagify.fm/discussion
+    about: Post ideas on the Community Discussion board, where others can upvote them.
