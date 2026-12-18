@@ -55,7 +55,7 @@ function Harness({ onAddCommunityTags }: { onAddCommunityTags?: (uri: string, ta
   const filters = useFilterState("tracks");
   return (
     <TrackList
-      tracks={{ [SONG]: { name: "What A Wonderful World", artists: "Louis Armstrong", rating: 5, energy: 0, bpm: null, tagIds: ["house"], dateModified: 1 } }}
+      tracks={{ [SONG]: { name: "What A Gentle Morning", artists: "Otis Marlowe", rating: 5, energy: 0, bpm: null, tagIds: ["house"], dateModified: 1 } }}
       taxonomy={taxonomy}
       includeTagClauses={filters.includeTagClauses}
       clauseConnectors={filters.clauseConnectors}
@@ -128,7 +128,7 @@ describe("TrackList: other members' tags on a row", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(analytics.record).toHaveBeenCalledWith("track_list_others_opened");
 
-    const panel = await screen.findByRole("region", { name: "Other members' tags on What A Wonderful World" });
+    const panel = await screen.findByRole("region", { name: "Other members' tags on What A Gentle Morning" });
     expect(entity.lookup).toHaveBeenCalledWith("track", "songWithOthers0");
     // Ana rated 4.5 and Sam 5; the member's own contribution is left out.
     expect(await within(panel).findByText("@ana")).toBeInTheDocument();
@@ -137,24 +137,24 @@ describe("TrackList: other members' tags on a row", () => {
     expect(within(panel).getByText(/4\.8 average · 2 ratings/)).toBeInTheDocument();
 
     // The song already has House; Night isn't in the library yet, so it's marked new.
-    expect(within(panel).getByRole("button", { name: "House added to What A Wonderful World" })).toBeDisabled();
-    const night = within(panel).getByRole("button", { name: "Add Night to What A Wonderful World" });
+    expect(within(panel).getByRole("button", { name: "House added to What A Gentle Morning" })).toBeDisabled();
+    const night = within(panel).getByRole("button", { name: "Add Night to What A Gentle Morning" });
     expect(within(panel).getByRole("button", { name: "See music tagged Night on tagify.fm" })).toHaveTextContent("new");
     // The library has no Mood category, so Night would go in From Community.
     expect(night).toHaveAttribute("title", expect.stringContaining("goes in From Community"));
 
-    await user.click(within(panel).getByRole("button", { name: "Add Jazz to What A Wonderful World" }));
+    await user.click(within(panel).getByRole("button", { name: "Add Jazz to What A Gentle Morning" }));
     expect(onAdd).toHaveBeenCalledWith(SONG, [others.tags[1]]);
     // Jazz is already in the library; Night isn't.
     expect(analytics.record).toHaveBeenCalledWith("track_list_members_tag_added", { members_add: "tag", new_to_library: "no" });
-    expect(within(panel).getByRole("button", { name: "Jazz added to What A Wonderful World" })).toBeDisabled();
+    expect(within(panel).getByRole("button", { name: "Jazz added to What A Gentle Morning" })).toBeDisabled();
 
     // Tags are added one at a time; there's no Add all.
     expect(within(panel).queryByRole("button", { name: /Add all|All added/ })).not.toBeInTheDocument();
     await user.click(night);
     expect(onAdd).toHaveBeenLastCalledWith(SONG, [others.tags[2]]);
     expect(analytics.record).toHaveBeenLastCalledWith("track_list_members_tag_added", { members_add: "tag", new_to_library: "yes" });
-    expect(within(panel).getByRole("button", { name: "Night added to What A Wonderful World" })).toBeDisabled();
+    expect(within(panel).getByRole("button", { name: "Night added to What A Gentle Morning" })).toBeDisabled();
 
     // The name opens the tag's page instead of adding it.
     const open = vi.spyOn(window, "open").mockReturnValue(null);
@@ -195,10 +195,10 @@ describe("TrackList: other members' tags on a row", () => {
     const panel = await screen.findByRole("region", { name: /Other members' tags/ });
 
     expect(await within(panel).findByText(/Community can't be reached right now\. Tagged by @ana, @sam/)).toBeInTheDocument();
-    await user.click(within(panel).getByRole("button", { name: "Add Jazz to What A Wonderful World" }));
+    await user.click(within(panel).getByRole("button", { name: "Add Jazz to What A Gentle Morning" }));
     expect(analytics.record).not.toHaveBeenCalledWith("track_list_members_tag_added", expect.anything());
     expect(within(panel).getByRole("alert")).toHaveTextContent("Your account changed. Reopen your music before adding tags.");
-    expect(within(panel).getByRole("button", { name: "Add Jazz to What A Wonderful World" })).toBeEnabled();
+    expect(within(panel).getByRole("button", { name: "Add Jazz to What A Gentle Morning" })).toBeEnabled();
   });
 });
 

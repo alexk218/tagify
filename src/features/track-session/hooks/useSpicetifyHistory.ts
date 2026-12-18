@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { spotifyService } from "@/services/SpotifyService";
 import { SpicetifyHistoryLocation, SpotifyTrack } from "@/types/SpotifyTypes";
 import {
@@ -23,14 +23,18 @@ function isHistoryListenAvailable(): boolean {
 export function useSpicetifyHistory({
   setIsMultiTagging,
   setMultiTagTracks,
-  setLockedTrack,
   setIsLocked,
   setLockedMultiTrackUri,
+  selectTrack,
   onSelectTrack,
   onSelectPlaylist,
   onSelectArtist,
   onEditSmartPlaylist,
 }: UseSpicetifyHistoryProps) {
+  // The listener below lives for the whole session; it must pick songs with the latest library.
+  const selectTrackRef = useRef(selectTrack);
+  selectTrackRef.current = selectTrack;
+
   useEffect(() => {
     let selectionRevision = 0;
     let controller = new AbortController();
@@ -91,28 +95,9 @@ export function useSpicetifyHistory({
 
       if (trackUri) {
         onSelectTrack?.();
-
-        try {
-          if (trackUri.startsWith("spotify:local:")) {
-            setLockedTrack(createLocalSpotifyTrack(trackUri));
-            setIsLocked(true);
-            leaveBulkTagging();
-            return;
-          }
-
-          const trackData = await spotifyService.getTrack(trackUri, signal);
-
-          if (revision !== selectionRevision) return;
-          if (trackData) {
-            setLockedTrack(createSpotifyTrackFromTrackInfo(trackUri, trackData));
-            setIsLocked(true);
-            leaveBulkTagging();
-          }
-        } catch (error) {
-          if (signal.aborted) return;
-          console.error("Tagify: Error loading track from URI parameter:", error);
-          Spicetify.showNotification("Error loading track for tagging", true);
-        }
+        // Like picking the song in the list: a song in the library shows right away from its saved
+        // details, even when Spotify is slow or paused.
+        await selectTrackRef.current(trackUri, undefined, { fromLink: true, onShown: leaveBulkTagging, signal });
         return;
       }
 

@@ -42,11 +42,11 @@ describe("What do you listen to? on desktop", () => {
     expect(ask({ taxonomy: edited })).toBe(false);
   });
 
-  it("Skip leaves Moods and moments, the same 40 tags as Community's set", () => {
+  it("Skip leaves Moods and moments, the same 48 tags as Community's set", () => {
     const { taxonomy, packs } = tasteQuestionTaxonomy(starter(), [], true);
     expect(packs).toEqual([]);
     expect(categoryNames(taxonomy)).toEqual(["Mood & Energy", "Usage & Context"]);
-    expect(tagCount(taxonomy)).toBe(40);
+    expect(tagCount(taxonomy)).toBe(48);
     // The kept categories keep the starter tags' IDs.
     for (const id of taxonomy.categoryOrder) expect(defaultTagData.taxonomy.categoriesById[id]).toBeDefined();
     for (const id of Object.keys(taxonomy.tagsById)) expect(defaultTagData.taxonomy.tagsById[id]?.name).toBe(taxonomy.tagsById[id].name);
@@ -56,7 +56,7 @@ describe("What do you listen to? on desktop", () => {
     const { taxonomy, packs } = tasteQuestionTaxonomy(starter(), ["metal", "pop"], true);
     expect(packs.map((pack) => pack.key)).toEqual(["metal", "pop"]);
     expect(categoryNames(taxonomy)).toEqual(["Mood & Energy", "Usage & Context", "Genre & Style"]);
-    expect(tagCount(taxonomy)).toBe(40 + 11 + 10);
+    expect(tagCount(taxonomy)).toBe(48 + 16 + 16);
     // Untouched, it can still take an account's tags when the person signs in later.
     expect(hasCustomTaxonomy(taxonomy)).toBe(false);
     expect(classifyLocalReplica({ taxonomy, tracks: {}, playlists: {}, artists: {} }, KNOWN_STARTER_TAXONOMIES, null)).toBe("fresh-default");

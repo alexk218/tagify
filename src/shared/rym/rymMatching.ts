@@ -12,7 +12,7 @@ export const normalizeRymIdentity = (value: string): string =>
 
 /**
  * Compares names the way people read them: accents, punctuation, spacing and "&"/"and" are ignored,
- * so "Hardwired...to Self-Destruct" equals "Hardwired…To Self-Destruct" and "Voïvod" equals "Voivod".
+ * so "Wired...to Self-Repair" equals "Wired…To Self-Repair" and "Morvïn" equals "Morvin".
  */
 export const looseRymKey = (value: string): string =>
   value.normalize("NFKD").replace(/\p{M}/gu, "").toLocaleLowerCase("en")
@@ -73,7 +73,7 @@ function similarity(left: string, right: string): number {
 
 const numbers = (key: string): string => key.match(/\d+/g)?.join(" ") ?? "";
 
-/** Best similarity between any forms of the two titles; numbers must agree ("Woodstock 94" is not "Woodstock '99"). */
+/** Best similarity between any forms of the two titles; numbers must agree ("Summerfest 94" is not "Summerfest '99"). */
 function titleSimilarity(release: string, candidate: string): number {
   const candidateKeys = titleKeys(candidate);
   return Math.max(0, ...titleKeys(release).flatMap((key) => candidateKeys.map((other) => numbers(key) === numbers(other) ? similarity(key, other) : 0)));

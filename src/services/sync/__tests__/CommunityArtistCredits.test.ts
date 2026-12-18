@@ -22,11 +22,11 @@ function sources(overrides: Partial<ArtistCreditSources> = {}, budget = Number.P
 describe("artist credits Tagify sends Community", () => {
   it("keeps real Spotify artists with one-line names, in Spotify's order, without repeats", () => {
     expect(artistCredits([
-      artist(1, "  Daft\nPunk "), artist(1, "Again"), { uri: "spotify:track:abc", name: "Not an artist" },
-      artist(2, "   "), artist(3, "Pharrell Williams"),
+      artist(1, "  Chrome\nLagoon "), artist(1, "Again"), { uri: "spotify:track:abc", name: "Not an artist" },
+      artist(2, "   "), artist(3, "Darnell Hughes"),
     ])).toEqual([
-      { providerId: id("artist", 1), name: "Daft Punk" },
-      { providerId: id("artist", 3), name: "Pharrell Williams" },
+      { providerId: id("artist", 1), name: "Chrome Lagoon" },
+      { providerId: id("artist", 3), name: "Darnell Hughes" },
     ]);
     expect(artistCredits(Array.from({ length: 25 }, (_, index) => artist(index)))).toHaveLength(20);
   });

@@ -31,7 +31,7 @@ it("adds 250 songs with one membership read and three bounded writes", async () 
   const add = vi.spyOn(api, "add").mockResolvedValue(undefined);
   const uris = Array.from({ length: 250 }, (_, i) => `spotify:track:${i}`);
   const result = await spotifyApiService.updatePlaylistTracks("batch", uris, []);
-  expect(result).toEqual({ success: true, added: uris, removed: [] });
+  expect(result).toEqual({ success: true, added: uris, removed: [], alreadyPresent: [] });
   expect(read).toHaveBeenCalledTimes(1);
   expect(add.mock.calls.map(call => (call[1] as string[]).length)).toEqual([100, 100, 50]);
 });
@@ -41,7 +41,7 @@ it("stops a write pass after a failed batch, retaining only confirmed additions"
   const add = vi.spyOn(api, "add").mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("offline"));
   const uris = Array.from({ length: 250 }, (_, i) => `spotify:track:${i}`);
   const result = await spotifyApiService.updatePlaylistTracks("failure", uris, []);
-  expect(result).toEqual({ success: false, added: uris.slice(0, 100), removed: [] });
+  expect(result).toEqual({ success: false, added: uris.slice(0, 100), removed: [], alreadyPresent: [] });
   expect(add).toHaveBeenCalledTimes(2);
 });
 it("rejects repeated playlist pagination without returning incomplete membership", async () => {
@@ -72,7 +72,7 @@ it("does not mark partially removed duplicate songs as completely removed", asyn
   api.getContents.mockResolvedValue({ items: Array.from({ length: 150 }, (_, i) => ({ uri: "spotify:track:duplicate", uid: String(i) })) });
   api.remove = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("offline"));
   const result = await spotifyApiService.updatePlaylistTracks("duplicates", [], ["spotify:track:duplicate"], ["spotify:track:duplicate"]);
-  expect(result).toEqual({ success: false, added: [], removed: [] });
+  expect(result).toEqual({ success: false, added: [], removed: [], alreadyPresent: [] });
 });
 
 it("never shares a pre-write read with a post-write confirmation", async () => {

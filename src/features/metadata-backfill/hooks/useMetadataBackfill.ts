@@ -5,8 +5,9 @@ import { spotifyService } from "@/services/SpotifyService";
 import { spotifyApiService } from "@/services/SpotifyApiService";
 import { audioFeaturesService } from "@/services/AudioFeaturesService";
 import { storageService } from "@/services/storage";
-import { ArtistData, PlaylistData, TrackData } from "@/types/tagData";
+import { ArtistData, PlaylistData, TagDataStructure, TrackData } from "@/types/tagData";
 import { normalizeCamelotKey } from "@/utils/camelotKey";
+import { noteUnannouncedPageWrites } from "@/features/tag-data";
 import { withPlaylistMetadata } from "@/features/tag-data";
 import { withArtistMetadata } from "@/features/tag-data";
 
@@ -21,6 +22,8 @@ export interface RunMetadataBackfillOptions {
   batchDelayMs?: number;
   maxTracksPerRun?: number;
   onProgress?: (progress: MetadataBackfillProgress) => void;
+  /** The saved library exactly as just read, so the run doesn't read it again. Never changed. */
+  library?: TagDataStructure;
 }
 
 export interface UseMetadataBackfillOptions {
@@ -60,6 +63,31 @@ function isMissingEntityName(
   placeholder: string,
 ): boolean {
   return !name || name.trim().toLowerCase() === placeholder.toLowerCase();
+}
+
+/**
+ * Albums, playlists or artists still without a name, the ones never looked up
+ * first. Spotify can't name some (deleted or private playlists, withdrawn
+ * albums); before, they took every lookup at each start ahead of anything new,
+ * so an album tagged on Community stayed "Unknown Album" for good (#1951).
+ * Each is looked up at most MAX_BACKFILL_ATTEMPTS times.
+ */
+function unnamedNeverTriedFirst<T extends { name?: string; backfillAttempts?: number }>(
+  records: Record<string, T>,
+  placeholder: (uri: string) => string,
+): Array<[string, T]> {
+  return Object.entries(records)
+    .filter(([uri, record]) => isMissingEntityName(record.name, placeholder(uri)) && (record.backfillAttempts || 0) < MAX_BACKFILL_ATTEMPTS)
+    .sort(([, left], [, right]) => (left.backfillAttempts || 0) - (right.backfillAttempts || 0));
+}
+
+function withNameLookupMissed<T extends { backfillAttempts?: number }>(record: T): T {
+  return { ...record, backfillAttempts: (record.backfillAttempts || 0) + 1 };
+}
+
+function withoutNameLookupCount<T extends { backfillAttempts?: number }>(record: T): T {
+  const { backfillAttempts: _done, ...rest } = record;
+  return rest as T;
 }
 
 /**
@@ -130,7 +158,7 @@ export function runMetadataBackfillOnce(options: RunMetadataBackfillOptions = {}
   return sessionBackfillPromises.get(key)!;
 }
 
-export async function runMetadataBackfill({ batchDelayMs = 1000, maxTracksPerRun = 50, onProgress }: RunMetadataBackfillOptions = {}): Promise<number> {
+export async function runMetadataBackfill({ batchDelayMs = 1000, maxTracksPerRun = 50, onProgress, library }: RunMetadataBackfillOptions = {}): Promise<number> {
   if (!storageService.isReady()) {
     await storageService.initialize();
   }
@@ -145,7 +173,7 @@ export async function runMetadataBackfill({ batchDelayMs = 1000, maxTracksPerRun
     return 0;
   }
 
-  const tagData = await storageService.loadAll();
+  const tagData = library ?? await storageService.loadAll();
   if (!tagData) {
     return 0;
   }
@@ -173,15 +201,13 @@ export async function runMetadataBackfill({ batchDelayMs = 1000, maxTracksPerRun
   );
   const tracksToBackfill = reserve(eligibleTracks, budget.tracks, trackLimit, "backfill-tracks");
   const remaining = Math.max(0, eligibleTracks.length - tracksToBackfill.length);
-  const playlistsToBackfill = reserve(Object.entries(tagData.playlists).filter(
-    ([uri, playlist]) =>
-      isMissingEntityName(
-        playlist.name,
-        uri.startsWith("spotify:album:") ? "Unknown Album" : "Unknown Playlist",
-      ),
+  const playlistsToBackfill = reserve(unnamedNeverTriedFirst(
+    tagData.playlists,
+    (uri) => uri.startsWith("spotify:album:") ? "Unknown Album" : "Unknown Playlist",
   ), budget.playlists, 20, "backfill-playlists");
-  const artistsToBackfill = reserve(Object.entries(tagData.artists).filter(([, artist]) =>
-    isMissingEntityName(artist.name, "Unknown Artist"),
+  const artistsToBackfill = reserve(unnamedNeverTriedFirst(
+    tagData.artists,
+    () => "Unknown Artist",
   ), budget.artists, 20, "backfill-artists");
 
   if (
@@ -335,6 +361,7 @@ export async function runMetadataBackfill({ batchDelayMs = 1000, maxTracksPerRun
 
     if (updatedTracks.size > 0) {
       await storageService.saveTracks(updatedTracks, tagData.tracks, { keepConcurrentChanges: true });
+      noteUnannouncedPageWrites();
     }
     onProgress?.({ processed: Math.min(index + BATCH_SIZE, tracksToBackfill.length), total: tracksToBackfill.length, updated: updatedCount, remaining });
     if (batchDelayMs > 0 && index + BATCH_SIZE < tracksToBackfill.length) {
@@ -351,18 +378,23 @@ export async function runMetadataBackfill({ batchDelayMs = 1000, maxTracksPerRun
         try {
           const metadata = await spotifyApiService.getPlaylistMetadata(uri, { priority: "background", feature: "metadata-backfill" });
           if (!metadata) {
+            const missed = withNameLookupMissed(playlist);
+            updatedPlaylists.set(uri, missed);
+            console.warn(`[MetadataBackfill] Spotify gave no name for ${uri} (attempt ${missed.backfillAttempts}/${MAX_BACKFILL_ATTEMPTS})`);
             return;
           }
 
           updatedPlaylists.set(
             uri,
-            withPlaylistMetadata(playlist, metadata, Date.now()),
+            withoutNameLookupCount(withPlaylistMetadata(playlist, metadata, Date.now())),
           );
           updatedCount += 1;
         } catch (error) {
           throwIfSpotifyRequestStopped(error);
+          const missed = withNameLookupMissed(playlist);
+          updatedPlaylists.set(uri, missed);
           console.warn(
-            `[MetadataBackfill] Failed playlist/album lookup for ${uri}:`,
+            `[MetadataBackfill] Failed playlist/album lookup for ${uri} (attempt ${missed.backfillAttempts}/${MAX_BACKFILL_ATTEMPTS}):`,
             error,
           );
         }
@@ -371,6 +403,7 @@ export async function runMetadataBackfill({ batchDelayMs = 1000, maxTracksPerRun
 
     if (updatedPlaylists.size > 0) {
       await storageService.savePlaylists(updatedPlaylists, tagData.playlists, { keepConcurrentChanges: true });
+      noteUnannouncedPageWrites();
     }
   }
 
@@ -383,20 +416,26 @@ export async function runMetadataBackfill({ batchDelayMs = 1000, maxTracksPerRun
         try {
           const metadata = await spotifyApiService.getArtistMetadata(uri, { priority: "background", feature: "metadata-backfill" });
           if (!metadata) {
+            const missed = withNameLookupMissed(artist);
+            updatedArtists.set(uri, missed);
+            console.warn(`[MetadataBackfill] Spotify gave no name for ${uri} (attempt ${missed.backfillAttempts}/${MAX_BACKFILL_ATTEMPTS})`);
             return;
           }
 
-          updatedArtists.set(uri, withArtistMetadata(artist, metadata, Date.now()));
+          updatedArtists.set(uri, withoutNameLookupCount(withArtistMetadata(artist, metadata, Date.now())));
           updatedCount += 1;
         } catch (error) {
           throwIfSpotifyRequestStopped(error);
-          console.warn(`[MetadataBackfill] Failed artist lookup for ${uri}:`, error);
+          const missed = withNameLookupMissed(artist);
+          updatedArtists.set(uri, missed);
+          console.warn(`[MetadataBackfill] Failed artist lookup for ${uri} (attempt ${missed.backfillAttempts}/${MAX_BACKFILL_ATTEMPTS}):`, error);
         }
       }),
     );
 
     if (updatedArtists.size > 0) {
       await storageService.saveArtists(updatedArtists, tagData.artists, { keepConcurrentChanges: true });
+      noteUnannouncedPageWrites();
     }
   }
 

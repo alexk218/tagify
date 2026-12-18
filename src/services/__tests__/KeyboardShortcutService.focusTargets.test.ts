@@ -12,7 +12,7 @@ import { keyboardShortcutService } from "../KeyboardShortcutService";
 
 const songUri = `spotify:track:${"a".repeat(22)}`;
 const song: TrackData = {
-  name: "Slide", artists: "Low", rating: 2, energy: 3, bpm: null, camelotKey: null,
+  name: "Slide", artists: "Tidewell", rating: 2, energy: 3, bpm: null, camelotKey: null,
   tagIds: ["rock"], dateCreated: 1_000, dateModified: 1_000,
 };
 
@@ -34,7 +34,7 @@ beforeEach(async () => {
     tracks: { [songUri]: song },
   } as TagDataStructure)).toBe(true);
   expect((await storageService.initialize()).status).toBe("ready");
-  player.data = { item: { uri: songUri, name: "Slide", artists: [{ name: "Low" }] } };
+  player.data = { item: { uri: songUri, name: "Slide", artists: [{ name: "Tidewell" }] } };
   await keyboardShortcutService.initialize();
 });
 

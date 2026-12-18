@@ -42,6 +42,24 @@ describe("local-file backup planning", () => {
     expect(plan.remove).toEqual([SONG]);
   });
 
+  it("sends an undone or restored local file as the latest change, keeping its dates", () => {
+    const known = localFileEntries({ [SONG]: track({ rating: 5, dateModified: 900 }) });
+    const outgoing = planOutgoingLocalFiles(localFileEntries({ [SONG]: track({ rating: 4, dateModified: 200 }) }), known, 1_000);
+    expect(outgoing[SONG]).toMatchObject({ updatedAt: 1_000, rating: 4, dateModified: 200 });
+    // Once Community has it, it isn't sent again.
+    expect(planOutgoingLocalFiles(localFileEntries({ [SONG]: track({ rating: 4, dateModified: 200 }) }), { ...known, ...outgoing }, 2_000)).toEqual({});
+  });
+
+  it("sends a local file brought back after its removal as newer than the removal", () => {
+    const known = { [SONG]: { updatedAt: 800, deleted: true as const } };
+    expect(planOutgoingLocalFiles(localFileEntries({ [SONG]: track() }), known, 1_000)[SONG]).toMatchObject({ updatedAt: 1_000, rating: 4, dateModified: 200 });
+  });
+
+  it("sends a newer edit with its own time", () => {
+    const known = localFileEntries({ [SONG]: track() });
+    expect(planOutgoingLocalFiles(localFileEntries({ [SONG]: track({ rating: 1, dateModified: 700 }) }), known, 1_000)[SONG]).toMatchObject({ updatedAt: 700, rating: 1 });
+  });
+
   it("sends only entries that changed since the last sync", () => {
     const known = localFileEntries({ [SONG]: track(), [OTHER]: track() });
     const local = localFileEntries({ [SONG]: track(), [OTHER]: track({ rating: 5, dateModified: 900 }) });

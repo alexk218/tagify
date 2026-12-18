@@ -1,6 +1,8 @@
 import {
+  isUntouchedTastePackFolder,
   planTastePackInstall,
   sameTagNameKey,
+  TASTE_PACK_FOLDER_IDS,
   TASTE_PACK_HOME,
   TASTE_PACK_SAMPLE_TAGS,
   TASTE_PACKS,
@@ -17,11 +19,9 @@ import { normalizeTaxonomyTree } from "@/utils/tagTaxonomy";
  * so desktop and Community add the same folders and tags under the same IDs.
  */
 
-const PACK_FOLDER_IDS = new Set(TASTE_PACKS.map((pack) => pack.folderId));
-
-/** Whether a folder is a taste pack's folder (by its fixed ID), wherever the member keeps it. */
+/** Whether a folder is a taste pack's folder (by its fixed ID, from any version), wherever the member keeps it. */
 export function isTastePackFolderId(id: string): boolean {
-  return PACK_FOLDER_IDS.has(id);
+  return TASTE_PACK_FOLDER_IDS.has(id);
 }
 
 /** Every category, folder and tag as the planner reads them: each with its place among its parent's children. */
@@ -154,35 +154,33 @@ export function tastePackChoices(taxonomy: TagTaxonomy): TastePackChoice[] {
 }
 
 /**
- * Pack folders exactly as adding their pack leaves them (the same rule as Community's
- * untouched_pack_folder, migration 9002): the pack's name, directly in Genre & Style, holding only
- * that pack's tags under their names, in the pack's order, without colors. Every pack tag the
- * library doesn't hold somewhere else (its ID, or a tag with the same name) is in it, so a tag
- * removed from the folder is a change, while one another pack's folder holds isn't. An empty
- * folder is a change too.
+ * Pack folders exactly as adding their pack, in any of its versions, leaves them (the shared rule
+ * `isUntouchedTastePackFolder`, as Community's untouched_pack_folder): the name the folder got,
+ * directly in Genre & Style, holding only that pack's tags under their names, in order, without
+ * colors. Every pack tag the library doesn't hold somewhere else (its ID, or a tag with the same
+ * name) is in it, so a tag removed from the folder is a change, while one another pack's folder
+ * holds isn't. An empty folder is a change too.
  */
 export function untouchedTastePackFolderIds(taxonomy: TagTaxonomy): string[] {
-  if (!TASTE_PACKS.some((pack) => taxonomy.subcategoriesById?.[pack.folderId] || taxonomy.foldersById?.[pack.folderId])) return [];
+  const has = (id: string) => taxonomy.subcategoriesById?.[id] || taxonomy.foldersById?.[id];
+  if (![...TASTE_PACK_FOLDER_IDS].some(has)) return [];
   const normalized = normalizeTaxonomyTree(taxonomy);
   if (!normalized.categoriesById[TASTE_PACK_HOME.id]) return [];
   const nodes = tastePackLibraryNodes(taxonomy);
   const untouched: string[] = [];
-  for (const pack of TASTE_PACKS) {
-    const folder = normalized.subcategoriesById[pack.folderId];
-    if (!folder || folder.parentId !== TASTE_PACK_HOME.id || folder.name !== pack.name) continue;
+  for (const folderId of TASTE_PACK_FOLDER_IDS) {
+    const folder = normalized.subcategoriesById[folderId];
+    if (!folder || folder.parentId !== TASTE_PACK_HOME.id) continue;
     const inside = normalized.childrenByParentId?.[folder.id] || [];
-    if (inside.length === 0) continue;
     if (inside.some((id) => !normalized.tagsById[id] || normalized.tagsById[id].accentId)) continue;
     const insideIds = new Set(inside);
     const elsewhere = nodes.filter((node) => node.id !== folder.id && !insideIds.has(node.id));
     const elsewhereIds = new Set(elsewhere.map((node) => node.id));
     const elsewhereNames = new Set(elsewhere.filter((node) => node.kind === "tag").map((node) => sameTagNameKey(node.name)));
     elsewhereNames.delete("");
-    const expected = pack.tags
-      .filter((tag) => !elsewhereIds.has(tag.id) && !elsewhereNames.has(sameTagNameKey(tag.name)))
-      .map((tag) => `${tag.id}:${tag.name}`);
-    const actual = inside.map((id) => `${id}:${normalized.tagsById[id].name}`);
-    if (actual.length === expected.length && actual.every((entry, index) => entry === expected[index])) untouched.push(folder.id);
+    const tags = inside.map((id) => ({ id, name: normalized.tagsById[id].name }));
+    const heldElsewhere = (tag: { id: string; name: string }) => elsewhereIds.has(tag.id) || elsewhereNames.has(sameTagNameKey(tag.name));
+    if (isUntouchedTastePackFolder(folder.id, folder.name, tags, heldElsewhere)) untouched.push(folder.id);
   }
   return untouched;
 }

@@ -3,9 +3,11 @@ import { backgroundReadBackoff } from "@/services/backgroundReadBackoff";
 import { spotifyBackgroundPolicy } from "@/services/SpotifyBackgroundPolicy";
 import { spotifyAccountKey, throwIfSpotifyRequestStopped } from "@/services/SpotifyRequests";
 import { spotifyService } from "@/services/SpotifyService";
-import { storageService } from "@/services/storage";
+import { indexedDBStorage, storageService } from "@/services/storage";
+import { getTagifyDatabaseName } from "@/services/sync/SyncLocalState";
 import type { TrackData } from "@/types/tagData";
 import { normalizeReleaseDate, songDurationMs } from "@/utils/songDetails";
+import { noteUnannouncedPageWrites } from "@/features/tag-data";
 
 // Length and release year filters need each tagged song's length and its
 // album's release date. Spotify's desktop app gives both in one GraphQL
@@ -79,7 +81,7 @@ export interface RunSongDetailsFillOptions {
   paceMs?: number;
   isCurrent?: () => boolean;
   /** Called after each batch of found details is saved, so they show up without waiting for the whole run. */
-  onSaved?: () => void;
+  onSaved?: (trackUris: string[]) => void;
 }
 
 export function songDetailsBackoff() {
@@ -104,15 +106,47 @@ export function songDetailsProgress(tracks: Record<string, TrackData>, now = Dat
   return { total, waiting };
 }
 
+/**
+ * The last run that found no song to fill: until saved songs change or a song
+ * given up on is due another try, a run would find nothing again, so it
+ * doesn't read the whole library.
+ */
+let nothingToFill: { library: string; revision: number; until: number } | null = null;
+
+/** Forgets the last run that found nothing, so the next run reads the library. */
+export function forgetSongDetailsFillRuns(): void {
+  nothingToFill = null;
+}
+
+/** When the first song given up on is due another try (needsSongDetails); Infinity when none. */
+function nextRetryAt(tracks: Record<string, TrackData>): number {
+  let next = Infinity;
+  for (const [uri, track] of Object.entries(tracks)) {
+    if (!uri.startsWith("spotify:track:") || (track.songDetailsAttempts ?? 0) < MAX_SONG_DETAILS_ATTEMPTS) continue;
+    if (songDurationMs(track.durationMs) !== null && normalizeReleaseDate(track.releaseDate) !== null) continue;
+    if (typeof track.songDetailsCheckedAt === "number") next = Math.min(next, track.songDetailsCheckedAt + SONG_DETAILS_RETRY_AFTER_MS);
+  }
+  return next;
+}
+
 export async function runSongDetailsFill({ paceMs = SONG_DETAILS_READ_INTERVAL_MS, isCurrent = () => true, onSaved }: RunSongDetailsFillOptions = {}): Promise<SongDetailsFillResult> {
   if (!storageService.isReady()) await storageService.initialize();
   const account = spotifyAccountKey();
+  const library = `${account}\n${getTagifyDatabaseName()}`;
+  // Read before the library, so a save made during this run counts as a change.
+  const revision = await indexedDBStorage.getLastModified();
+  const skip = nothingToFill;
+  if (skip && revision !== null && skip.library === library && skip.revision === revision && Date.now() < skip.until) {
+    return { updated: 0, reads: 0, remaining: 0 };
+  }
   const tagData = await storageService.loadAll();
   if (!tagData) return { updated: 0, reads: 0, remaining: 0 };
 
+  const now = Date.now();
   const candidates = Object.entries(tagData.tracks)
-    .filter(([uri, track]) => needsSongDetails(uri, track))
+    .filter(([uri, track]) => needsSongDetails(uri, track, now))
     .sort(([, a], [, b]) => (b.dateModified ?? 0) - (a.dateModified ?? 0));
+  nothingToFill = !candidates.length && revision !== null ? { library, revision, until: nextRetryAt(tagData.tracks) } : null;
   const result: SongDetailsFillResult = { updated: 0, reads: 0, remaining: candidates.length };
   const backoff = songDetailsBackoff();
   let pending = new Map<string, TrackData>();
@@ -122,8 +156,9 @@ export async function runSongDetailsFill({ paceMs = SONG_DETAILS_READ_INTERVAL_M
     pending = new Map();
     // Applies only these fields on top of the current saved record, so edits made meanwhile are kept.
     await storageService.saveTracks(batch, tagData.tracks, { keepConcurrentChanges: true });
+    noteUnannouncedPageWrites();
     result.updated += batch.size;
-    if (isCurrent()) onSaved?.();
+    if (isCurrent()) onSaved?.([...batch.keys()]);
   };
 
   try {
@@ -169,9 +204,9 @@ export async function runSongDetailsFill({ paceMs = SONG_DETAILS_READ_INTERVAL_M
 
 /**
  * Fills in song lengths and release dates in the background while Tagify is
- * open, a little at a time, and calls onUpdated after each batch it saves.
+ * open, a little at a time, and calls onUpdated with the songs of each batch it saves.
  */
-export function useSongDetailsFill({ enabled, onUpdated }: { enabled: boolean; onUpdated: () => void }): void {
+export function useSongDetailsFill({ enabled, onUpdated }: { enabled: boolean; onUpdated: (trackUris: string[]) => void }): void {
   const onUpdatedRef = useRef(onUpdated);
   onUpdatedRef.current = onUpdated;
 
@@ -183,7 +218,7 @@ export function useSongDetailsFill({ enabled, onUpdated }: { enabled: boolean; o
       if (running || !active) return;
       running = true;
       try {
-        await runSongDetailsFill({ isCurrent: () => active, onSaved: () => onUpdatedRef.current() });
+        await runSongDetailsFill({ isCurrent: () => active, onSaved: (trackUris) => onUpdatedRef.current(trackUris) });
       } catch (error) {
         console.error("[SongDetails] Fill failed:", error);
       } finally {

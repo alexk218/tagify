@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { expect, it } from "vitest";
+import type { TrackData } from "@/types/tagData";
 import { collapseRecordingEntries, confirmedRecordingSets, hasRecordingConflict, recordingCandidates, recordingDisplayKeys } from "../recordingLibrary";
-import { detachInconsistentRecordingGroups } from "../recordingReuse";
+import { detachInconsistentRecordingGroups, expandRecordingEdits, markTaggedRecordingCopies } from "../recordingReuse";
 import { collectMatchingTrackUris } from "@/features/smart-playlists/utils/smartPlaylist.syncUtils";
 const a = `spotify:track:${"a".repeat(22)}`, b = `spotify:track:${"b".repeat(22)}`, c = `spotify:track:${"c".repeat(22)}`;
 const identity = { isrc: "USABC2400001", artistIds: ["d".repeat(22)], durationMs: 180000, name: "Song" };
@@ -33,6 +34,26 @@ it("new playlists use one confirmed copy and full sync prefers a copy already in
   const tracks = { [a]: song, [b]: song, [c]: { ...song, recordingGroupId: undefined } };
   expect(collectMatchingTrackUris(tracks, criteria, null)).toEqual([a, c]);
   expect(collectMatchingTrackUris(tracks, criteria, null, [b])).toEqual([b, c]);
+});
+it("adds the copy the person tagged, not a release saved only because it is the same song", () => {
+  const criteria = { includeTagClauses: [], clauseConnectors: [], ratingFilters: [], energyMinFilter: null, energyMaxFilter: null, bpmMinFilter: null, bpmMaxFilter: null };
+  const compilation = { ...song, albumName: "Warm Stretch Hits", recordingCopySource: "linked" as const };
+  // The compilation sorts first in the library; the album copy is still chosen.
+  expect(collectMatchingTrackUris({ [a]: compilation, [b]: song }, criteria, null)).toEqual([b]);
+  expect(collectMatchingTrackUris({ [a]: song, [b]: { ...song, recordingCopySource: "tagged" as const } }, criteria, null)).toEqual([b]);
+  expect(collectMatchingTrackUris({ [a]: { ...song, recordingCopySource: "tagged" as const }, [b]: song }, criteria, null)).toEqual([a]);
+  // A copy already in the playlist stays, so the playlist never gets a second copy.
+  expect(collectMatchingTrackUris({ [a]: compilation, [b]: song }, criteria, null, [a])).toEqual([a]);
+});
+it("marks only the copies the person edited as tagged", () => {
+  const before: Record<string, TrackData> = { [a]: { ...song, recordingCopySource: "linked" }, [b]: song, [c]: { ...song, recordingGroupId: undefined } };
+  const marked = markTaggedRecordingCopies<TrackData>(before, { [a]: { ...before[a], tagIds: ["house", "latin"] }, [b]: { ...song, albumName: "Renamed" }, [c]: { ...before[c], rating: 5 } });
+  expect(marked[a]?.recordingCopySource).toBe("tagged");
+  expect(marked[b]?.recordingCopySource).toBeUndefined();
+  expect(marked[c]?.recordingCopySource).toBeUndefined();
+  const expanded = expandRecordingEdits(before, marked);
+  expect(expanded[b]?.tagIds).toEqual(["house", "latin"]);
+  expect(expanded[b]?.recordingCopySource).toBeUndefined();
 });
 it("shows linked copies once when they differ only by a tag that is no longer in the tag list", () => {
   const valid = new Set(["house", "latin"]);

@@ -48,7 +48,7 @@ describe("Community sync contract boundary", () => {
 
   it("queues a valid change for a track with legacy values instead of stopping backups", async () => {
     const intent = createEntityReplaceIntent(TRACK, "track", {
-      rating: 3.25, energy: 7.5, bpm: 15, camelotKey: "8a", tagIds: ["tag_valid", "tag with spaces"], dateModified: 1,
+      rating: 3.25, energy: 7.5, bpm: 15, camelotKey: "8a", memberAudio: { bpm: 15, camelotKey: "8a" }, tagIds: ["tag_valid", "tag with spaces"], dateModified: 1,
     });
     expect(intent?.desired).toMatchObject({ rating: 3.5, energy: 8, bpm: null, key: "8A", tagIds: ["tag_valid"] });
 

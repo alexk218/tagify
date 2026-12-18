@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultTagData } from "@/constants/defaultTagData";
 import type { OrchestratorResult } from "@/services/MigrationOrchestrator";
 import { flushLocalPersistence } from "@/services/sync/SyncLocalState";
+import { runMetadataBackfillOnce } from "@/features/metadata-backfill";
 import type { TagDataStructure } from "@/types/tagData";
 import { useTagDataInitialization } from "../useTagDataInitialization";
 import { useTagDataPersistence } from "../useTagDataPersistence";
@@ -69,7 +70,7 @@ function usePage() {
 describe("opening the library on the Tagify page", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    persistTagDataDiffMock.mockResolvedValue(true);
+    persistTagDataDiffMock.mockResolvedValue({ tracks: {}, otherRecords: false });
   });
 
   it.each([
@@ -91,6 +92,25 @@ describe("opening the library on the Tagify page", () => {
     await act(async () => { await flushLocalPersistence(); });
 
     expect(persistTagDataDiffMock).not.toHaveBeenCalled();
+  });
+
+  // The background details check read the whole library again right after
+  // startup read it. A library read as saved is handed over instead.
+  it("gives the library it just read to the background details check, unless a migration changed it", async () => {
+    const opened: OrchestratorResult = {
+      success: true, fallbackMode: false, dataSource: "indexedDB", isFreshInstall: false, data: olderCopy, migrationsRun: [], trackCount: 1,
+    };
+    for (const [result, expected] of [
+      [opened, { library: olderCopy }],
+      [{ ...opened, migrationsRun: ["cleanupEmptyTracks"] }, {}],
+      [{ ...opened, dataSource: "localStorage" }, {}],
+    ] as const) {
+      vi.mocked(runMetadataBackfillOnce).mockClear();
+      orchestrator.initialize.mockResolvedValue(result);
+      const { result: page } = renderHook(() => usePage());
+      await act(async () => { await page.current.loadTagData(); });
+      expect(vi.mocked(runMetadataBackfillOnce).mock.calls).toEqual([[expected]]);
+    }
   });
 
   it("passes the user's answer about an older copy on and shows the restored library", async () => {

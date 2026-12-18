@@ -180,7 +180,7 @@ it('completes 50,000 additions under the shared limits with exactly 500 writes',
   const start = Date.now(); let finishedAt = 0;
   const operation = spotifyApiService.updatePlaylistTracks('healthy-large', uris, []).then(value => { finishedAt = Date.now(); return value; });
   await vi.advanceTimersByTimeAsync(120000);
-  expect(await operation).toEqual({ success: true, added: uris, removed: [] });
+  expect(await operation).toEqual({ success: true, added: uris, removed: [], alreadyPresent: [] });
   expect(finishedAt - start).toBeGreaterThan(60000);
   expect(add).toHaveBeenCalledTimes(500);
   expect(add.mock.calls.every(call => (call[1] as string[]).length === 100)).toBe(true);
@@ -197,7 +197,7 @@ it('reads a playlist once when one pass adds and removes songs', async () => {
   const add = vi.fn().mockResolvedValue(undefined); api.add = add;
   const operation = spotifyApiService.updatePlaylistTracks('add-and-remove', ['spotify:track:keep', 'spotify:track:new'], ['spotify:track:gone']);
   await vi.runAllTimersAsync();
-  expect(await operation).toEqual({ success: true, added: ['spotify:track:new'], removed: ['spotify:track:gone'] });
+  expect(await operation).toEqual({ success: true, added: ['spotify:track:new'], removed: ['spotify:track:gone'], alreadyPresent: ['spotify:track:keep'] });
   // Before, the additions read the playlist and the removals read it again.
   expect(api.getContents).toHaveBeenCalledOnce();
   expect(remove).toHaveBeenCalledWith('spotify:playlist:add-and-remove', [{ uri: 'spotify:track:gone', uid: 'u2' }, { uri: 'spotify:track:gone', uid: 'u3' }]);

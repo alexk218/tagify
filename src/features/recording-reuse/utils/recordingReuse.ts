@@ -35,12 +35,24 @@ export function similarRecording(a?: RecordingIdentity, b?: RecordingIdentity): 
   return !!a && !!b && JSON.stringify([...a.artistIds].sort()) === JSON.stringify([...b.artistIds].sort()) &&
     Math.abs(a.durationMs - b.durationMs) <= 1000 && recordingName(a.name) === recordingName(b.name);
 }
+const MAX_CACHED_BASE_NAMES = 200_000;
+const baseRecordingNames = new Map<string, string>();
 /**
  * The title without credits and soundtrack attributions: "(feat. …)", "(with …)" and a
  * trailing "[From …]", "(from …)" or " - From …", in any letter case. Remix, live,
  * remaster, edit and version labels stay.
  */
 export function baseRecordingName(name: string) {
+  // Every edit re-indexes the library by these titles, so each title is worked out once.
+  let base = baseRecordingNames.get(name);
+  if (base === undefined) {
+    if (baseRecordingNames.size >= MAX_CACHED_BASE_NAMES) baseRecordingNames.clear();
+    base = uncachedBaseRecordingName(name);
+    baseRecordingNames.set(name, base);
+  }
+  return base;
+}
+function uncachedBaseRecordingName(name: string) {
   let title = recordingName(name).replace(/\s*[([](?:feat\.?|ft\.|featuring|with)\s[^)\]]*[)\]]/g, "");
   for (let previous = ""; previous !== title;) {
     previous = title;
@@ -120,6 +132,21 @@ export function blankAutomaticRecordingCopies(tracks: Record<string, TrackData |
     const uris = members.get(group) || []; uris.push(uri); members.set(group, uris);
   }
   return [...members.values()].filter(uris => uris.every(uri => isBlankAutomaticCopy(tracks[uri]!))).flat();
+}
+
+/**
+ * Notes which copies of linked songs the person tagged themselves. Pass only their own edits,
+ * before they are copied to linked releases; incoming edits from other devices already say.
+ */
+export function markTaggedRecordingCopies<T extends TrackData | null>(current: Record<string, TrackData>, edits: Record<string, T>): Record<string, T> {
+  const result = { ...edits };
+  for (const [uri, after] of Object.entries(edits)) {
+    if (!after?.recordingGroupId || after.recordingCopySource === "tagged") continue;
+    const before = current[uri];
+    if (before && fields.every(field => equalField(before[field], after[field]))) continue;
+    result[uri] = { ...after, recordingCopySource: "tagged" };
+  }
+  return result;
 }
 
 /** Copy only changed annotation fields; each release retains its own metadata. */

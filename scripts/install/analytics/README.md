@@ -9,6 +9,10 @@ Both Managers offer their installation ID to the Tagify app for seven days so a 
 - **Mac:** `InstallerAnalytics.writeHistoricalHandoff(to:)`, called from the install engine.
 - **Windows:** the Manager passes the offer to the setup script in `TAGIFY_INSTALLER_ANALYTICS_OFFER`; `Install-ManagerAnalyticsOffer` in `Install-Tagify-Full.ps1` accepts only the two exact shapes above and writes the file. Older Managers don't set the variable, so the app keeps its default unlinked bridge. Windows links need both the published script and a Manager release that sends the offer.
 
+## Remove Tagify
+
+Remove Tagify (Mac and Windows) reports as `operation` = `remove` on the existing `installer_operation_started` and `installer_operation_finished` events: no new event names or properties. A `success` finish means Tagify was verified gone from Spotify. It answers how many installations remove Tagify, how soon after a successful `install`, and whether removal works. The daily analytics report reads it (item 3i on Alex's Mac). Removal is not churn on its own: people also remove to reinstall.
+
 ## Mac behavior and privacy
 
 `InstallerAnalytics.swift` sends only explicit events automatically for a new installation. Existing saved opt-outs remain disabled. The manager has no analytics disclosure dialog or sharing controls. It creates a random installation UUID and a per-process session UUID. It does not use the recovery key, Spotify account, machine serial number, music, tags, file paths, logs, or raw errors. Versions, chip architecture, setup presence, operation names, stages, standardized failure reasons, result and duration are the property allowlist. Event values have conservative character/size limits. No person profiles, automatic capture, recordings or location enrichment are requested.
@@ -16,7 +20,7 @@ Both Managers offer their installation ID to the Tagify app for seven days so a 
 | Event | Meaning |
 |---|---|
 | `installer_opened` | Once per process after setup inspection when reporting is enabled; first-observed flag persists across launches |
-| `installer_operation_started` | A new install/update/repair/recovery/update-setting/manager-download attempt |
+| `installer_operation_started` | A new install/update/repair/recovery/update-setting/manager-download/remove attempt |
 | `installer_stage_reached` | A distinct stage of the current attempt |
 | `installer_operation_finished` | Verified success, failure or cancellation; duration and recovery requirement |
 | `installer_help_opened` | External Spicetify update help selected |

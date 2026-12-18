@@ -128,7 +128,7 @@ describe("SmartPlaylistSyncService", () => {
     const uri = "spotify:track:confirmed-write";
     mocks.spotifyApi.updatePlaylistTracks.mockImplementation(async (id, additions) => {
       rememberPlaylistAdditions(id, additions);
-      return { added: additions, removed: [], success: true };
+      return { added: additions, removed: [], alreadyPresent: [], success: true };
     });
     const data = track({ rating: 5, energy: 6, tagIds: ["house"] });
     const service = new SmartPlaylistSyncService();
@@ -217,11 +217,11 @@ describe("SmartPlaylistSyncService", () => {
     const tracks = { [uri]: track({ rating: 1, energy: 7, tagIds: ["newer"], dateModified: 99 }) };
     mocks.storage.loadAllStrict.mockResolvedValue({ tracks });
     mocks.spotifyApi.getAllTrackUrisInPlaylistStrict.mockResolvedValue([uri]);
-    mocks.spotifyApi.updatePlaylistTracks.mockResolvedValue({ added: [], removed: [], success: false });
+    mocks.spotifyApi.updatePlaylistTracks.mockResolvedValue({ added: [], removed: [], alreadyPresent: [], success: false });
     mocks.indexed.saveSmartPlaylists.mockResolvedValueOnce(false);
     await expect(new SmartPlaylistSyncService().reconcilePlaylist(p.playlistId)).rejects.toThrow();
     expect(readPlaylistAdditionOrigins(p.playlistId).uris.has(uri)).toBe(true);
-    mocks.spotifyApi.updatePlaylistTracks.mockResolvedValue({ added: [], removed: [uri], success: true });
+    mocks.spotifyApi.updatePlaylistTracks.mockResolvedValue({ added: [], removed: [uri], alreadyPresent: [], success: true });
     mocks.spotifyApi.getAllTrackUrisInPlaylistStrict.mockResolvedValueOnce([uri]).mockResolvedValue([]);
     await new SmartPlaylistSyncService().reconcilePlaylist(p.playlistId);
     expect(tracks[uri]).toMatchObject({ rating: 1, energy: 7, tagIds: ["newer"], dateModified: 99 });
@@ -283,7 +283,7 @@ describe("SmartPlaylistSyncService", () => {
     let remote: string[] = [];
     mocks.spotifyApi.updatePlaylistTracks.mockImplementation(async (_id, added, removed) => {
       remote = [...remote.filter(uri => !removed.includes(uri)), ...added];
-      return { success: true, added, removed };
+      return { success: true, added, removed, alreadyPresent: [] };
     });
     mocks.spotifyApi.getAllTrackUrisInPlaylistStrict.mockResolvedValueOnce([]).mockImplementationOnce(async () => {
       remote.push('spotify:track:mobile'); return [...remote];
@@ -405,17 +405,17 @@ describe("SmartPlaylistSyncService", () => {
     });
     // Model batch results using the existing per-song outcome fixtures.
     mocks.spotifyApi.updatePlaylistTracks.mockImplementation(async (id, additions, removals) => {
-      const added: string[] = [], removed: string[] = [];
+      const added: string[] = [], removed: string[] = [], alreadyPresent: string[] = [];
       for (const uri of removals) {
-        if (!await mocks.spotifyApi.removeTrackFromPlaylist(uri, id)) return { added, removed, success: false };
+        if (!await mocks.spotifyApi.removeTrackFromPlaylist(uri, id)) return { added, removed, alreadyPresent, success: false };
         removed.push(uri);
       }
       for (const uri of additions) {
         const result = await mocks.spotifyApi.addTrackToSpotifyPlaylist(uri, id);
-        if (!result.success) return { added, removed, success: false };
-        if (result.wasAdded) added.push(uri);
+        if (!result.success) return { added, removed, alreadyPresent, success: false };
+        (result.wasAdded ? added : alreadyPresent).push(uri);
       }
-      return { added, removed, success: true };
+      return { added, removed, alreadyPresent, success: true };
     });
     mocks.spotifyApi.getAllTrackUrisInPlaylistStrict.mockResolvedValue([]);
     mocks.spotifyApi.getTrackUrisForBackgroundSync.mockImplementation((id, options) => mocks.spotifyApi.getAllTrackUrisInPlaylistStrict(id, 0, options));
@@ -837,8 +837,8 @@ describe("SmartPlaylistSyncService", () => {
         [
           "spotify:track:new",
           track({
-            name: "Clifton Groove",
-            artists: "Philou",
+            name: "Marlow Groove",
+            artists: "Fenno",
             rating: 4,
             energy: 9,
             bpm: 91,
@@ -861,7 +861,7 @@ describe("SmartPlaylistSyncService", () => {
       },
       tracks: {
         "spotify:track:existing": track({ rating: 3, energy: 4, tagIds: ["house"] }),
-        "spotify:track:new": track({ name: "Clifton Groove", artists: "Philou", rating: 4, energy: 9, bpm: 91, camelotKey: "4A", tagIds: ["unrelated", "blocked"], dateCreated: 10, dateModified: 20 }),
+        "spotify:track:new": track({ name: "Marlow Groove", artists: "Fenno", rating: 4, energy: 9, bpm: 91, camelotKey: "4A", tagIds: ["unrelated", "blocked"], dateCreated: 10, dateModified: 20 }),
       },
       playlists: {},
       artists: {},
@@ -882,7 +882,7 @@ describe("SmartPlaylistSyncService", () => {
     expect(mocks.indexed.playlists[0].pendingTagChoices).toEqual(["spotify:track:new"]);
     expect(summary.metadataUpdatedCount).toBe(1);
     expect(Spicetify.showNotification).toHaveBeenCalledWith(
-      "“House” updated “Clifton Groove — Philou”: rating 3★; energy 8",
+      "“House” updated “Marlow Groove — Fenno”: rating 3★; energy 8",
       false,
       10000,
     );
@@ -1417,7 +1417,7 @@ describe("SmartPlaylistSyncService", () => {
     }
     savePlaylists([playlist()]);
     mocks.storage.loadAllStrict.mockResolvedValue({ tracks });
-    mocks.spotifyApi.updatePlaylistTracks.mockImplementation(async (_id, added, removed) => ({ success: true, added, removed }));
+    mocks.spotifyApi.updatePlaylistTracks.mockImplementation(async (_id, added, removed) => ({ success: true, added, removed, alreadyPresent: [] }));
     // Count operations, not wall time, so slow CI cannot make this flaky.
     const original = Map.prototype.get;
     let lookups = 0;

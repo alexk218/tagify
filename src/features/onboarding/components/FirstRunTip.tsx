@@ -23,8 +23,13 @@ export interface FirstRunTipProps {
   body: string;
   /** Called once, the first time the tip is on screen. */
   onShown: () => void;
-  /** "Got it", or Escape. */
+  /** "Got it" (or the dismissLabel button), or Escape. */
   onGotIt: () => void;
+  /** The dismiss button's label: "Not now" on tips that come back. Defaults to "Got it". */
+  dismissLabel?: string;
+  /** One-click tags shown in the tip itself; choosing one does what the tip asks. */
+  choices?: ReadonlyArray<{ id: string; name: string }>;
+  onChoose?: (id: string) => void;
   /** "Skip tips": no more tips on this device. */
   onSkip: () => void;
   /** Clicking the control itself, when that is the thing the tip asks for. */
@@ -60,7 +65,7 @@ function visibleBox(element: HTMLElement): { top: number; bottom: number } {
  * and for no other dialog to be open, flips above the control when there isn't room below, and
  * follows it as the window resizes or scrolls. It never takes focus away from what the person is doing.
  */
-export function FirstRunTip({ anchor: ownAnchor, title: ownTitle, body: ownBody, onShown, onGotIt, onSkip, onAnchorClick: ownAnchorClick, fallback }: FirstRunTipProps) {
+export function FirstRunTip({ anchor: ownAnchor, title: ownTitle, body: ownBody, onShown, onGotIt, dismissLabel = "Got it", choices, onChoose, onSkip, onAnchorClick: ownAnchorClick, fallback }: FirstRunTipProps) {
   const fallbackAnchor = fallback?.anchor;
   const locate = useCallback(() => {
     const own = findAnchor(ownAnchor);
@@ -210,9 +215,18 @@ export function FirstRunTip({ anchor: ownAnchor, title: ownTitle, body: ownBody,
       >
         <h2 id={titleId} className={styles.title}>{title}</h2>
         <p className={styles.body}>{body}</p>
+        {choices && choices.length > 0 && onChoose && (
+          <div className={styles.choices} role="group" aria-label="Tags">
+            {choices.map((choice) => (
+              <button key={choice.id} type="button" className={styles.choice} title={choice.name} onClick={() => onChoose(choice.id)}>
+                {choice.name}
+              </button>
+            ))}
+          </div>
+        )}
         <div className={styles.actions}>
           <button type="button" className={styles.skip} onClick={onSkip}>Skip tips</button>
-          <button type="button" className={styles.gotIt} onClick={onGotIt}>Got it</button>
+          <button type="button" className={styles.gotIt} onClick={onGotIt}>{dismissLabel}</button>
         </div>
       </section>
     </Portal>

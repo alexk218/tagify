@@ -500,7 +500,7 @@ describe("TagManager", () => {
         });
 
     await user.click(screen.getByRole("tab", { name: "Community" }));
-    await user.click(screen.getByRole("button", { name: "Show more tags (1 remaining)" }));
+    await user.click(await screen.findByRole("button", { name: "Show more tags (1 remaining)" }));
 
     const rainRow = (await screen.findByText("Rain")).closest("article");
     expect(requests.at(-1)?.searchParams.get("cursor")).toBe("page-2");

@@ -8,9 +8,10 @@ import { RecordingConflicts } from "@/features/recording-reuse/components/Record
 import { recordingAnnotations } from "@/features/recording-reuse/utils/recordingReuse";
 import { TrackEditHistoryControls } from "@/features/track-session/history/TrackEditHistoryControls";
 import { useTrackEditHistory } from "@/features/track-session/history/useTrackEditHistory";
+import { librarySongCounts } from "@/features/track-session/utils/librarySongCounts";
 import { trackEditHistory } from "@/services/TrackEditHistory";
 import { usePlaylistTrackInsights, useArtistTrackInsights, playlistMembershipStore } from "@/features/track-insights";
-import { useAlbumMembership, useAlbumTrackListLookups } from "@/features/playlist-state";
+import { useAlbumMembership, useAlbumTrackListLookups, useAlbumTrackSummaries } from "@/features/playlist-state";
 import { useRatingControlTheme } from "@/hooks/shared/useRatingControlTheme";
 import { useProductAnalyticsView } from "@/features/product-analytics/useProductAnalyticsView";
 import { recordProductInteraction, songsBucket } from "@/features/product-analytics/productAnalytics";
@@ -38,7 +39,6 @@ import {
 } from "@/features/track-session";
 import { useFilterState } from "@/features/filter-state";
 import {
-  buildAlbumTrackSummaries,
   LocalTracksModal,
   PlaylistDetails,
   TaggedPlaylistsList,
@@ -79,7 +79,8 @@ import { revealElement } from "@/utils/revealElement";
 import { communityPairing } from "@/features/community/communityPairing";
 import { FirstRunTip, firstRunTipCopy } from "@/features/onboarding/components/FirstRunTip";
 import type { HowToTipId } from "@/features/onboarding/firstRunTips";
-import { useFirstRunTips } from "@/features/onboarding/hooks/useFirstRunTips";
+import { isFirstTagTip, useFirstRunTips } from "@/features/onboarding/hooks/useFirstRunTips";
+import { firstTagChoices } from "@/features/onboarding/firstTagChoices";
 import { TasteQuestion } from "@/features/onboarding/components/TasteQuestion";
 import { useTasteQuestion } from "@/features/onboarding/hooks/useTasteQuestion";
 import { useHowToTips } from "@/features/onboarding/hooks/useHowToTips";
@@ -111,7 +112,6 @@ import {
   type CommunityConnectEntry,
   type SharingSurface,
 } from "@/features/community";
-import { useReconnectionState } from "@/features/community/ReconnectionApproval";
 import { othersTagsWaitForSharing } from "@/features/community/useCommunitySharing";
 import { hidesEveryTag, setSharingLockReason } from "@/features/community/sharingLockReason";
 import { communitySwitchOn } from "@/features/community/communitySwitches";
@@ -252,6 +252,7 @@ function App() {
     tagData,
     isLoading,
     refreshPersistedTagData,
+    refreshSavedTracks,
     showSavedRecords,
     applyShortcutTrackUpdate,
     applyShortcutPlaylistUpdate,
@@ -262,6 +263,7 @@ function App() {
     retryMigration,
     storageError,
     toggleTagSingleTrack,
+    clearTrackTags,
     setRating,
     setEnergy,
     setBpm,
@@ -291,8 +293,8 @@ function App() {
 
   useSongDetailsFill({
     enabled: !isLoading && !migrationProgress,
-    onUpdated: () => {
-      void refreshPersistedTagData().catch((error) => console.error("Tagify: Could not show updated song details", error));
+    onUpdated: (trackUris) => {
+      void refreshSavedTracks(trackUris).catch((error) => console.error("Tagify: Could not show updated song details", error));
     },
   });
 
@@ -354,7 +356,7 @@ function App() {
     toggleLock,
     handleSelectTrackForTagging,
     activeTrack,
-  } = useTrackState(tagData.tracks);
+  } = useTrackState(tagData.tracks, !isLoading);
   // Published with every tag hidden counts as keeping tags private (Alex, 2026-11-23), so the locks apply.
   const tagsAllHidden = useMemo(
     () => syncConnected && communitySharing.state === "public"
@@ -391,9 +393,9 @@ function App() {
   useSpicetifyHistory({
     setIsMultiTagging,
     setMultiTagTracks,
-    setLockedTrack,
     setIsLocked,
     setLockedMultiTrackUri,
+    selectTrack: handleSelectTrackForTagging,
     onSelectTrack: () => {
       setActiveView("tracks");
     },
@@ -426,12 +428,7 @@ function App() {
     [tagData.tracks],
   );
   // The most songs any one tag is on: the playlist tip waits until a filter has enough to show.
-  const mostSongsOnOneTag = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const track of Object.values(tagData.tracks)) for (const tagId of new Set(track.tagIds)) counts.set(tagId, (counts.get(tagId) ?? 0) + 1);
-    return Math.max(0, ...counts.values());
-  }, [tagData.tracks]);
-  const ratedTrackCount = useMemo(() => Object.values(tagData.tracks).filter((track) => track.rating > 0 || track.energy > 0).length, [tagData.tracks]);
+  const { mostSongsOnOneTag, ratedTrackCount } = useMemo(() => librarySongCounts(tagData.tracks), [tagData.tracks]);
   // The people who put members' tags on a song earn curator points once sync has sent the tags.
   useEffect(() => {
     if (syncStatus !== "idle") return;
@@ -446,6 +443,8 @@ function App() {
     const tagIds: string[] = [];
     for (const tag of tags) tagIds.push((await indexedDBStorage.createCommunityTag(tag.label, tag.paths, account)).id);
     await refreshPersistedTagData();
+    // Saved outside the page's own save: Spotify's views read the tags again (as the taste question does).
+    if (tags.length) dispatchTagDataUpdatedEvent("save");
     if (account !== getTagifyDatabaseName()) throw new Error("Your account changed. Reopen your music before adding tags.");
     const albumImageUrl = match.track.album?.images?.[0]?.url;
     await applyBatchTagUpdates([{
@@ -494,6 +493,8 @@ function App() {
       const account = getTagifyDatabaseName();
       const created = await indexedDBStorage.createCommunityTag(tag.label, tag.paths, account);
       await refreshPersistedTagData();
+      // Saved outside the page's own save: Spotify's views read the tags again.
+      dispatchTagDataUpdatedEvent("save");
       if (account !== getTagifyDatabaseName()) throw new Error("Your account changed. Reopen your music before adding tags.");
       tagId = created.id;
       tagsTriedHere.current.note(tagId, uri);
@@ -529,10 +530,7 @@ function App() {
     [tagData.taxonomy],
   );
   const albumMembership = useAlbumMembership();
-  const albumTrackSummaries = useMemo(
-    () => buildAlbumTrackSummaries(tagData.tracks, tagData.taxonomy, albumMembership),
-    [tagData.taxonomy, tagData.tracks, albumMembership],
-  );
+  const albumTrackSummaries = useAlbumTrackSummaries(tagData.tracks, tagData.taxonomy, albumMembership);
   const playlistTrackInsights = usePlaylistTrackInsights(tagData.playlists, tagData.tracks, tagData.taxonomy,
     activeView === "playlists", activePlaylistUri);
   const artistTrackInsights = useArtistTrackInsights(tagData.tracks, tagData.taxonomy, activeView === "artists");
@@ -642,30 +640,18 @@ function App() {
     setCommunitySetupEntry((current) => current ?? connection.entry);
   }), []);
 
-  // A Spotify update signed this computer out, and Community is waiting for
-  // the member to approve reconnecting it: Cloud Sync shows the code to check.
-  const reconnection = useReconnectionState();
-
   // Someone not connected yet goes straight to Tagify account setup, the one way to sign in.
   const openCloudSync = useCallback(() => {
     if (cloudRecoveryPending) {
       setShowCloudRecovery(true);
       return;
     }
-    if (!getDesktopSyncConfiguration() && !reconnection) {
+    if (!getDesktopSyncConfiguration()) {
       connectCommunity("sync");
       return;
     }
     setShowCloudSync(true);
-  }, [cloudRecoveryPending, reconnection, connectCommunity]);
-
-  const reconnectionShownFor = useRef<string | null>(null);
-  useEffect(() => {
-    if (reconnection?.status !== "waiting" || isLoading) return;
-    if (reconnectionShownFor.current === reconnection.userCode) return;
-    reconnectionShownFor.current = reconnection.userCode;
-    openCloudSync();
-  }, [reconnection, isLoading, openCloudSync]);
+  }, [cloudRecoveryPending, connectCommunity]);
 
   const openCommunitySharing = useCallback((surface: SharingSurface) => {
     if (cloudRecoveryPending) {
@@ -752,7 +738,10 @@ function App() {
       const account = getTagifyDatabaseName();
       await flushLocalPersistence();
       if (account !== getTagifyDatabaseName()) return;
-      if (await indexedDBStorage.saveTaxonomy((current) => removeTags(current, unused))) await refreshPersistedTagData();
+      if (!(await indexedDBStorage.saveTaxonomy((current) => removeTags(current, unused)))) return;
+      // Spotify's views stop offering the removed tags too.
+      dispatchTagDataUpdatedEvent("save");
+      await refreshPersistedTagData();
     })();
   // Only when the locked song changes.
   }, [activeTrackUri]);
@@ -1038,6 +1027,10 @@ function App() {
     [activeTrackMetadata, activeTrackUri, toggleTagSingleTrack],
   );
 
+  const handleClearActiveTrackTags = useCallback(() => {
+    if (activeTrackUri) clearTrackTags(activeTrackUri);
+  }, [activeTrackUri, clearTrackTags]);
+
   const handleRemoveActivePlaylistTag = useCallback(
     (tagId: string) => {
       if (!activePlaylistUri) {
@@ -1270,6 +1263,8 @@ function App() {
       const installed = await indexedDBStorage.installSharedSmartPlaylistSetups(data, selections, accountDatabase);
       if (getTagifyDatabaseName() !== accountDatabase) throw new Error("Your account changed. Return to the account where you saved these setups.");
       if (installed.importedCount > 0) clearExplicitSmartPlaylistClear();
+      // New tags were saved outside the page's own save: Spotify's views read the tags again.
+      if (installed.createdTagCount > 0) dispatchTagDataUpdatedEvent("save");
       try { await refreshPersistedTagData(); }
       catch (cause) { console.error("Saved shared setups could not be shown", cause); Spicetify.showNotification("Your setups were saved, but the view couldn’t refresh. Reopen Tagify to see them.", true); }
       window.dispatchEvent(new CustomEvent("tagify:smartPlaylistsUpdated", { detail: { playlists: installed.playlists } }));
@@ -1505,7 +1500,7 @@ function App() {
     !showMigrationModal && !showTagManager && !showStats && !tasteQuestion.asking;
   // First-run tour that points at the real controls, one at a time.
   const othersFound = communityTeasers && !syncConnected ? teaserPreview?.total ?? 0 : 0;
-  const tipsEnabled = activeView === "tracks" && !showCommunityWorkspace && !reconnection;
+  const tipsEnabled = activeView === "tracks" && !showCommunityWorkspace;
   const firstRunTips = useFirstRunTips({
     enabled: canShowOptionalPrompts && tipsEnabled,
     songShowing: isDisplayedTrackMusic,
@@ -1529,9 +1524,12 @@ function App() {
   const laterTip = howToTip === "playlist" && !tagFilterOn && tipFiltersOpened ? null : howToTip;
   const coreTip = firstRunTips.tip;
   const currentTip = coreTip ?? laterTip;
+  // The first-tag tips say "Not now" and come back on the next open; only tagging finishes them.
+  const firstTagTip = coreTip !== null && isFirstTagTip(coreTip);
   const tipHandlers = useMemo(() => (currentTip ? {
     onShown: () => firstRunTips.shown(currentTip),
-    onGotIt: () => firstRunTips.gotIt(currentTip),
+    onGotIt: firstTagTip ? () => firstRunTips.notNow(currentTip) : () => firstRunTips.gotIt(currentTip),
+    ...(firstTagTip ? { dismissLabel: "Not now" } : {}),
     onSkip: () => firstRunTips.skip(currentTip),
     // Opening Manage Tags, the Tagged by others tab or Smart Playlists is what those tips ask for;
     // Create Playlist is what the playlist tip asks for.
@@ -1540,19 +1538,21 @@ function App() {
       : currentTip === "playlist"
         ? (tagFilterOn ? () => firstRunTips.acted("playlist") : () => setTipFiltersOpened(true))
         : undefined,
-  } : null), [currentTip, tagFilterOn, firstRunTips.shown, firstRunTips.gotIt, firstRunTips.skip, firstRunTips.acted]);
+  } : null), [currentTip, firstTagTip, tagFilterOn, firstRunTips.shown, firstRunTips.gotIt, firstRunTips.notNow, firstRunTips.skip, firstRunTips.acted]);
+  // The tag tip offers a few of the person's own tags; one click tags the playing song.
+  const tagTipChoices = useMemo(() => (coreTip === "tag" ? firstTagChoices(categoryTree) : []), [coreTip, categoryTree]);
   // "Your Rewind 2026 is ready" takes the Community invitations' place while it applies, so two banners never stack.
   const rewindPrompt = useRewindPrompt({
-    enabled: canShowOptionalPrompts && !showCommunityWorkspace && !reconnection,
+    enabled: canShowOptionalPrompts && !showCommunityWorkspace,
     tracks: tagData.tracks,
   });
   // "The Tagify Android app is out", for people who asked; it waits behind Rewind and holds the invitations' place.
   const androidNotice = useAndroidReleaseNotice({
-    enabled: canShowOptionalPrompts && !rewindPrompt.holdsPlace && !showCommunityWorkspace && !reconnection,
+    enabled: canShowOptionalPrompts && !rewindPrompt.holdsPlace && !showCommunityWorkspace,
   });
   // "Tag Spotify songs from your phone" (3.4.1), once per computer; the invitations wait for it.
   const spotifyShareTip = useSpotifyShareTip({
-    enabled: canShowOptionalPrompts && !showCommunityWorkspace && !reconnection,
+    enabled: canShowOptionalPrompts && !showCommunityWorkspace,
   });
   const openRewind = () => {
     rewindPrompt.open();
@@ -1668,6 +1668,7 @@ function App() {
           key={`${currentTip}-${tagFilterOn}`}
           {...(coreTip ? firstRunTipCopy(coreTip, { othersFound }) : howToTipCopy(currentTip as HowToTipId, { tagFilterOn }))}
           {...tipHandlers}
+          {...(coreTip === "tag" && tagTipChoices.length > 0 ? { choices: tagTipChoices, onChoose: handleToggleTag } : {})}
         />
       )}
       <CommunityUpdates enabled={canShowOptionalPrompts} />
@@ -1730,7 +1731,7 @@ function App() {
       )}
       {/* The Community workspace already offers its own Connect button. */}
       <CommunityConnectPrompt
-        enabled={canShowOptionalPrompts && !rewindPrompt.holdsPlace && !androidNotice.holdsPlace && !spotifyShareTip.holdsPlace && !showCommunityWorkspace && !reconnection && taggedTrackCount >= COMMUNITY_INVITE_MIN_TAGGED}
+        enabled={canShowOptionalPrompts && !rewindPrompt.holdsPlace && !androidNotice.holdsPlace && !spotifyShareTip.holdsPlace && !showCommunityWorkspace && taggedTrackCount >= COMMUNITY_INVITE_MIN_TAGGED}
         connected={syncConnected}
         onConnect={() => connectCommunity("prompt")}
       />
@@ -1890,6 +1891,7 @@ function App() {
                     onSetCamelotKey={handleSetActiveTrackCamelotKey}
                     onFillMissingAudioFeatures={handleFillActiveTrackAudioFeatures}
                     onRemoveTag={handleRemoveActiveTrackTag}
+                    onClearTags={handleClearActiveTrackTags}
                     onToggleTagIncludeOff={toggleTagIncludeOff}
                     onPlayTrack={playTrack}
                     isLocked={isLocked}

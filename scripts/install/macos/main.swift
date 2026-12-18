@@ -30,9 +30,12 @@ final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var didPromptUpdate = false
     var preferenceSaveFailed = false
     var isPreview = false
+    var justRemoved = false
+    // Layout options shown to Alex for his pick (A: Details link, B: labelled list, C: everything in Details).
     var openSpotifyOverride: (() -> Void)?
     var openLinkOverride: ((URL) -> Bool)?
     var copyOverride: ((String) -> Void)?
+    var confirmOverride: (() -> Bool)?
     #if INSTALLER_UI_TESTS
     var installerFactoryOverride: ((URL) throws -> TagifyInstaller)?
     #endif
@@ -46,6 +49,7 @@ final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let refresh = installerButton("Check again", target: nil, action: nil)
     let spiceHelp = installerButton("Update help", target: nil, action: nil)
     let logs = installerButton("Logs", target: nil, action: nil)
+    let removeButton = installerButton("Remove Tagify", target: nil, action: nil)
     let tutorialButton = installerButton("Tutorial", target: nil, action: nil)
     let community = installerButton("Join the Discord", target: nil, action: nil)
     let communityInvite = installerLabel("", size: 13, color: .secondaryLabelColor)
@@ -75,7 +79,6 @@ final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var updateProtectionCard: NSView!
     var componentLabels: [NSTextField] = []
     var componentStates: [NSTextField] = []
-    var componentVersions: [NSTextField] = []
     var componentIcons: [NSImageView] = []
     let spotifyRequirement = installerLabel(InstallerTheme.spotifyRequirement, size: 12, color: InstallerTheme.secondary)
     var stageLabels: [NSTextField] = []
@@ -150,26 +153,24 @@ final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let title = installerLabel(name, size: 15, weight: .semibold)
             let state = installerLabel("Checking…", size: 13, color: InstallerTheme.secondary)
             let text = installerStack([title, state], spacing: 3)
-            let version = installerLabel("", size: 12, color: InstallerTheme.secondary)
-            version.setContentHuggingPriority(.required, for: .horizontal)
-            version.setContentCompressionResistancePriority(.required, for: .horizontal)
-            let trailing: NSView = name == "Spicetify" ? installerStack([version, spiceHelp], spacing: 3) : version
-            let row = installerStack([icon, text, NSView(), trailing], vertical: false, spacing: 14)
+            let row = installerStack([icon, text, NSView()] + (name == "Spicetify" ? [spiceHelp] : []), vertical: false, spacing: 14)
             rows.append(installerCard(row, padding: 12))
-            componentLabels.append(title); componentStates.append(state); componentVersions.append(version); componentIcons.append(icon)
+            componentLabels.append(title); componentStates.append(state); componentIcons.append(icon)
         }
         connect(repair, #selector(repairTagify))
         connect(spiceHelp, #selector(showSpicetifyHelp))
         connect(refresh, #selector(refreshClicked))
         connect(logs, #selector(showDetails))
-        logs.toolTip = "View setup checks and installation logs."
-        let setupHeader = installerStack([installerLabel("YOUR SETUP", size: 12, weight: .medium, color: InstallerTheme.secondary), NSView(), logs, refresh], vertical: false, spacing: 8)
+        logs.toolTip = "Versions, setup checks and the installation log, for when you need help."
+        connect(removeButton, #selector(confirmRemoval))
+        removeButton.toolTip = "Take Tagify out of Spotify and put Spotify back the way it was."
+        let setupHeader = installerStack([NSView(), logs, refresh], vertical: false, spacing: 8)
         let components = installerStack([setupHeader] + rows, spacing: 6)
         setupCards = components
         for row in [setupHeader] + rows { row.widthAnchor.constraint(equalTo: components.widthAnchor).isActive = true }
 
         var stages: [NSView] = []
-        for name in ["Prepare your setup", "Set up Spicetify", "Install Tagify", "Check everything works"] {
+        for name in ["Get things ready", "Add Spicetify", "Add Tagify", "Make sure it works"] {
             let mark = installerLabel("○", size: 13, weight: .semibold)
             mark.widthAnchor.constraint(equalToConstant: 20).isActive = true
             let title = installerLabel(name, size: 13)
@@ -188,10 +189,10 @@ final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         blockUpdates.state = .on
         blockUpdates.font = .systemFont(ofSize: 14, weight: .medium)
-        blockUpdates.toolTip = "Spotify updates can remove Tagify. Your saved tags and ratings stay safe. Use Apply Changes to save your choice."
+        blockUpdates.toolTip = "Spotify updates can remove Tagify. Keep this on to stop that. Use Apply Changes to save your choice."
         connect(blockUpdates, #selector(updateBlockingChoice))
         connect(apply, #selector(applyProtection))
-        let protectionNote = installerLabel("Spotify updates can remove Tagify. Your saved tags and ratings stay safe. Uncheck to allow updates.", size: 13, color: InstallerTheme.secondary)
+        let protectionNote = installerLabel("Spotify updates can remove Tagify. Keep this on to stop that. You can turn it off any time; you'd just run Repair after Spotify updates.", size: 13, color: InstallerTheme.secondary)
         let protectionControls = installerStack([protectionStatus, NSView(), apply], vertical: false, spacing: 12)
         let protection = installerStack([blockUpdates, protectionNote, protectionControls, pendingStatus], spacing: 10)
         protectionControls.widthAnchor.constraint(equalTo: protection.widthAnchor).isActive = true
@@ -215,12 +216,11 @@ final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         updateCard = installerCard(updateStack)
         updateCard.isHidden = true
         connect(retry, #selector(retryLastOperation))
-        let errorDetails = installerButton("View details", target: self, action: #selector(showDetails))
-        let errorCopy = installerButton("Copy diagnostics", target: self, action: #selector(copyDiagnostics))
+        let errorDetails = installerButton("Details", target: self, action: #selector(showDetails))
         errorTitle.textColor = .systemOrange
         connect(askDiscord, #selector(askOnDiscord))
         askDiscord.toolTip = "Copies your diagnostics, then opens Discord so you can paste them in #support."
-        let errorStack = installerStack([errorTitle, errorMessage, installerStack([retry, askDiscord, errorDetails, errorCopy], vertical: false, spacing: 8)])
+        let errorStack = installerStack([errorTitle, errorMessage, installerStack([retry, askDiscord, errorDetails], vertical: false, spacing: 8)])
         errorMessage.widthAnchor.constraint(equalTo: errorStack.widthAnchor).isActive = true
         errorCard = installerCard(errorStack)
         errorCard.isHidden = true
@@ -259,7 +259,7 @@ final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         community.toolTip = "Chat with other Tagify users, get betas first and get help."
         community.setAccessibilityLabel("Join the Tagify Discord")
         renderCommunity()
-        let footerLinks = installerStack([tutorialButton, NSView(), community], vertical: false, spacing: 8)
+        let footerLinks = installerStack([tutorialButton, removeButton, NSView(), community], vertical: false, spacing: 8)
         let footer = installerStack([action, repair, footerLinks], spacing: 8)
         for view in [action, repair, footerLinks] { view.widthAnchor.constraint(equalTo: footer.widthAnchor).isActive = true }
         footer.translatesAutoresizingMaskIntoConstraints = false
@@ -302,7 +302,7 @@ final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 }
                 self.setup = state
                 self.analytics?.opened(properties: self.analyticsContext())
-                self.appendDiagnostic("Setup check: Spotify \(state.spotifyVersion ?? "not found"); Spicetify \(state.spicetifyVersion ?? "not installed"); Tagify \(state.tagifyVersion ?? "not installed").")
+                self.appendDiagnostic("Setup check: Spotify \(state.spotifyVersion ?? "not found"); Spicetify \(state.spicetifyVersion ?? "not installed") (\(state.spicetifySource == .manager ? "from Tagify Manager" : state.spicetifySource == .homebrew ? "Homebrew" : "managed separately")); Tagify \(state.tagifyVersion ?? "not installed").")
                 self.render()
                 if let guide = self.guide {
                     if state.spotifyFound && state.spotifyPrepared { self.dismissGuide() }
@@ -317,7 +317,13 @@ final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         setupCards.isHidden = false; sourceGuidanceCard.isHidden = false; updateProtectionCard.isHidden = false
         let update = setup.needsTagifyUpdate(latest: latestTagify)
         let spiceUpdate = setup.needsSpicetifyUpdate(latest: latestSpicetify)
-        if recoveryNeeded {
+        if justRemoved && setup.tagifyVersion == nil && !recoveryNeeded {
+            heading.stringValue = "Tagify is removed."
+            intro.stringValue = "Spotify is back to normal. Your tags aren't deleted: they come back if you install Tagify again."
+            action.title = "Open Spotify"
+            // Spotify updates are already back on; the choice only matters when Tagify is installed again.
+            updateProtectionCard.isHidden = true
+        } else if recoveryNeeded {
             heading.stringValue = "Let’s restore your previous setup."
             intro.stringValue = "A previous setup was interrupted. Restore the saved copy before making more changes. Spotify will briefly close."
             action.title = "Restore previous setup"
@@ -355,7 +361,7 @@ final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             action.title = "Repair Tagify"
         } else {
             heading.stringValue = "Your music, organized."
-            intro.stringValue = "Install Tagify in a few minutes. Spotify will briefly close during setup."
+            intro.stringValue = "Tagify runs inside the Spotify desktop app. Setup takes a few minutes, and Spotify closes for a moment while Tagify is added."
             action.title = "Install Tagify"
         }
         componentStates[0].stringValue = setup.spotifyReadOnly ? "Move to Applications" : setup.spotifyFound ? (setup.spotifyPrepared ? "Ready · Desktop app" : "Open Spotify first") : "Desktop app needed"
@@ -363,14 +369,16 @@ final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         componentStates[2].stringValue = setup.tagifyApplied ? "Ready" : (setup.tagifyVersion == nil ? "Not installed" : "Needs repair")
         if spiceUpdate { componentStates[1].stringValue = "Update available" }
         if setup.spicetifySource != .manager {
-            componentStates[1].stringValue = (setup.spicetifyVersion == nil || !setup.spicetifyComplete ? "Needs attention" : spiceUpdate ? "Update available" : "Ready") + (setup.spicetifySource == .homebrew ? " · Homebrew" : " · Managed separately")
+            componentStates[1].stringValue = (setup.spicetifyVersion == nil || !setup.spicetifyComplete ? "Needs attention" : spiceUpdate ? "Update available" : "Ready")
         }
         if update { componentStates[2].stringValue = "Update available" }
-        for (index, version) in [setup.spotifyVersion, setup.spicetifyVersion, setup.tagifyVersion].enumerated() {
-            componentVersions[index].stringValue = version ?? "—"
-        }
         for (index, ready) in [setup.spotifyFound && setup.spotifyPrepared && !setup.spotifyReadOnly, setup.spicetifyVersion != nil && setup.spicetifyComplete && !spiceUpdate, setup.tagifyApplied && !update].enumerated() {
             componentStates[index].textColor = ready ? green : .systemOrange
+        }
+        // After a removal the empty rows are what the person asked for, not something to fix.
+        if justRemoved && setup.tagifyVersion == nil && !recoveryNeeded {
+            if setup.spicetifyVersion == nil { componentStates[1].stringValue = "Removed"; componentStates[1].textColor = InstallerTheme.secondary }
+            componentStates[2].stringValue = "Removed"; componentStates[2].textColor = InstallerTheme.secondary
         }
         location.stringValue = spotify.map { "Spotify: \($0.path)" } ?? "Choose Spotify if it is installed in a different location."
         repair.isHidden = (!setup.ready && !(spiceUpdate && setup.tagifyVersion != nil)) || recoveryNeeded
@@ -378,6 +386,9 @@ final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             || (setup.spicetifySource != .manager && (!setup.spicetifyComplete || setup.spicetifyVersion == nil))
         repair.title = spiceUpdate ? "Repair without updating" : "Tagify missing? Repair"
         repair.isEnabled = !checkingLocal
+        logs.title = "Details"
+        removeButton.isHidden = setup.tagifyVersion == nil || recoveryNeeded
+        removeButton.isEnabled = !checkingLocal
         spiceHelp.isHidden = setup.spicetifySource == .manager || (!spiceUpdate && setup.spicetifyComplete && setup.spicetifyVersion != nil)
         spiceHelp.title = setup.spicetifyComplete && setup.spicetifyVersion != nil ? "Update help" : "Repair help"
         spiceHelp.isEnabled = !checkingLocal && !recoveryNeeded
@@ -417,12 +428,12 @@ final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func updateBlockingChoice() { renderProtection() }
     @objc func primaryAction() {
         guard !busy, !checkingLocal else { return }
+        if justRemoved && setup.tagifyVersion == nil && !recoveryNeeded { openSpotifyApp(); return }
         if recoveryNeeded { recoverSetup(); return }
         if setup.spotifyReadOnly { chooseSpotify(); return }
         if !setup.spotifyFound || !setup.spotifyPrepared { showSpotifyGuide(); return }
         if setup.ready && !setup.needsTagifyUpdate(latest: latestTagify) && (!setup.needsSpicetifyUpdate(latest: latestSpicetify) || setup.spicetifySource != .manager) {
-            if let open = openSpotifyOverride { open() }
-            else if !isPreview, let spotify = spotify { NSWorkspace.shared.openApplication(at: spotify, configuration: NSWorkspace.OpenConfiguration()) }
+            openSpotifyApp()
         } else {
             let intent: TagifyInstaller.Intent = setup.tagifyVersion == nil || setup.needsTagifyUpdate(latest: latestTagify)
                 ? .update : setup.needsSpicetifyUpdate(latest: latestSpicetify) ? .updateSpicetify : .repair
@@ -430,7 +441,58 @@ final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             else { installTagify(intent: intent) }
         }
     }
+    func openSpotifyApp() {
+        if let open = openSpotifyOverride { open() }
+        else if !isPreview, let spotify = spotify { NSWorkspace.shared.openApplication(at: spotify, configuration: NSWorkspace.OpenConfiguration()) }
+    }
     @objc func repairTagify() { installTagify(intent: .repair) }
+
+    static func removalConfirmation(_ plan: TagifyInstaller.RemovalPlan) -> String {
+        let what = plan.restoreSpotify
+            ? "This takes Tagify out of Spotify, turns Spotify updates back on and puts Spotify back the way it was before."
+            : "This takes Tagify out of Spotify and turns Spotify updates back on. Your other Spicetify themes and apps stay."
+        return what + " Spotify will close for a moment.\n\nYour tags aren't deleted: they come back if you install Tagify again, and your backup files stay in your Downloads folder."
+    }
+
+    @objc func confirmRemoval() {
+        guard !busy, !checkingLocal, !recoveryNeeded, setup.tagifyVersion != nil else { return }
+        let plan = TagifyInstaller.removalPlan(paths: InstallerPaths(home: home, spotify: spotify ?? URL(fileURLWithPath: "/Applications/Spotify.app")))
+        if let confirm = confirmOverride { if confirm() { removeTagify() }; return }
+        let alert = NSAlert()
+        alert.messageText = "Remove Tagify?"
+        alert.informativeText = Self.removalConfirmation(plan)
+        alert.addButton(withTitle: "Remove"); alert.addButton(withTitle: "Cancel")
+        alert.buttons.last?.keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: detailsPanel?.isKeyWindow == true ? detailsPanel! : window) { response in
+            if response == .alertFirstButtonReturn { self.removeTagify() }
+        }
+    }
+
+    func removeTagify() {
+        guard !busy, !checkingLocal, !recoveryNeeded, !isPreview, let spotify = spotify else { return }
+        beginTracking("remove")
+        let engine: TagifyInstaller
+        do { engine = try makeInstaller(spotify: spotify) }
+        catch { finishTracking(error: error); showFailure("Tagify couldn't be removed. Check your available disk space and try again.", error: error, retry: { self.removeTagify() }); return }
+        detailsPanel?.orderOut(nil)
+        beginOperation("Removing Tagify…", stages: false)
+        intro.stringValue = "Spotify will close for a moment. Your tags aren't deleted."
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result { try engine.uninstall() }
+            let state = SetupStatus.inspect(paths: engine.paths)
+            DispatchQueue.main.async {
+                self.setup = state
+                switch result {
+                case .success: self.justRemoved = true; self.finishTracking(error: nil); self.endOperation()
+                case .failure(let error):
+                    self.recoveryNeeded = (try? InstallJournal.pending(in: engine.paths.backups).isEmpty) != true
+                    self.finishTracking(error: error)
+                    self.endOperation()
+                    self.showFailure(error.localizedDescription, error: error, retry: { if self.recoveryNeeded { self.recoverSetup() } else { self.removeTagify() } })
+                }
+            }
+        }
+    }
     @objc func showSpicetifyHelp() {
         analytics?.capture("installer_help_opened", properties: analyticsContext().merging(["help": "spicetify"], uniquingKeysWith: { _, new in new }))
         let alert = NSAlert()
@@ -455,7 +517,7 @@ final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         intro.stringValue = "Your saved tags stay safe. You can minimize this window while we finish."
         action.title = "Working…"
         stylePrimaryAction()
-        for button in [action, choose, repair, refresh, spiceHelp, tutorialButton, blockUpdates, apply, updateButton] { button.isEnabled = false }
+        for button in [action, choose, repair, refresh, spiceHelp, tutorialButton, blockUpdates, apply, updateButton, removeButton] { button.isEnabled = false }
         progressCard.isHidden = !stages
         setupCards.isHidden = stages; sourceGuidanceCard.isHidden = stages; updateProtectionCard.isHidden = stages
         repair.isHidden = true
@@ -475,7 +537,7 @@ final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func updateStep(_ step: Int, _ text: String) {
-        trackStage(step == 5 && text == "Restoring your previous setup" ? "rollback" : ["preflight", "download", "backup", "spicetify", "tagify", "verify", "complete"][max(0, min(step, 6))])
+        trackStage(step == 5 && (text == "Restoring your previous setup" || text == "Putting your setup back") ? "rollback" : ["preflight", "download", "backup", "spicetify", "tagify", "verify", "complete"][max(0, min(step, 6))])
         let stage = step < 3 ? 0 : min(step - 2, 4)
         status.stringValue = text + (step < 6 ? "…" : "")
         for index in stageIndicators.indices {
@@ -507,17 +569,17 @@ final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             for app in running { app.terminate() }
             let deadline = Date().addingTimeInterval(12)
             while running.contains(where: { !$0.isTerminated }), Date() < deadline { Thread.sleep(forTimeInterval: 0.1) }
-            guard !running.contains(where: { !$0.isTerminated }) else { throw InstallerFailure(message: "Spotify is still open. Quit Spotify completely, then try again.", reason: "spotify_running") }
+            guard !running.contains(where: { !$0.isTerminated }) else { throw InstallerFailure(message: "Spotify didn't close. Quit Spotify yourself, then choose Try again.", reason: "spotify_running") }
         }
         engine.authorizeSpotify = { resources in
             var outcome: Result<Void, Error> = .success(())
             DispatchQueue.main.sync {
                 let alert = NSAlert()
                 alert.messageText = "Allow Tagify to update Spotify"
-                alert.informativeText = "This copy of Spotify needs your Mac administrator password to allow changes. Setup will continue using your own account."
+                alert.informativeText = "This copy of Spotify was installed in a way that only an administrator can change. Your Mac will ask for your password once so Tagify can add itself to Spotify. Nothing else on your Mac changes."
                 alert.addButton(withTitle: "Continue"); alert.addButton(withTitle: "Cancel")
                 guard alert.runModal() == .alertFirstButtonReturn else {
-                    outcome = .failure(InstallerFailure(message: "Setup paused. Allow changes to Spotify when you're ready to try again.", reason: "cancelled")); return
+                    outcome = .failure(InstallerFailure(message: "Setup paused. Choose Try again when you're ready to allow the change.", reason: "cancelled")); return
                 }
                 let quoted = "'" + resources.path.replacingOccurrences(of: "'", with: "'\\''") + "'"
                 let acl = "user:\(NSUserName()) allow read,write,append,execute,delete,add_file,add_subdirectory,delete_child,file_inherit,directory_inherit"
@@ -546,6 +608,7 @@ final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func installTagify(intent: TagifyInstaller.Intent = .update) {
         guard !busy, !checkingLocal, !isPreview, !recoveryNeeded, let spotify = spotify else { return }
+        justRemoved = false
         beginTracking(intent == .repair ? "repair" : intent == .updateSpicetify ? "update_spicetify" : setup.tagifyVersion == nil ? "install" : "update_tagify")
         let engine: TagifyInstaller
         do { engine = try makeInstaller(spotify: spotify) }
@@ -591,7 +654,7 @@ final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 switch result { case .success: self.finishTracking(error: nil); case .failure(let error): self.finishTracking(error: error) }
                 self.endOperation()
                 if case .failure(let error) = result {
-                    self.showFailure("Your previous setup couldn't be fully restored. Keep the saved copy and choose View details for help.", error: error, retry: { self.recoverSetup() })
+                    self.showFailure("Your previous setup couldn't be fully put back. Choose Try again, or ask on Discord and we'll help.", error: error, retry: { self.recoverSetup() })
                 }
             }
         }
@@ -802,7 +865,7 @@ final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let panel = detailsPanel { panel.makeKeyAndOrderFront(nil); return }
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 650, height: 420), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         configureInstallerPanel(panel)
-        panel.title = "Installer logs"; panel.isReleasedWhenClosed = false
+        panel.title = "Setup details"; panel.isReleasedWhenClosed = false
         detailsText.frame = NSRect(x: 0, y: 0, width: 600, height: 300)
         detailsText.isVerticallyResizable = true; detailsText.isHorizontallyResizable = false; detailsText.autoresizingMask = .width; detailsText.textContainer?.widthTracksTextView = true
         detailsText.isEditable = false; detailsText.isSelectable = false; detailsText.font = .monospacedSystemFont(ofSize: 11, weight: .regular); detailsText.string = diagnostics.isEmpty ? "No setup activity yet. Use Check again to check your setup." : diagnostics
@@ -835,16 +898,17 @@ final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         isPreview = true
         spotify = URL(fileURLWithPath: "/Applications/Spotify.app")
         setup = SetupStatus(spotifyFound: true, spotifyPrepared: true, spotifyVersion: "1.2.85", spicetifyVersion: "2.45.3", tagifyVersion: "3.0.0", tagifyApplied: true, updatesBlocked: true)
-        recoveryNeeded = false
+        recoveryNeeded = false; justRemoved = false
         preferences = InstallerPreferences(); preferences.blockSpotifyUpdates = true
         blockUpdates.state = .on; busy = false; errorCard.isHidden = true; progressCard.isHidden = true; updateCard.isHidden = true; latestTagify = nil; latestSpicetify = nil
         communityCounts = DiscordCommunity.Counts(members: 128, online: 38); renderCommunity(); communityInvite.isHidden = true
         render()
-        if state == "progress" { beginOperation("Setting up Tagify…", stages: true); updateStep(4, "Installing Tagify") }
-        else if state == "failure" { showFailure("Spotify is still open. Quit Spotify completely, then try again.", retry: {}) }
+        if state == "progress" { beginOperation("Setting up Tagify…", stages: true); updateStep(4, "Putting Tagify into Spotify") }
+        else if state == "failure" { showFailure("Spotify didn't close. Quit Spotify yourself, then choose Try again.", retry: {}) }
         else if state == "missing" { spotify = nil; setup = SetupStatus(); render() }
         else if state == "success" { communityInvite.isHidden = false }
         else if state == "interrupted" { recoveryNeeded = true; render() }
+        else if state == "removed" { setup = SetupStatus(spotifyFound: true, spotifyPrepared: true, spotifyVersion: "1.2.85", updatesBlocked: false); justRemoved = true; blockUpdates.state = .on; render() }
         else if state == "repair" { setup.tagifyApplied = false; render() }
         else if state == "tagify-update" { latestTagify = "3.0.1"; render() }
         else if state == "spicetify-update" { latestSpicetify = "2.45.4"; render() }

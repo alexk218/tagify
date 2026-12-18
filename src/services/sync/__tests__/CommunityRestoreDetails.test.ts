@@ -51,21 +51,21 @@ describe("withRestoreDetails", () => {
 
   it("names restored songs, their albums and artists without touching tags, ratings or dates", async () => {
     const details = await readRestoreDetails(session, { request: vi.fn().mockResolvedValue(json({
-      items: [song("4uLU6hMCjMI75M1A2tKUQC", "Never Gonna Give You Up"),
-        { entity: { provider: "spotify", kind: "artist", providerId: "0gxyHStUsqpMadRV0Di1Qt" }, title: "Rick Astley", artists: null, album: null, imageUrl: "https://i.scdn.co/image/rick" }],
+      items: [song("4uLU6hMCjMI75M1A2tKUQC", "Never Gonna Let You Drift"),
+        { entity: { provider: "spotify", kind: "artist", providerId: "0gxyHStUsqpMadRV0Di1Qt" }, title: "Rory Ashby", artists: null, album: null, imageUrl: "https://i.scdn.co/image/rick" }],
       nextCursor: null,
     })) });
     const next = withRestoreDetails(data(), details);
     expect(next.tracks["spotify:track:4uLU6hMCjMI75M1A2tKUQC"]).toEqual({
       rating: 5, energy: 3, bpm: 77, camelotKey: "7B", tagIds: ["mood"], dateModified: 1700000000000,
-      name: "Never Gonna Give You Up", artists: "Artist A, Artist B", albumUri: "spotify:album:6eUW0wxWtzkFdaEFsTJto6",
+      name: "Never Gonna Let You Drift", artists: "Artist A, Artist B", albumUri: "spotify:album:6eUW0wxWtzkFdaEFsTJto6",
       albumName: "Album One", albumImageUrl: "https://i.scdn.co/image/album", releaseDate: "2024-06-01",
     });
     // A song Community doesn't know stays for Tagify's own Spotify fill.
     expect(next.tracks["spotify:track:9uLU6hMCjMI75M1A2tKUQC"]).toEqual(data().tracks["spotify:track:9uLU6hMCjMI75M1A2tKUQC"]);
     // The album takes the name a song from it carried.
     expect(next.playlists["spotify:album:6eUW0wxWtzkFdaEFsTJto6"]).toMatchObject({ name: "Album One", imageUrl: "https://i.scdn.co/image/album" });
-    expect(next.artists["spotify:artist:0gxyHStUsqpMadRV0Di1Qt"]).toMatchObject({ name: "Rick Astley", imageUrl: "https://i.scdn.co/image/rick" });
+    expect(next.artists["spotify:artist:0gxyHStUsqpMadRV0Di1Qt"]).toMatchObject({ name: "Rory Ashby", imageUrl: "https://i.scdn.co/image/rick" });
   });
 
   it("leaves the library as it is when Community sent nothing", () => {

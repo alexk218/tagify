@@ -30,10 +30,10 @@ function library(): TagDataStructure {
     schemaVersion: TAG_DATA_SCHEMA_VERSION,
     taxonomy,
     tracks: {
-      "spotify:track:1": track({ tagIds: ["tag_calm", "tag_night"], rating: 4.5, energy: 3, bpm: 92, camelotKey: "8A", dateCreated: at(10, 11), dateModified: at(10, 11), name: "One", artists: "M83, Kavinsky", albumUri: "spotify:album:a", albumName: "Hurry Up", albumImageUrl: "https://i.scdn.co/a" }),
-      "spotify:track:2": track({ tagIds: ["tag_calm", "tag_night"], rating: 4, energy: 2, bpm: 126, camelotKey: "8a", dateCreated: at(10, 10), dateModified: at(10, 10), artists: "M83", albumUri: "spotify:album:a", albumName: "Hurry Up" }),
-      "spotify:track:3": track({ tagIds: ["tag_calm"], rating: 5, dateCreated: at(10, 9), dateModified: at(10, 9), artists: "Slowdive" }),
-      "spotify:track:4": track({ tagIds: ["tag_loud"], dateCreated: at(9, 1), dateModified: at(9, 1), artists: "Kavinsky" }),
+      "spotify:track:1": track({ tagIds: ["tag_calm", "tag_night"], rating: 4.5, energy: 3, bpm: 92, camelotKey: "8A", dateCreated: at(10, 11), dateModified: at(10, 11), name: "One", artists: "Nova Nine, Neon Varga", albumUri: "spotify:album:a", albumName: "Slow Down", albumImageUrl: "https://i.scdn.co/a" }),
+      "spotify:track:2": track({ tagIds: ["tag_calm", "tag_night"], rating: 4, energy: 2, bpm: 126, camelotKey: "8a", dateCreated: at(10, 10), dateModified: at(10, 10), artists: "Nova Nine", albumUri: "spotify:album:a", albumName: "Slow Down" }),
+      "spotify:track:3": track({ tagIds: ["tag_calm"], rating: 5, dateCreated: at(10, 9), dateModified: at(10, 9), artists: "Dimwater" }),
+      "spotify:track:4": track({ tagIds: ["tag_loud"], dateCreated: at(9, 1), dateModified: at(9, 1), artists: "Neon Varga" }),
       "spotify:track:5": track({ rating: 3, dateCreated: at(5, 2), dateModified: at(5, 2) }),
       "spotify:track:6": track({ tagIds: ["tag_loud"], energy: 9, dateCreated: at(1, 3, 2025), dateModified: at(2, 1, 2025) }),
       "spotify:local:Artist:Album:Song+Name:200": track({ tagIds: ["tag_night"], rating: 2 }),
@@ -146,11 +146,11 @@ describe("library stats", () => {
   it("summarizes artists, albums, tempo, energy and keys", () => {
     const { music } = computeLibraryStats(library(), "all", NOW);
     expect(music.artists.slice(0, 3)).toEqual([
-      { name: "Kavinsky", tracks: 2, averageRating: 4.5 },
-      { name: "M83", tracks: 2, averageRating: 4.25 },
-      { name: "Slowdive", tracks: 1, averageRating: 5 },
+      { name: "Neon Varga", tracks: 2, averageRating: 4.5 },
+      { name: "Nova Nine", tracks: 2, averageRating: 4.25 },
+      { name: "Dimwater", tracks: 1, averageRating: 5 },
     ]);
-    expect(music.albums).toEqual([{ uri: "spotify:album:a", name: "Hurry Up", artists: "M83, Kavinsky", imageUrl: "https://i.scdn.co/a", tracks: 2 }]);
+    expect(music.albums).toEqual([{ uri: "spotify:album:a", name: "Slow Down", artists: "Nova Nine, Neon Varga", imageUrl: "https://i.scdn.co/a", tracks: 2 }]);
     expect(music.bpm.find((bucket) => bucket.label === "80–100")?.count).toBe(1);
     expect(music.bpm.find((bucket) => bucket.label === "125–128")?.count).toBe(1);
     expect(music.averageBpm).toBe(109);
@@ -165,7 +165,7 @@ describe("library stats", () => {
     expect(detail.tag.name).toBe("Night drive");
     expect(detail.averageRating).toBeCloseTo((4.5 + 4 + 2) / 3);
     expect(detail.companions).toEqual([{ tag: expect.objectContaining({ name: "Calm" }), tracks: 2, share: 2 / 3 }]);
-    expect(detail.artists[0]).toEqual({ name: "M83", tracks: 2 });
+    expect(detail.artists[0]).toEqual({ name: "Nova Nine", tracks: 2 });
     expect(detail.months.at(-1)).toEqual({ month: "2026-10", count: 2 });
     expect(detail.recent.map((item) => item.name)).toEqual(["One", "Unknown track", "Song Name"]);
     expect(detail.trackUris).toHaveLength(3);
@@ -188,7 +188,7 @@ describe("library stats", () => {
     expect(pick({ kind: "energy", energy: 9 })).toEqual(["spotify:track:6"]);
     expect(pick({ kind: "bpm", label: "125–128" })).toEqual(["spotify:track:2"]);
     expect(pick({ kind: "key", key: "8A" })).toEqual(["spotify:track:1", "spotify:track:2"]);
-    expect(pick({ kind: "artist", name: "Kavinsky" })).toEqual(["spotify:track:1", "spotify:track:4"]);
+    expect(pick({ kind: "artist", name: "Neon Varga" })).toEqual(["spotify:track:1", "spotify:track:4"]);
     expect(pick({ kind: "album", uri: "spotify:album:a" })).toEqual(["spotify:track:1", "spotify:track:2"]);
     expect(pick({ kind: "day", date: "2026-10-10" })).toEqual(["spotify:track:2"]);
     expect(pick({ kind: "month", month: "2026-10" }, "30d")).toEqual(["spotify:track:1", "spotify:track:2", "spotify:track:3"]);

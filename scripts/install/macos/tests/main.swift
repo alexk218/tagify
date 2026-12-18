@@ -6,6 +6,7 @@ func runTests() throws {
     try testMaintenance()
     try testHardening()
     try testUpdateProtection()
+    try testRemoval()
     let counts = DiscordCommunity.parse(Data(#"{"code":"C4qbPUbBKV","approximate_member_count":128,"approximate_presence_count":38}"#.utf8))
     try expect(counts == DiscordCommunity.Counts(members: 128, online: 38) && DiscordCommunity.onlineLabel(counts) == "38 online" && DiscordCommunity.invitation(counts).hasSuffix("with 128 Tagify users."), "Discord counts didn't read as online and member totals")
     try expect(DiscordCommunity.parse(Data(#"{"message":"Unknown Invite","code":10006}"#.utf8)) == nil && DiscordCommunity.parse(Data("not json".utf8)) == nil, "Unexpected Discord responses weren't hidden")

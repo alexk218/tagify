@@ -41,10 +41,14 @@ import {
   getTagifyDatabaseName,
   HISTORY_BACKFILL_STATE_KEY,
   isSyncSafeId,
+  memberEnteredBpm,
+  memberEnteredKey,
   normalizeSyncBpm,
   normalizeSyncEnergy,
   normalizeSyncKey,
   normalizeSyncRating,
+  syncFieldSources,
+  withMemberAudio,
   deviceTimestamp,
   editsInclude,
   entityEdits,
@@ -114,6 +118,7 @@ import { runOriginalReleaseDates } from "./CommunityOriginalReleaseDates";
 import { communityOriginalReleaseDateSources } from "./CommunityOriginalReleaseDateSources";
 import { dispatchTagDataUpdatedEvent } from "@/features/tag-data/utils/tagData.events";
 import { canPlayFromCommunity, DESKTOP_PLAY_FEATURE, DesktopPlayer, readDesktopPlayRequest } from "./DesktopPlay";
+import { canReportNowPlaying, DesktopNowPlayingReporter, NOW_PLAYING_FEATURE } from "./DesktopNowPlaying";
 import { spotifyApiService } from "@/services/SpotifyApiService";
 import { spotifyAccountKey } from "@/services/SpotifyRequests";
 import { smartPlaylistSyncService } from "@/services/SmartPlaylistSyncService";
@@ -121,7 +126,6 @@ import {
   chunkLocalFileEntries,
   LOCAL_FILE_BACKUP_SHADOW_KEY,
   localFileEntries,
-  localFileTracks,
   planIncomingLocalFiles,
   planOutgoingLocalFiles,
   type LocalFileBackupShadow,
@@ -138,7 +142,7 @@ import { downloadTagDataBackup } from "@/features/tag-data/utils/tagData.backup"
 import { readCompleteBackupContents } from "@/features/tag-data/utils/tagData.backupContents";
 import { isArtistEmpty, isPlaylistEmpty, isTrackEmpty } from "@/features/tag-data/utils/tagData.helpers";
 
-export type SyncStatus = "unlinked" | "idle" | "syncing" | "publishing" | "offline" | "reauthorize" | "snapshot-required" | "merge-required" | "publication-review-required" | "recovery-available" | "restoring" | "restore-failed" | "error";
+export type SyncStatus = "unlinked" | "idle" | "syncing" | "publishing" | "offline" | "reauthorize" | "snapshot-required" | "merge-required" | "publication-review-required" | "recovery-available" | "restoring" | "restore-failed" | "waiting" | "error";
 export interface InitialMergeReview extends InitialMergePlanV1 {
   labels: Record<string, string>;
   supported: boolean;
@@ -401,6 +405,7 @@ export function desktopFeatures(
     ...(canSaveToLikedSongs(platform) ? [SPOTIFY_SAVES_FEATURE] : []),
     ...(canWritePlaylists(platform) ? [PLAYLIST_WRITES_FEATURE] : []),
     ...(canPlayFromCommunity(player) ? [DESKTOP_PLAY_FEATURE] : []),
+    ...(canReportNowPlaying(player) ? [NOW_PLAYING_FEATURE] : []),
   ];
 }
 
@@ -704,6 +709,25 @@ class SyncRuntime extends EventTarget {
   private spotifyLibrarySend: Promise<void> | null = null;
   private spotifyListCatalog: Promise<void> | null = null;
   private readonly desktopPlayer = new DesktopPlayer();
+  /** Telling Community which Spotify song plays here, for its Now playing card (DesktopNowPlaying.ts). */
+  private readonly nowPlayingReporter = new DesktopNowPlayingReporter({
+    path: async () => {
+      const configuration = getDesktopSyncConfiguration();
+      if (!configuration || !this.started) return null;
+      // Reports start once a pull showed the session works and Community heard this Tagify can (reportDesktopFeaturesOnce nudges).
+      if (!this.featuresReport) return null;
+      await this.featuresReport;
+      const capabilities = await this.currentCapabilities(configuration) as { desktopNowPlaying?: { path?: unknown } };
+      const path = capabilities.desktopNowPlaying?.path;
+      return typeof path === "string" && path.startsWith("/api/") ? path : null;
+    },
+    send: async (path, song) => {
+      const configuration = getDesktopSyncConfiguration();
+      if (!configuration) throw new Error("Community Sync is not connected");
+      const answer = await this.communityRequest(path, { method: "PUT", body: { deviceId: configuration.deviceId, song } }) as { keep?: unknown } | null;
+      return { keep: answer?.keep !== false };
+    },
+  });
   /** Community says the member plays songs from the website here, so the live channel stays open while Spotify is hidden. */
   private listenWhileHidden = false;
   /** The device whose features were reported to Community since this start, and that report. */
@@ -818,6 +842,7 @@ class SyncRuntime extends EventTarget {
     this.hiddenAt = document.visibilityState === "visible" ? 0 : Date.now();
     this.scheduleSafetySync();
     this.installPublicApi();
+    this.nowPlayingReporter.start();
     if (configuration) void this.syncNow();
   }
 
@@ -827,6 +852,7 @@ class SyncRuntime extends EventTarget {
     this.featuresReport = null;
     this.playlistWrites.stop();
     this.nowPlayingLookups.stop();
+    this.nowPlayingReporter.stop();
     this.spotifySearchLookups.stop();
     if (this.timer) clearTimeout(this.timer);
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
@@ -1239,13 +1265,15 @@ class SyncRuntime extends EventTarget {
         this.automaticRetryNotBefore = Date.now() + syncFailureBackoffMs(status, retryAfterSeconds, this.consecutiveFailures - 1);
       }
       if (isDefinitiveSessionFailure(message)) this.markSessionInactive(configuration);
-      if (/publication_review_required/i.test(message)) this.setStatus("publication-review-required");
+      // A change still waiting is not a failure: the rest backed up and it is retried soon.
+      if (/sync_waiting/i.test(message)) this.setStatus("waiting");
+      else if (/publication_review_required/i.test(message)) this.setStatus("publication-review-required");
       else if (/projection_pending/i.test(message)) this.setStatus("publishing");
       else if (/merge_review_required/i.test(message)) this.setStatus("merge-required");
       else if (/snapshot_required/i.test(message)) this.setStatus("snapshot-required");
       else if (/device_revoked|authentication_required|session_inactive/i.test(message)) this.setStatus("reauthorize");
       else this.setStatus(navigator.onLine ? "error" : "offline");
-      if (/projection_pending/i.test(message)) console.info("Tagify sync:", message);
+      if (/projection_pending|sync_waiting/i.test(message)) console.info("Tagify sync:", message);
       else console.error("Tagify sync:", message);
     }
   }
@@ -1541,6 +1569,8 @@ class SyncRuntime extends EventTarget {
     dispatchSyncEvent("remote", crypto.randomUUID(), []);
     console.info("Tagify sync: replaced a compacted replica with the canonical snapshot", { headCursor: snapshot.headCursor, annotationCount: snapshot.annotations.length });
     this.resetRecoverySchedule();
+    // The replacement can change any song, so every Smart Playlist is checked against it.
+    this.reconcileSmartPlaylists();
   }
 
   /** Applies one pulled batch atomically. Returns false when it was already applied. */
@@ -1581,6 +1611,21 @@ class SyncRuntime extends EventTarget {
       .then(() => storageService.getTracks(unique))
       .then((saved) => smartPlaylistSyncService.syncTracks(Object.fromEntries(unique.map((uri) => [uri, saved.get(uri) ?? null]))))
       .catch((error) => console.error("Tagify: Smart Playlists could not take changes from Community", error));
+  }
+
+  /** A full Smart Playlist check after the whole library was replaced, in the background. */
+  private reconcileSmartPlaylists(): void {
+    this.smartPlaylistUpdates = this.smartPlaylistUpdates
+      .then(() => smartPlaylistSyncService.reconcileAll())
+      .then(() => undefined)
+      .catch((error) => console.error("Tagify: Smart Playlists could not be checked after the library was replaced", error));
+  }
+
+  /** Confirms membership of Smart Playlists that arrived from Community, so songs can also leave them. */
+  private confirmSmartPlaylistBaselines(): void {
+    this.smartPlaylistUpdates = this.smartPlaylistUpdates
+      .then(() => smartPlaylistSyncService.confirmMissingBaselines())
+      .catch((error) => console.error("Tagify: new Smart Playlists could not be checked yet", error));
   }
 
   /**
@@ -1645,7 +1690,7 @@ class SyncRuntime extends EventTarget {
         // tracks, or notes read below, so a pending edit-triggered sync for it
         // can be skipped once this round settles.
         editsBeforeLastCheck = this.localEditCount;
-        const firstIntent = (await readOutbox())[0];
+        const firstIntent = await readFirstOutboxIntent();
         if (!firstIntent) break;
         // Catch up first so only this device's own changes are sent and a
         // confirmed copy is compared with Community's latest state. Realtime
@@ -1713,7 +1758,7 @@ class SyncRuntime extends EventTarget {
       this.notifyBackupHealthChanged();
       await flushLocalPersistence();
       if (waiting) throw new Error("sync_waiting: Some changes are still waiting to back up. They stay on this device and Tagify will try again.");
-      if (!(await readOutbox()).length) {
+      if (!(await hasOutboxIntents())) {
         this.settledEditCount = Math.max(this.settledEditCount, editsBeforeLastCheck);
         return;
       }
@@ -1741,7 +1786,7 @@ class SyncRuntime extends EventTarget {
     const confirmedIds: string[] = [];
     const deviceOnly = new Map<string, Array<{ operation: SyncMutationV1; reason: string }>>();
     // One read for every item's confirmed copy instead of one per item.
-    const shadows = await indexedDBStorage.runSyncTransaction({
+    const shadows = await indexedDBStorage.runSyncTransaction({ outbox: false,
       stateKeys: plan.groups.flatMap((group) => group.intent.type === "entity.replace" || group.intent.type === "entity.delete" ? [`entity:${entityKeyV1(group.intent.entity)}`] : []),
     }, (context) => ({ result: context.state }));
     for (const group of plan.groups) {
@@ -1919,7 +1964,7 @@ class SyncRuntime extends EventTarget {
       const remote = unchanged ? null : await this.readLocalFileBackup(configuration, revision, knownRevisionQuery);
       if (!unchanged && !remote) readRevision = revision;
       if (remote) {
-        const plan = planIncomingLocalFiles(remote.entries, localFileTracks((await storageService.loadAll()).tracks), known);
+        const plan = planIncomingLocalFiles(remote.entries, await storageService.loadLocalFileTracks(), known);
         for (const uri of plan.remove) {
           if (!(await storageService.deleteTrack(uri, { captureSync: false }))) throw new Error("A local file from Community could not be removed on this device");
         }
@@ -1934,7 +1979,7 @@ class SyncRuntime extends EventTarget {
         revision = remote.revision;
         readRevision = remote.revision;
       }
-      const outgoing = planOutgoingLocalFiles(localFileEntries((await storageService.loadAll()).tracks), known, Date.now());
+      const outgoing = planOutgoingLocalFiles(localFileEntries(await storageService.loadLocalFileTracks()), known, Date.now());
       if (Object.keys(outgoing).length) {
         let expected = revision;
         for (const chunk of chunkLocalFileEntries(outgoing, Math.max(10_000, (capability.maxRequestBytes ?? 1_000_000) - 100_000))) {
@@ -2021,13 +2066,15 @@ class SyncRuntime extends EventTarget {
    */
   private async pushDurableAppState(configuration: DesktopSyncConfiguration): Promise<void> {
     if (!this.supportsV2) return;
-    await indexedDBStorage.runSyncTransaction({}, () => ({ deleteState: ["pending-app-state:preferences", `${APP_STATE_CHOICE_PREFIX}preferences`], result: undefined }));
+    await indexedDBStorage.runSyncTransaction({ outbox: false }, () => ({ deleteState: ["pending-app-state:preferences", `${APP_STATE_CHOICE_PREFIX}preferences`], result: undefined }));
     const shadow = await readAppStateShadow();
     const savedSmartPlaylists = shadow["smart-playlists"];
     if (Array.isArray(savedSmartPlaylists?.value) &&
         savedSmartPlaylists.value.length > 0 &&
         !wereSmartPlaylistsExplicitlyCleared() &&
-        (await indexedDBStorage.getAllSmartPlaylists()).length === 0) {
+        // Counting is enough here: saved rules that need recovery still fail this round below,
+        // where every Smart Playlist is read to build the backup.
+        (await indexedDBStorage.countSmartPlaylists()) === 0) {
       await applyDurableAppStateDocuments([savedSmartPlaylists]);
     }
     const documents = await buildDurableAppStateDocuments();
@@ -2040,7 +2087,7 @@ class SyncRuntime extends EventTarget {
       const matchesCloud = Boolean(saved) && durableStateEquals(saved?.value, document.value);
       if (matchesCloud) {
         // Nothing left to send; any earlier choice is settled.
-        if (pending || choice) await indexedDBStorage.runSyncTransaction({}, () => ({ deleteState: [`pending-app-state:${document.domain}`, `${APP_STATE_CHOICE_PREFIX}${document.domain}`], result: undefined }));
+        if (pending || choice) await indexedDBStorage.runSyncTransaction({ outbox: false }, () => ({ deleteState: [`pending-app-state:${document.domain}`, `${APP_STATE_CHOICE_PREFIX}${document.domain}`], result: undefined }));
         continue;
       }
       if (choice && choice.keep !== "device") continue;
@@ -2085,7 +2132,7 @@ class SyncRuntime extends EventTarget {
       const accepted = group.filter((_, index) => acceptedIds.has(operations[index].operationId));
       const rejected = group.filter((_, index) => !acceptedIds.has(operations[index].operationId));
       const updatedAt = new Date().toISOString();
-      await indexedDBStorage.runSyncTransaction({}, () => ({
+      await indexedDBStorage.runSyncTransaction({ outbox: false }, () => ({
         appState: accepted.map((document) => ({ ...document, revision: document.revision + 1, updatedAt })),
         deleteState: accepted.flatMap((document) => [`pending-app-state:${document.domain}`, `${APP_STATE_CHOICE_PREFIX}${document.domain}`]),
         state: rejected.flatMap((document) => [
@@ -2135,7 +2182,7 @@ class SyncRuntime extends EventTarget {
       const saved = (await readAppStateShadow())[domain];
       if (!saved) throw new Error("Tagify is still getting the copy from your other device. Try again in a moment.");
       await applyDurableAppStateDocuments([saved]);
-      await indexedDBStorage.runSyncTransaction({}, () => ({ deleteState: [key, `pending-app-state:${domain}`], result: undefined }));
+      await indexedDBStorage.runSyncTransaction({ outbox: false }, () => ({ deleteState: [key, `pending-app-state:${domain}`], result: undefined }));
     } else {
       await putState({ ...choice, keep: "device" } as AppStateChoiceRecord);
     }
@@ -2311,6 +2358,7 @@ class SyncRuntime extends EventTarget {
         this.smartPlaylistList = null;
         this.smartPlaylistListAgain = false;
         this.smartPlaylistListDone(outcome);
+        if (this.started) this.confirmSmartPlaylistBaselines();
       }
     })();
     return this.smartPlaylistList;
@@ -2579,6 +2627,7 @@ class SyncRuntime extends EventTarget {
     if (!this.started || this.featuresReportedFor === configuration.deviceId) return;
     this.featuresReportedFor = configuration.deviceId;
     this.featuresReport = reportDesktopFeatures(this.sideSession(configuration), undefined, desktopFeatures());
+    this.nowPlayingReporter.nudge();
   }
 
   /**
@@ -3100,7 +3149,7 @@ class SyncRuntime extends EventTarget {
     this.lastEditAt = now;
     if (this.editSyncTimer) clearTimeout(this.editSyncTimer);
     // The edit shows as being saved right away, as before.
-    if ((this.status === "idle" || this.status === "publishing") && this.canSyncAutomatically()) this.setStatus("syncing");
+    if ((this.status === "idle" || this.status === "publishing" || this.status === "waiting") && this.canSyncAutomatically()) this.setStatus("syncing");
     this.editSyncTimer = setTimeout(() => void this.flushEditSync(), editSyncDelayMs(this.firstPendingEditAt, now, this.editSessionStartedAt));
   }
 
@@ -3460,11 +3509,16 @@ export async function materializeEntity(intent: EntityReplaceIntent, shadow: Ann
   const pairs = [["rating", normalizeSyncRating(desired.rating)], ["energy", normalizeSyncEnergy(desired.energy)], ["bpm", normalizeSyncBpm(desired.bpm)], ["key", normalizeSyncKey(desired.key)]] as const;
   for (const [field, value] of pairs) {
     if (!editsInclude(scope, { field })) continue;
+    // An edit queued before Tagify told member-entered values apart may hold Spotify's.
+    if ((field === "bpm" || field === "key") && value !== null && !desired.memberAudioOnly) continue;
     if (shadow.fields[field].value !== value) { fields[field] = value; expectedRevisions[field] = shadow.fields[field].revision; }
   }
   // Older Community servers ignore these fields.
   const timestamps = { ...(desired.createdAt ? { createdAt: desired.createdAt } : {}), ...(desired.modifiedAt ? { modifiedAt: desired.modifiedAt } : {}) };
-  if (Object.keys(fields).length) operations.push({ type: "annotation.patch", operationId: await stableUuid(intent.id, "fields"), origin: "desktop", entity: intent.entity, fields, expectedRevisions, ...timestamps });
+  // `desired` holds only BPM and key the member entered (syncAnnotationValues), so every
+  // non-null one sent is flagged as theirs; Community stores no other.
+  const fieldSources = syncFieldSources(fields.bpm === undefined ? null : fields.bpm as number | null, fields.key === undefined ? null : fields.key as string | null);
+  if (Object.keys(fields).length) operations.push({ type: "annotation.patch", operationId: await stableUuid(intent.id, "fields"), origin: "desktop", entity: intent.entity, fields, expectedRevisions, ...timestamps, ...(fieldSources ? { fieldSources } : {}) });
   const desiredTags = new Set(desired.tagIds.filter(isSyncSafeId));
   const knownTags = new Set([...Object.keys(shadow.tagMemberships), ...desiredTags]);
   for (const tagId of [...knownTags].sort()) {
@@ -3672,6 +3726,10 @@ function applyRemoteAnnotation(working: LibraryRecords, changes: LibraryChanges,
       // A device value Community stores in this same form stays as typed.
       if (field === "rating" && normalizeSyncRating(next.rating) !== value) next.rating = Number(value ?? 0);
       else if (field === "energy" && normalizeSyncEnergy(next.energy) !== value) next.energy = Number(value ?? 0);
+      // Community never holds a BPM or key this device read from Spotify, so its
+      // empty value leaves the device's in place.
+      else if (field === "bpm" && isTrack && value === null && memberEnteredBpm(next) === null) continue;
+      else if (field === "key" && isTrack && value === null && memberEnteredKey(next) === null) continue;
       else if (field === "bpm" && isTrack && normalizeSyncBpm(next.bpm) !== value) next.bpm = value as number | null;
       else if (field === "key" && isTrack && normalizeSyncKey(next.camelotKey) !== value) next.camelotKey = value as string | null;
       else continue;
@@ -3686,6 +3744,13 @@ function applyRemoteAnnotation(working: LibraryRecords, changes: LibraryChanges,
     }
   }
   if (!appliedFields.length && !tagsChanged) return;
+  if (isTrack && operation.type === "annotation.patch") {
+    const flagged = withMemberAudio(next, {
+      bpm: appliedFields.includes("bpm") && operation.fieldSources?.bpm === "member",
+      camelotKey: appliedFields.includes("key") && operation.fieldSources?.key === "member",
+    });
+    if (flagged.memberAudio) next.memberAudio = flagged.memberAudio; else delete next.memberAudio;
+  }
   // A change that clears the last rating, energy or tag removes the item, as
   // the same edit on this device would, instead of keeping a blank record.
   if (isEmptyRecord(recordKey, next)) {
@@ -3754,6 +3819,10 @@ async function readAppStateShadow(): Promise<Partial<Record<DurableAppStateDomai
   return Object.fromEntries(documents.map((document) => [document.domain, document]));
 }
 async function readOutbox(): Promise<LocalSyncIntent[]> { const db = await openSyncDb(); return requestResult(db.transaction(SYNC_STORES.OUTBOX).objectStore(SYNC_STORES.OUTBOX).index("by-created-at").getAll()); }
+/** `readOutbox()[0]`, reading one queued edit instead of all of them. */
+async function readFirstOutboxIntent(): Promise<LocalSyncIntent | undefined> { const db = await openSyncDb(); return (await requestResult(db.transaction(SYNC_STORES.OUTBOX).objectStore(SYNC_STORES.OUTBOX).index("by-created-at").getAll(null, 1)))[0]; }
+/** Whether `readOutbox()` would return anything, counted instead of read. */
+async function hasOutboxIntents(): Promise<boolean> { const db = await openSyncDb(); return (await requestResult(db.transaction(SYNC_STORES.OUTBOX).objectStore(SYNC_STORES.OUTBOX).index("by-created-at").count())) > 0; }
 async function deleteOutbox(ids: string[]) { const db = await openSyncDb(); await completeTransaction(db.transaction(SYNC_STORES.OUTBOX, "readwrite"), (transaction) => ids.forEach((id) => transaction.objectStore(SYNC_STORES.OUTBOX).delete(id))); }
 async function getState<T>(key: string): Promise<T | undefined> { const db = await openSyncDb(); return requestResult(db.transaction(SYNC_STORES.STATE).objectStore(SYNC_STORES.STATE).get(key)); }
 async function putState(value: unknown) { const db = await openSyncDb(); await completeTransaction(db.transaction(SYNC_STORES.STATE, "readwrite"), (transaction) => transaction.objectStore(SYNC_STORES.STATE).put(value)); }
@@ -3802,10 +3871,13 @@ export async function buildLocalSnapshot(libraryId: string, sourceData?: TagData
   const add = (uri: string, value: TrackData | PlaylistData | ArtistData) => {
     const match = uri.match(/^spotify:(track|album|playlist|artist):([A-Za-z0-9]{10,64})$/); if (!match) return;
     const track = match[1] === "track" ? value as TrackData : null;
-    if (!options.includeEmptyAnnotations && !(value.rating > 0 || value.energy > 0 || value.tagIds.length || track?.bpm || track?.camelotKey)) return;
+    // Only BPM and key the member entered leave this computer; see memberEnteredBpm.
+    const bpm = memberEnteredBpm(track), key = memberEnteredKey(track), fieldSources = syncFieldSources(bpm, key);
+    if (!options.includeEmptyAnnotations && !(value.rating > 0 || value.energy > 0 || value.tagIds.length || bpm !== null || key !== null)) return;
     annotations.push({
       entity: { provider: "spotify", kind: match[1] as AnnotationSnapshotV1["entity"]["kind"], providerId: match[2] },
-      fields: { rating: { value: normalizeSyncRating(value.rating), revision: 0 }, energy: { value: normalizeSyncEnergy(value.energy), revision: 0 }, bpm: { value: normalizeSyncBpm(track?.bpm), revision: 0 }, key: { value: normalizeSyncKey(track?.camelotKey), revision: 0 } },
+      fields: { rating: { value: normalizeSyncRating(value.rating), revision: 0 }, energy: { value: normalizeSyncEnergy(value.energy), revision: 0 }, bpm: { value: bpm, revision: 0 }, key: { value: key, revision: 0 } },
+      ...(fieldSources ? { fieldSources } : {}),
       tagMemberships: Object.fromEntries([...new Set(value.tagIds)].filter(isSyncSafeId).map((tagId) => [tagId, { value: true, revision: 0 }])), entityRevision: 0, deleted: false,
       ...syncTimestamps(value),
     });
@@ -3877,7 +3949,9 @@ function tagDataFromSnapshot(snapshot: LibrarySnapshotV1 | LibrarySnapshotV2): T
     // An item whose rating, energy and tags were all cleared is not in the
     // library, so a fresh copy doesn't bring it back as a blank entry.
     if (base.rating === 0 && base.energy === 0 && base.tagIds.length === 0) continue;
-    if (annotation.entity.kind === "track") tracks[uri] = { ...base, bpm: annotation.fields.bpm.value as number | null, camelotKey: annotation.fields.key.value as string | null };
+    if (annotation.entity.kind === "track") tracks[uri] = withMemberAudio({ ...base, bpm: annotation.fields.bpm.value as number | null, camelotKey: annotation.fields.key.value as string | null }, {
+      bpm: annotation.fieldSources?.bpm === "member", camelotKey: annotation.fieldSources?.key === "member",
+    });
     else if (annotation.entity.kind === "artist") artists[uri] = { ...base };
     else playlists[uri] = { ...base };
   }

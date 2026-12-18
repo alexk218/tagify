@@ -77,7 +77,7 @@ function releaseSources(spotify: ReturnType<typeof spotifyLog>, overrides: Parti
   return {
     knownSongs: vi.fn(async () => new Map()),
     trackRelease: spotify.read("metadata", () => ({ isrc: "GBDUW0000059", albumUri: `spotify:album:${id("album", 9)}` })),
-    albumRelease: spotify.read("getAlbum", () => ({ name: "Discovery", type: "ALBUM", date: { year: 2001 }, coverSources: [] })),
+    albumRelease: spotify.read("getAlbum", () => ({ name: "Glasspane", type: "ALBUM", date: { year: 2001 }, coverSources: [] })),
     reserve: vi.fn(() => true),
     pace: vi.fn(async () => { spotify.log.push("library pace"); }),
     ...overrides,

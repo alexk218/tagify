@@ -8,7 +8,6 @@ import { TAG_DATA_SCHEMA_VERSION } from "@/utils/tagTaxonomy";
 import type { TagDataStructure } from "@/types/tagData";
 import { useTagData } from "@/features/tag-data";
 import { useMetadataBackfill } from "../useMetadataBackfill";
-import { RECOVERY_UNAVAILABLE_SKIP_MS, RECOVERY_UNAVAILABLE_UNTIL_KEY } from "@/services/sync/SyncInstallRecovery";
 
 const uri = `spotify:track:${"b".repeat(22)}`;
 const library: TagDataStructure = {
@@ -16,7 +15,7 @@ const library: TagDataStructure = {
   schemaVersion: TAG_DATA_SCHEMA_VERSION,
   tracks: {
     [uri]: {
-      name: "Slide", artists: "Low", albumUri: "spotify:album:cccccccccccccccccccccc", albumName: "Double Negative",
+      name: "Slide", artists: "Tidewell", albumUri: "spotify:album:cccccccccccccccccccccc", albumName: "Double Echo",
       albumImageUrl: "https://i.scdn.co/image/slide", rating: 4, energy: 0, bpm: null, camelotKey: null,
       tagIds: ["rock", "pop", "jazz"], dateCreated: 1_000, dateModified: 1_000,
     },
@@ -28,7 +27,6 @@ beforeEach(async () => {
   localStorage.clear();
   // Community already found nothing to reconnect on this computer, so opening the library
   // doesn't wait 3 s for a Spotify sign-in this test page never provides.
-  localStorage.setItem(RECOVERY_UNAVAILABLE_UNTIL_KEY, String(Date.now() + RECOVERY_UNAVAILABLE_SKIP_MS));
   expect(await indexedDBStorage.init()).toBe(true);
   expect(await indexedDBStorage.saveAll(library)).toBe(true);
   localStorage.setItem("tagify:migrationCompleted", "true");

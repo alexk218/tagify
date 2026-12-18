@@ -31,7 +31,7 @@ describe("useTagDataPersistence recovery gate", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.clearAllMocks();
-    persistTagDataDiffMock.mockResolvedValue(true);
+    persistTagDataDiffMock.mockResolvedValue({ tracks: {}, otherRecords: false });
     setLocalPersistencePaused(false);
   });
 
@@ -280,5 +280,30 @@ describe("useTagDataPersistence recovery gate", () => {
     await expect(act(async () => { await flushLocalPersistence(); })).rejects.toThrow("Failed to save pending changes");
     expect(persistedDataRef.current).toBe(defaultTagData);
     expect(pendingSaveRef.current).toBe(changed);
+  });
+
+  // Spotify's views used to read the whole library after every page save.
+  it("sends the songs a save wrote so Spotify's views show them without reading the library", async () => {
+    const savedRecord = { rating: 4, energy: 0, bpm: null, tagIds: [], dateModified: 5 };
+    persistTagDataDiffMock.mockResolvedValueOnce({ tracks: { first: savedRecord, linked: savedRecord }, otherRecords: false });
+    const events: { type: string; detail: Record<string, unknown> }[] = [];
+    const listener = (event: Event) => { events.push({ type: event.type, detail: (event as CustomEvent).detail }); };
+    window.addEventListener("tagify:dataUpdated", listener);
+    window.addEventListener("tagify:trackChanged", listener);
+    try {
+      const latestTagDataRef = { current: defaultTagData };
+      renderHook(() => useTagDataPersistence({ tagData: defaultTagData, isLoading: false, initRef: { current: true }, latestTagDataRef, setTagData: vi.fn(), setLastSaved: vi.fn(), saveTimeoutRef: { current: null }, pendingSaveRef: { current: null }, skipNextAutoSaveRef: { current: false }, persistedDataRef: { current: defaultTagData } }));
+      latestTagDataRef.current = { ...defaultTagData, tracks: { first: { rating: 4, energy: 0, bpm: null, tagIds: [] } } };
+      await act(async () => { await flushLocalPersistence(); });
+    } finally {
+      window.removeEventListener("tagify:dataUpdated", listener);
+      window.removeEventListener("tagify:trackChanged", listener);
+    }
+    expect(events.map(({ type, detail }) => [type, detail.type ?? detail.trackUri])).toEqual([
+      ["tagify:dataUpdated", "save"], ["tagify:trackChanged", "first"], ["tagify:trackChanged", "linked"],
+    ]);
+    expect(events[0].detail.recordsAnnounced).toBe(true);
+    // The page already synced Smart Playlists for its own edit; the extension must not sync again.
+    expect(events.slice(1).map(({ detail }) => [detail.trackData, detail.smartPlaylistsSynced])).toEqual([[savedRecord, true], [savedRecord, true]]);
   });
 });

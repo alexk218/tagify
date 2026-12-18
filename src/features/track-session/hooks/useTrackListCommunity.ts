@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   currentLookupSession,
   LOOKUP_CONCURRENCY,
@@ -20,6 +20,8 @@ export interface TrackListCommunity {
   others: ReadonlyMap<string, TaggedByOthersItem>;
   /** How many other members tagged each song, by Spotify URI, for sorting. */
   people: ReadonlyMap<string, number>;
+  /** `others` for just these listed songs, such as the rows on screen; quicker than reading every song. */
+  othersFor?: (uris: readonly string[]) => ReadonlyMap<string, TaggedByOthersItem>;
   /** Whether this computer can ask Community at all (connected). */
   available: boolean;
   status: TrackListCommunityStatus;
@@ -96,7 +98,7 @@ export async function lookupTrackListCommunity(ids: string[], {
   return stop;
 }
 
-function readCached(account: string, uris: string[]): Map<string, TaggedByOthersItem> {
+function readCached(account: string, uris: readonly string[]): Map<string, TaggedByOthersItem> {
   const known = cache.get(account);
   const others = new Map<string, TaggedByOthersItem>();
   if (!known) return others;
@@ -106,6 +108,42 @@ function readCached(account: string, uris: string[]): Map<string, TaggedByOthers
     if (item) others.set(uri, item);
   }
   return others;
+}
+
+/** The listed songs' Spotify IDs, with how many times each is listed. */
+export interface ListedSongIds { counts: ReadonlyMap<string, number>; total: number }
+
+export function listedSongIds(uris: readonly string[]): ListedSongIds {
+  const counts = new Map<string, number>();
+  let total = 0;
+  for (const uri of uris) {
+    const id = spotifyIdOf(uri);
+    if (!id) continue;
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+    total += 1;
+  }
+  return { counts, total };
+}
+
+/** Whether two lists hold the same songs: the same test as comparing their sorted ID lists. */
+export function sameListedSongIds(a: ListedSongIds, b: ListedSongIds): boolean {
+  if (a.total !== b.total || a.counts.size !== b.counts.size) return false;
+  for (const [id, count] of a.counts) if (b.counts.get(id) !== count) return false;
+  return true;
+}
+
+/** Whether two lists hold the same URIs in the same order. */
+export function sameUriList(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index += 1) if (a[index] !== b[index]) return false;
+  return true;
+}
+
+/** The IDs to ask Community about, in the sorted order they have always been asked in. */
+export function sortedListedSongIds({ counts }: ListedSongIds): string[] {
+  const ids: string[] = [];
+  for (const [id, count] of counts) for (let copy = 0; copy < count; copy += 1) ids.push(id);
+  return ids.sort();
 }
 
 /**
@@ -120,16 +158,29 @@ export function useTrackListCommunity(uris: string[], { session = currentLookupS
   const account = current ? `${current.apiBaseUrl}|${current.deviceId}` : null;
   const offered = current ? savedLookupLimit(current.apiBaseUrl) !== null : false;
   const available = !!account && offered;
-  const idsKey = useMemo(() => uris.map(spotifyIdOf).filter((id): id is string => !!id).sort().join(","), [uris]);
+  // The listed songs arrive as a new list on every edit. The lookup restarts only when the set of
+  // songs differs from the one it last started for, as when the sorted IDs were compared, but
+  // without sorting every listed song each time: an edit usually lists the same songs in the
+  // same order, which a pass over the list confirms, and only otherwise are the IDs counted.
+  const lookedUpSongs = useRef<{ uris: readonly string[]; ids: ListedSongIds } | null>(null);
+  const songs = useMemo(() => {
+    const previous = lookedUpSongs.current;
+    if (previous && sameUriList(previous.uris, uris)) return previous;
+    const ids = listedSongIds(uris);
+    if (!previous || !sameListedSongIds(previous.ids, ids)) return { uris, ids };
+    previous.uris = uris; // Same songs in another order: still the same lookup.
+    return previous;
+  }, [uris]);
+  useEffect(() => { lookedUpSongs.current = songs; }, [songs]);
   const [version, setVersion] = useState(0);
   const [status, setStatus] = useState<TrackListCommunityStatus>("off");
 
   useEffect(() => {
-    if (!available || !account || !idsKey) { setStatus("off"); return; }
+    if (!available || !account || !songs.ids.total) { setStatus("off"); return; }
     const controller = new AbortController();
     const limit = current ? savedLookupLimit(current.apiBaseUrl) : undefined;
     setStatus("checking");
-    lookupTrackListCommunity(idsKey.split(","), {
+    lookupTrackListCommunity(sortedListedSongIds(songs.ids), {
       account,
       batchSize: typeof limit === "number" ? limit : LOOKUP_MAX_SONGS,
       lookup: (songs, signal) => lookupTaggedByOthers(songs, { session, signal, ...(request ? { request } : {}) }),
@@ -140,13 +191,30 @@ export function useTrackListCommunity(uris: string[], { session = currentLookupS
     });
     return () => controller.abort();
     // `current` is read fresh each render; the lookup only restarts for another account or song set.
-  }, [available, account, idsKey]);
+  }, [available, account, songs]);
 
   return useMemo(() => {
-    const others = available && account ? readCached(account, uris) : new Map<string, TaggedByOthersItem>();
-    const people = new Map<string, number>();
-    for (const [uri, item] of others) people.set(uri, item.people);
-    return { others, people, available, status: available ? status : "off" };
+    const read = (shown: readonly string[]) => available && account ? readCached(account, shown) : new Map<string, TaggedByOthersItem>();
+    // Every listed song is read only when asked for (sorting by "Most tagged by others");
+    // the rows on screen use othersFor.
+    let others: Map<string, TaggedByOthersItem> | undefined;
+    let people: Map<string, number> | undefined;
+    return {
+      get others() {
+        others ??= read(uris);
+        return others;
+      },
+      get people() {
+        if (!people) {
+          people = new Map();
+          for (const [uri, item] of this.others) people.set(uri, item.people);
+        }
+        return people;
+      },
+      othersFor: read,
+      available,
+      status: available ? status : "off",
+    };
     // `version` changes when a batch arrives.
   }, [available, account, uris, status, version]);
 }

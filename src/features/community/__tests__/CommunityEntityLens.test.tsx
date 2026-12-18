@@ -6,11 +6,11 @@ import { clearCommunityEntityCache, COMMUNITY_ENTITY_REVALIDATE_MS, lookupCommun
 
 const entity = {
   entity: { provider: "spotify", kind: "track", providerId: "1eyzqe2QqGZUmfcPZtrIyt" },
-  title: "Midnight City",
+  title: "Lantern City",
   subtitle: "Exact Spotify edition",
   spotifyUrl: "https://open.spotify.com/track/1eyzqe2QqGZUmfcPZtrIyt",
   thumbnailUrl: null,
-  artists: [{ providerId: "63MQldklfxkjYDoUE4Tppz", name: "M83", spotifyUrl: "https://open.spotify.com/artist/63MQldklfxkjYDoUE4Tppz" }],
+  artists: [{ providerId: "63MQldklfxkjYDoUE4Tppz", name: "Nova Nine", spotifyUrl: "https://open.spotify.com/artist/63MQldklfxkjYDoUE4Tppz" }],
   rating: { average: 4.5, count: 2, distribution: [] },
   contributors: [{ handle: "mira", displayName: "Mira", ratingHalfStars: 9, tags: [{ label: "Nocturnal", path: "Mood / Night / Nocturnal" }], isFollowing: false }],
   tagInspiration: {

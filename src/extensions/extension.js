@@ -13,6 +13,7 @@ import { keyboardShortcutService } from "../services/KeyboardShortcutService";
 import { storageService } from "../services/storage/StorageService";
 import {
   dispatchTagDataUpdatedEvent,
+  isOtherBundleTagDataUpdate,
   isUnshownTagDataUpdate,
 } from "../features/tag-data/utils/tagData.events";
 import {
@@ -31,6 +32,8 @@ import { smartPlaylistSyncService } from "../services/SmartPlaylistSyncService";
 import { loadSmartPlaylistsFromStorage } from "../features/smart-playlists/utils/smartPlaylist.storage";
 import { welcomeModal } from "./WelcomeModal";
 import { initializeTagifyNavToggle } from "./tagifyNavToggle";
+import { createTracklistPoll } from "./tracklistPoll";
+import { createRecordingCheckCache } from "./recordingCheckCache";
 import { createBulkTagHistoryLocation } from "./contextMenu.navigation";
 import {
   addRecentTag,
@@ -55,6 +58,7 @@ import { buildTagDetails } from "./inlineEditor.tagIndicator";
 import { getTagGroupFilterGroupId, getTagGroupName } from "../utils/tagFilterGroups";
 import { addToTag, readToTagList, removeFromToTag, subscribeToTag } from "../features/to-tag/toTagStore";
 import { toTagIconSvg } from "../features/to-tag/toTagIcons";
+import { readToTagEnabled, startToTagEnabledMigration, subscribeToTagEnabled } from "../features/to-tag/toTagSetting";
 import {
   buildExtensionTagLookup,
   getExtensionTagForId,
@@ -117,6 +121,7 @@ function findUriInObject(root, maxDepth = 6) {
   });
   welcomeModal.initialize();
   initializeTagifyNavToggle();
+  startToTagEnabledMigration();
   // The quick tag menu suggests names from this list without waiting, so it's fetched now.
   void preloadCommunityPopularTags();
 
@@ -1214,7 +1219,7 @@ function findUriInObject(root, maxDepth = 6) {
         new Spicetify.ContextMenu.Item(
           "Add to To Tag",
           (uris) => this.addSongsToTag(uris),
-          (uris) => this.songUris(uris).some((uri) => !this.toTagUris().has(uri)),
+          (uris) => readToTagEnabled() && this.songUris(uris).some((uri) => !this.toTagUris().has(uri)),
           toTagAddIcon,
         ).register();
         new Spicetify.ContextMenu.Item(
@@ -1223,7 +1228,7 @@ function findUriInObject(root, maxDepth = 6) {
             const removed = removeFromToTag(this.songUris(uris));
             Spicetify.showNotification(removed === 1 ? "Removed from To Tag." : `Removed ${removed} songs from To Tag.`);
           },
-          (uris) => { const songs = this.songUris(uris); return songs.length > 0 && songs.every((uri) => this.toTagUris().has(uri)); },
+          (uris) => { const songs = this.songUris(uris); return readToTagEnabled() && songs.length > 0 && songs.every((uri) => this.toTagUris().has(uri)); },
           toTagDoneIcon,
         ).register();
 
@@ -1965,8 +1970,7 @@ function findUriInObject(root, maxDepth = 6) {
     updateInterval: null,
     processedElements: new WeakSet(),
     lastProcessedCount: 0,
-    smartUpdateInterval: null,
-    isIdle: false,
+    poll: null,
     lastActivityTime: Date.now(),
 
     /**
@@ -2004,70 +2008,15 @@ function findUriInObject(root, maxDepth = 6) {
     },
 
     /**
-     * Smart interval management with idle detection
+     * Timed re-checks with idle detection; paused while Spotify is hidden (see tracklistPoll.js).
      */
     startSmartUpdates() {
-      // Clear any existing interval
-      if (this.smartUpdateInterval) {
-        clearTimeout(this.smartUpdateInterval);
-      }
-
-      // Start with shorter intervals, extend when idle
-      this.scheduleNextUpdate();
-
-      // Track user activity to detect idle state
-      this.trackUserActivity();
-    },
-
-    scheduleNextUpdate() {
-      const timeSinceActivity = Date.now() - this.lastActivityTime;
-      let interval;
-
-      if (timeSinceActivity < 5000) {
-        // Active in last 5 seconds
-        interval = 1000; // Check every second
-        this.isIdle = false;
-      } else if (timeSinceActivity < 30000) {
-        // Active in last 30 seconds
-        interval = 3000; // Check every 3 seconds
-        this.isIdle = false;
-      } else {
-        interval = 10000; // Check every 10 seconds when idle
-        this.isIdle = true;
-      }
-
-      this.smartUpdateInterval = setTimeout(() => {
-        if (this.isIdle) {
-          Logger.log("Idle update check");
-        }
-        this.updateTracklists();
-        this.scheduleNextUpdate(); // Schedule next update
-      }, interval);
-    },
-
-    trackUserActivity() {
-      const activityEvents = ["click", "scroll", "keydown", "mousemove"];
-
-      const resetActivity = () => {
-        this.lastActivityTime = Date.now();
-        if (this.isIdle) {
-          Logger.log("👆 User activity detected, exiting idle mode");
-          this.isIdle = false;
-        }
-      };
-
-      // Throttle mousemove to avoid excessive calls
-      const throttledMouseMove = this.throttle(resetActivity, 1000);
-
-      activityEvents.forEach((event) => {
-        if (event === "mousemove") {
-          document.addEventListener(event, throttledMouseMove, {
-            passive: true,
-          });
-        } else {
-          document.addEventListener(event, resetActivity, { passive: true });
-        }
+      this.poll ??= createTracklistPoll({
+        update: () => this.updateTracklists(),
+        log: (...args) => Logger.log(...args),
+        lastActivityTime: this.lastActivityTime,
       });
+      this.poll.start();
     },
 
     /**
@@ -2102,6 +2051,7 @@ function findUriInObject(root, maxDepth = 6) {
         childList: true,
         subtree: true,
       });
+      this.observedBody = document.body;
 
       // Get all tracklists and observe them for changes
       getSpotifyTracklists().forEach((tracklist) => this.observeTracklist(tracklist));
@@ -2424,7 +2374,7 @@ function findUriInObject(root, maxDepth = 6) {
      * Add Tagify info to track row with observer isolation
      * @param {HTMLElement} row - The track row element
      */
-    recordingChecks: new Map(),
+    recordingChecks: createRecordingCheckCache(),
     recordingRetryTimers: new Map(),
     retryRecording(uri) {
       clearTimeout(this.recordingRetryTimers.get(uri));
@@ -2471,10 +2421,8 @@ function findUriInObject(root, maxDepth = 6) {
       const candidates = this.recordingTitles.titles.get(recordingName(name)) || {};
       const tracks = { ...candidates, ...(state.taggedTracks[uri] ? { [uri]: state.taggedTracks[uri] } : {}) };
       const signature = recordingReuseSignature(track, tracks);
-      const previous = this.recordingChecks.get(uri);
-      if (previous?.signature === signature && previous.target === target && previous.isCurrent() && previous.until > Date.now()) return;
-      if (this.recordingChecks.size >= 500) this.recordingChecks.delete(this.recordingChecks.keys().next().value);
-      this.recordingChecks.set(uri, { signature, target, isCurrent, until: Date.now() + 5 * 60_000 });
+      if (this.recordingChecks.isFresh(uri, signature, target, isCurrent)) return;
+      this.recordingChecks.remember(uri, signature, target);
       void checkAutomaticRecordingReuse(track, tracks, async (changes, syncChanges = changes) => {
         utils.showSavedRecords({ tracks: changes });
         inlineEditor.refreshTracks(Object.keys(changes));
@@ -2561,8 +2509,13 @@ function findUriInObject(root, maxDepth = 6) {
         .tagify-to-tag-icon[aria-pressed="true"] { color: var(--spice-button); }
         .tagify-to-tag-icon[aria-pressed="false"] { visibility: hidden; }
         [role="row"]:hover .tagify-to-tag-icon, [aria-selected="true"] .tagify-to-tag-icon, .tagify-to-tag-icon:focus-visible { visibility: visible; }
+        .tagify-to-tag-off .tagify-to-tag-icon { display: none; }
       `;
       document.head.appendChild(style);
+      // The To Tag switch in Settings hides the icon; the list is kept.
+      const syncEnabled = () => document.documentElement.classList.toggle("tagify-to-tag-off", !readToTagEnabled());
+      syncEnabled();
+      subscribeToTagEnabled(syncEnabled);
     },
     syncToTagIcon(button, onList) {
       button.setAttribute("aria-pressed", String(onList));
@@ -2710,22 +2663,16 @@ function findUriInObject(root, maxDepth = 6) {
       this.tracklistObservers.forEach((observer) => observer.disconnect());
       this.tracklistObservers.clear();
 
-      // Re-setup observers
-      this.setupObserver();
-    },
-
-    /**
-     * Utility: Throttle function calls
-     */
-    throttle(func, limit) {
-      let inThrottle;
-      return (...args) => {
-        if (!inThrottle) {
-          func.apply(this, args);
-          inThrottle = true;
-          setTimeout(() => (inThrottle = false), limit);
-        }
-      };
+      if (!state.observer || this.observedBody !== document.body) {
+        // Re-setup observers
+        this.setupObserver();
+        return;
+      }
+      // Only the track-list observers paused; the page observer kept watching the same page, so
+      // it stays. Drop anything it queued, as replacing it did, and watch the track lists again.
+      state.observer.takeRecords();
+      this.observedTracklists.clear();
+      getSpotifyTracklists().forEach((tracklist) => this.observeTracklist(tracklist));
     },
 
     /**
@@ -2737,11 +2684,8 @@ function findUriInObject(root, maxDepth = 6) {
       if (this.pendingUpdateFrame) cancelAnimationFrame(this.pendingUpdateFrame);
       this.pendingUpdateFrame = null;
       this.pendingObserveNew = false;
-      // Clear the smart update interval
-      if (this.smartUpdateInterval) {
-        clearTimeout(this.smartUpdateInterval);
-        this.smartUpdateInterval = null;
-      }
+      // Stop the timed re-checks
+      this.poll?.stop();
 
       // Disconnect main observer
       if (state.observer) {
@@ -4390,9 +4334,20 @@ function findUriInObject(root, maxDepth = 6) {
         if (event.detail.status === "unavailable") tracklistEnhancer.retryRecording(event.detail.uri);
       }
     });
+    // Songs the Tagify page saves arrive with their saved records (shown by the
+    // song listener below); Spotify's views then refresh as after a full read.
+    let viewRefreshTimer = null;
     window.addEventListener(DATA_UPDATED_EVENT, (event) => {
       // Saves from this bundle are already shown from their saved records.
       if (isUnshownTagDataUpdate(event.detail)) libraryRefresh.schedule();
+      else if (isOtherBundleTagDataUpdate(event.detail)) {
+        // A library that couldn't be read yet is read in full, as before.
+        if (!state.libraryAvailable) libraryRefresh.schedule();
+        else viewRefreshTimer ??= setTimeout(() => {
+          viewRefreshTimer = null;
+          refreshLibraryViews();
+        }, 200);
+      }
     });
     window.addEventListener(SMART_PLAYLIST_SYNC_EVENT, (event) => {
       const { trackUri, trackData } = event.detail || {};

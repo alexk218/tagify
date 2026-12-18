@@ -13,13 +13,13 @@ describe("TasteQuestion", () => {
     render(<TasteQuestion choices={choices} onAnswer={onAnswer} />);
     expect(screen.getByRole("heading", { name: "What do you listen to?" })).toBeInTheDocument();
     expect(screen.getByText("Pick a few and we'll set up tags that fit. Nothing's final, you can change them anytime.")).toBeInTheDocument();
-    expect(screen.getAllByRole("checkbox")).toHaveLength(11);
+    expect(screen.getAllByRole("checkbox")).toHaveLength(16);
     const next = screen.getByRole("button", { name: "Continue" });
     expect(next).toBeDisabled();
 
     fireEvent.click(screen.getByRole("checkbox", { name: "Metal & Heavy" }));
-    expect(screen.getByText("These 11 tags go into Genre & Style:")).toBeInTheDocument();
-    expect(screen.getByRole("list", { name: "Tags these add" }).children).toHaveLength(11);
+    expect(screen.getByText("These 16 tags go into Genre & Style:")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Tags these add" }).children).toHaveLength(16);
     fireEvent.click(next);
     await waitFor(() => expect(onAnswer).toHaveBeenCalledWith(["metal"]));
   });

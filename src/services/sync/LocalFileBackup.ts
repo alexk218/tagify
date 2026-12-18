@@ -119,11 +119,23 @@ export function planIncomingLocalFiles(
   return { save, remove };
 }
 
-/** This device's changes and deletions since it last matched Community. */
+/**
+ * This device's changes and deletions since it last matched Community.
+ *
+ * A change whose date is older than the copy Community last had comes from Undo, an imported
+ * backup or a restore (they put back a song's earlier Last Updated date), or from a clock behind
+ * another computer's. Community keeps the newer copy, so such a change was refused and later
+ * undone here too. It is sent with a newer backup time instead; the song keeps its own dates.
+ */
 export function planOutgoingLocalFiles(local: LocalFileEntries, known: LocalFileEntries, now: number): LocalFileEntries {
   const outgoing: LocalFileEntries = {};
   for (const [uri, entry] of Object.entries(local)) {
-    if (!known[uri] || !sameEntry(known[uri], entry)) outgoing[uri] = entry;
+    const previous = known[uri];
+    // Unchanged since it last matched Community (a backup time raised as below is not a change).
+    if (previous && sameEntry({ ...previous, updatedAt: 0 }, { ...entry, updatedAt: 0 })) continue;
+    outgoing[uri] = previous && entry.updatedAt < previous.updatedAt
+      ? { ...entry, updatedAt: Math.max(now, previous.updatedAt + 1) }
+      : entry;
   }
   for (const [uri, previous] of Object.entries(known)) {
     if (!local[uri] && !previous.deleted) outgoing[uri] = { updatedAt: Math.max(now, previous.updatedAt + 1), deleted: true };

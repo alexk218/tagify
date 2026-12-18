@@ -71,7 +71,7 @@ it("adds a pack to the unsaved tags, shows its folder, and saves it with Save Ch
   await userEvent.click(within(packs).getByRole("button", { name: "Metal & Heavy" }));
   await userEvent.click(within(packs).getByRole("button", { name: "Add 1 pack" }));
 
-  expect(screen.getByText("Added 11 tags for Metal & Heavy to Genre & Style. Save Changes to keep them.")).toBeInTheDocument();
+  expect(screen.getByText("Added 16 tags for Metal & Heavy to Genre & Style. Save Changes to keep them.")).toBeInTheDocument();
   expect(screen.getByLabelText("Selected path")).toHaveTextContent("Genre & Style/Metal & Heavy");
   expect(screen.getByText("Doom Metal")).toBeInTheDocument();
 
@@ -86,7 +86,7 @@ it("shows packs already in the tags as added, so adding twice changes nothing", 
   const packs = await openPacks();
 
   expect(within(packs).getByRole("button", { name: "Metal & Heavy Added" })).toBeDisabled();
-  expect(within(packs).getByRole("button", { name: "Rock & Punk" })).toBeEnabled();
+  expect(within(packs).getByRole("button", { name: "Rock" })).toBeEnabled();
   expect(screen.getByText("No unsaved changes.")).toBeInTheDocument();
 });
 

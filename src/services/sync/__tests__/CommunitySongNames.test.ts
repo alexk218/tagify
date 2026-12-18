@@ -34,30 +34,30 @@ describe("song names Tagify sends Community", () => {
   beforeEach(() => { mocks.getTracks.mockReset(); mocks.getPlaylist.mockReset(); mocks.getArtist.mockReset(); });
 
   it("keeps one-line names and Spotify's artwork, and drops stand-in titles and other image hosts", () => {
-    expect(songNameItem(track(1), { name: "  Get\nLucky ", imageUrl: art(1) })).toEqual({ entity: track(1), title: "Get Lucky", thumbnailUrl: art(1) });
-    expect(songNameItem(track(1), { name: "Get Lucky", imageUrl: "https://example.com/cover.jpg" })).toEqual({ entity: track(1), title: "Get Lucky", thumbnailUrl: null });
+    expect(songNameItem(track(1), { name: "  Get\nSteady ", imageUrl: art(1) })).toEqual({ entity: track(1), title: "Get Steady", thumbnailUrl: art(1) });
+    expect(songNameItem(track(1), { name: "Get Steady", imageUrl: "https://example.com/cover.jpg" })).toEqual({ entity: track(1), title: "Get Steady", thumbnailUrl: null });
     expect(songNameItem(track(1), { name: `Spotify track · ${id("track", 1)}`, imageUrl: art(1) })).toBeNull();
     expect(songNameItem(track(1), { name: "   " }, null, undefined)).toBeNull();
     // A later source fills what an earlier one lacks.
-    expect(songNameItem(album(1), { name: "Discovery", imageUrl: null }, { name: "Other", imageUrl: art(2) })).toEqual({ entity: album(1), title: "Discovery", thumbnailUrl: art(2) });
+    expect(songNameItem(album(1), { name: "Glasspane", imageUrl: null }, { name: "Other", imageUrl: art(2) })).toEqual({ entity: album(1), title: "Glasspane", thumbnailUrl: art(2) });
   });
 
   it("names songs, albums and artists from what Tagify saved, and skips what it never saved", async () => {
     mocks.getTracks.mockResolvedValue(new Map([
-      [`spotify:track:${id("track", 1)}`, { name: "One More Time", albumImageUrl: art(1), albumUri: `spotify:album:${id("album", 2)}`, albumName: "Discovery", rating: 0, energy: 0, bpm: null, tagIds: [] }],
+      [`spotify:track:${id("track", 1)}`, { name: "One More Round", albumImageUrl: art(1), albumUri: `spotify:album:${id("album", 2)}`, albumName: "Glasspane", rating: 0, energy: 0, bpm: null, tagIds: [] }],
       [`spotify:track:${id("track", 2)}`, { rating: 3, energy: 0, bpm: null, tagIds: [] }],
     ]));
-    mocks.getPlaylist.mockImplementation(async (uri: string) => uri.endsWith(id("album", 1)) ? { name: "Homework", imageUrl: art(3), rating: 0, energy: 0, tagIds: [] } : null);
-    mocks.getArtist.mockImplementation(async (uri: string) => uri.endsWith(id("artist", 1)) ? { name: "Daft Punk", imageUrl: art(4), rating: 0, energy: 0, tagIds: [] } : null);
+    mocks.getPlaylist.mockImplementation(async (uri: string) => uri.endsWith(id("album", 1)) ? { name: "Classwork", imageUrl: art(3), rating: 0, energy: 0, tagIds: [] } : null);
+    mocks.getArtist.mockImplementation(async (uri: string) => uri.endsWith(id("artist", 1)) ? { name: "Chrome Lagoon", imageUrl: art(4), rating: 0, energy: 0, tagIds: [] } : null);
 
     const found = await resolveSongNames([track(1), track(2), track(3), album(1), album(2), album(3), artist(1), artist(2)], communitySongNameSources());
 
     expect(found).toEqual([
-      { entity: track(1), title: "One More Time", thumbnailUrl: art(1) },
-      { entity: album(1), title: "Homework", thumbnailUrl: art(3) },
+      { entity: track(1), title: "One More Round", thumbnailUrl: art(1) },
+      { entity: album(1), title: "Classwork", thumbnailUrl: art(3) },
       // An album Tagify keeps no record for takes the name its song on this page was saved with.
-      { entity: album(2), title: "Discovery", thumbnailUrl: art(1) },
-      { entity: artist(1), title: "Daft Punk", thumbnailUrl: art(4) },
+      { entity: album(2), title: "Glasspane", thumbnailUrl: art(1) },
+      { entity: artist(1), title: "Chrome Lagoon", thumbnailUrl: art(4) },
     ]);
     expect(mocks.getTracks).toHaveBeenCalledTimes(1);
     expect(mocks.getTracks).toHaveBeenCalledWith([`spotify:track:${id("track", 1)}`, `spotify:track:${id("track", 2)}`, `spotify:track:${id("track", 3)}`]);

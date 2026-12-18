@@ -107,7 +107,7 @@ const catalog: Record<string, CatalogAlbum> = {
     imageUrl: cover("#1e3a8a", "#f472b6", "GH"),
     released: "2021-05-07",
     trackNames: [
-      "Opening Lights", "Paper Planes", "Glass Horizons", "Slow Tide", "Northbound",
+      "Opening Lights", "Folded Wings", "Glass Horizons", "Slow Tide", "Northbound",
       "Halcyon", "Mirrors", "Static Bloom", "Overpass", "Weightless", "Signal Fire",
       "Low Sun", "Home Again",
     ],
@@ -127,7 +127,7 @@ const catalog: Record<string, CatalogAlbum> = {
     artist: "The Ellis Quintet",
     imageUrl: cover("#172554", "#60a5fa", "BH"),
     released: "1959-08-17",
-    trackNames: ["So It Goes", "Freddie's Walk", "Blue Hour", "All Night", "Flamingo Sketch", "Coda"],
+    trackNames: ["Slow Lantern", "Marlon's Stroll", "Blue Hour", "Midnight Porch", "Heron Study", "Coda"],
   },
   "spotify:album:afterglow": {
     name: "Afterglow Disco",
@@ -135,9 +135,9 @@ const catalog: Record<string, CatalogAlbum> = {
     imageUrl: cover("#7c2d12", "#facc15", "AD"),
     released: "2001-03-12",
     trackNames: [
-      "One More Round", "Brighter", "Digital Love Song", "Harder Faster", "Crescent",
-      "Night Vision", "Superheroes", "High Life", "Something", "Voyage",
-      "Veridis", "Short Circuit", "Face to Face", "Too Long",
+      "Mirrorball Morning", "Brighter", "Velvet Circuit", "Slower Warmer", "Crescent",
+      "Night Vision", "Paper Capes", "High Tide", "Somewhere Near", "Tidal Drift",
+      "Halftone", "Loose Wire", "Side by Side", "Too Late",
     ],
   },
   "spotify:album:rain": {
@@ -146,8 +146,8 @@ const catalog: Record<string, CatalogAlbum> = {
     imageUrl: cover("#111827", "#6b7280", "RS"),
     released: "2007-11-05",
     trackNames: [
-      "Untold", "Archangels", "Near Dark", "Ghost Hardware", "Endorphin",
-      "Etched", "Raver", "Shell", "In McDonalds", "Untrue", "Homeless",
+      "Unsent", "Bus Shelter", "Sodium Light", "Tin Roof", "Fogline",
+      "Faded", "Night Bus", "Shell", "Laundrette", "Undertow", "Last Train",
     ],
   },
   "spotify:album:moons": {

@@ -37,7 +37,7 @@ import type { DurableAppStateDocumentV2 } from "@tagify/sync-contracts";
 import { defaultTagData } from "@/constants/defaultTagData";
 import { createEmptyTaxonomy, normalizeTaxonomyTree } from "@/utils/tagTaxonomy";
 import { addMissingTaxonomy } from "./PreserveLocalTaxonomyMetadata";
-import { clearRecoveryUnavailable, enrollDesktopRecovery } from "./SyncInstallRecovery";
+import { enrollDesktopRecovery } from "./SyncInstallRecovery";
 import { getDeviceLinkSecret } from "./SyncDeviceLinkIdentity";
 import { wereSmartPlaylistsExplicitlyCleared } from "@/features/smart-playlists/utils/smartPlaylist.storage";
 
@@ -74,8 +74,6 @@ export class SyncPairingService {
     // The onboarding preview may create or sign in to an account (its connection is kept in the
     // preview copy); see onboardingPreview.ts.
     this.cancelPending();
-    // Choosing to link again means automatic reconnection is worth checking on the next start.
-    clearRecoveryUnavailable();
     const verifier = randomBase64Url(48);
     const installationSecret = getDeviceLinkSecret(apiBaseUrl);
     const response = await fetch(`${trimSlash(apiBaseUrl)}/api/v2/device-authorizations`, {

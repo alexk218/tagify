@@ -18,28 +18,32 @@ describe("account prompt history", () => {
     return { store, identity, request };
   }
 
-  it("recovers both dismissals after local storage is erased", async () => {
+  it("recovers both dismissals from Community by installation, without sending the Spotify account digest", async () => {
     const server = new Map<string, typeof empty>();
     const request = vi.fn(async (_url, options) => {
       const body = JSON.parse(String(options?.body));
-      const old = server.get(body.accountDigest) ?? empty;
+      expect(body.accountDigest).toBeUndefined();
+      const old = server.get(body.installationId) ?? empty;
       const history = {
         mobileTaggingIntroSeen: old.mobileTaggingIntroSeen || !!body.promptHistory.mobileTaggingIntroSeen,
         discoverySurveyDismissed: old.discoverySurveyDismissed || !!body.promptHistory.discoverySurveyDismissed,
       };
-      server.set(body.accountDigest, history);
+      server.set(body.installationId, history);
       return response(history);
     });
     const first = start(undefined, request).store;
     await waitFor(() => expect(first.getSnapshot().ready).toBe(true));
     first.markSeen("mobileTaggingIntroSeen");
     first.markSeen("discoverySurveyDismissed");
-    await waitFor(() => expect(server.get(a)).toEqual({ mobileTaggingIntroSeen: true, discoverySurveyDismissed: true }));
-    localStorage.clear();
+    const installationId = JSON.parse(localStorage.getItem(`tagify:usage:installation:${a}`) || "null").id;
+    await waitFor(() => expect(server.get(installationId)).toEqual({ mobileTaggingIntroSeen: true, discoverySurveyDismissed: true }));
+    // Only the installation ID survives, as when Tagify's own history keys are lost.
+    for (const key of Object.keys(localStorage)) if (!key.startsWith("tagify:usage:installation:")) localStorage.removeItem(key);
     const reinstalled = start(undefined, request).store;
     expect(reinstalled.getSnapshot().ready).toBe(false);
     await waitFor(() => expect(reinstalled.getSnapshot()).toEqual({ accountDigest: a, ready: true, mobileTaggingIntroSeen: true, discoverySurveyDismissed: true }));
     expect(JSON.stringify(request.mock.calls)).not.toContain("accessToken");
+    expect(JSON.stringify(request.mock.calls)).not.toContain(a);
   });
 
   it("adopts old dismissals for one account and never assigns them to another", async () => {
@@ -90,7 +94,8 @@ describe("account prompt history", () => {
     await waitFor(() => expect(request).toHaveBeenCalledTimes(3));
     expect(store.getSnapshot()).toEqual({ ...empty, accountDigest: b, ready: true });
     const followup = JSON.parse(String(request.mock.calls[2][1].body));
-    expect(followup.accountDigest).toBe(a);
+    expect(followup.installationId).toBe(JSON.parse(localStorage.getItem(`tagify:usage:installation:${a}`) || "null").id);
+    expect(followup.installationId).not.toBe(JSON.parse(localStorage.getItem(`tagify:usage:installation:${b}`) || "null").id);
     expect(followup.promptHistory.mobileTaggingIntroSeen).toBe(true);
   });
   it("remembers manual help dismissed before Spotify identifies the account", async () => {

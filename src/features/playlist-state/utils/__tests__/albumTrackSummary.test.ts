@@ -1,10 +1,14 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { TagTaxonomy, TrackData } from "@/types/tagData";
+import { AlbumTrackSummary, TagTaxonomy, TrackData } from "@/types/tagData";
 import {
   buildAlbumTrackSummaries,
   formatTrackAverage,
   getAlbumProgress,
+  hasTrackAnnotation,
+  summarizeLibraryAlbums,
+  summarizeTrackUris,
+  withAlbumTrackLists,
 } from "../albumTrackSummary";
 
 const taxonomy: TagTaxonomy = {
@@ -227,4 +231,99 @@ it("retains saved tracks Spotify no longer lists in the displayed album and its 
   const tracks = { archived: track({ rating: 4, dateModified: 7 }), listed: track({ rating: 5 }) };
   const summary = buildAlbumTrackSummaries(tracks, taxonomy, { "spotify:album:one": ["listed", "unrated"] }).get("spotify:album:one")!;
   expect(summary).toMatchObject({ totalTrackCount: 3, taggedTrackCount: 2, ratingAverage: 4.5 });
+});
+
+describe("summaries with loaded album tracklists", () => {
+  // The previous implementation, which summarized the whole library again for every loaded tracklist.
+  function referenceSummaries(
+    tracks: Record<string, TrackData>, membership: Readonly<Record<string, readonly string[]>>,
+  ) {
+    const albums = new Map<string, Set<string>>();
+    Object.entries(tracks).forEach(([uri, data]) => {
+      if (data.albumUri && hasTrackAnnotation(data, taxonomy)) {
+        const members = albums.get(data.albumUri) ?? new Set<string>();
+        members.add(uri);
+        albums.set(data.albumUri, members);
+      }
+    });
+    Object.entries(membership).forEach(([albumUri, uris]) => {
+      const members = albums.get(albumUri) ?? new Set<string>();
+      uris.forEach((uri) => members.add(uri));
+      albums.set(albumUri, members);
+    });
+    const result = new Map<string, AlbumTrackSummary>();
+    albums.forEach((uris, albumUri) => {
+      const summary = summarizeTrackUris(tracks, taxonomy, uris);
+      if (!summary.taggedTrackCount) return;
+      if (membership[albumUri]) summary.totalTrackCount = uris.size;
+      result.set(albumUri, summary);
+    });
+    return result;
+  }
+
+  function library(seed: number) {
+    let state = seed;
+    const random = () => {
+      state = (state * 48_271) % 2_147_483_647;
+      return state / 2_147_483_647;
+    };
+    const pick = <T,>(values: readonly T[]) => values[Math.floor(random() * values.length)];
+    const tagIds = ["ambient", "house", "techno", "deleted-tag"];
+    const tracks: Record<string, TrackData> = {};
+    for (let index = 0; index < 400; index += 1) {
+      tracks[`spotify:track:${index}`] = track({
+        albumUri: random() < 0.05 ? null : `spotify:album:${Math.floor(random() * random() * 40)}`,
+        albumName: random() < 0.8 ? `Album ${index % 7}` : undefined,
+        albumImageUrl: random() < 0.7 ? `https://example.com/${index % 5}.jpg` : undefined,
+        artists: pick(["Maya Fields", "Maya Fields, Guest", "Guest", "Other Band", ""]),
+        rating: random() < 0.5 ? pick([1, 2.5, 3, 4, 4.5, 5]) : 0,
+        energy: random() < 0.4 ? pick([2, 5, 9]) : 0,
+        tagIds: random() < 0.6 ? Array.from({ length: Math.floor(random() * 4) }, () => pick(tagIds)) : [],
+        dateModified: Math.floor(random() * 1_000_000),
+      });
+    }
+    const uris = Object.keys(tracks);
+    // Library albums, albums known only from their tracklist, songs not in the library, repeats.
+    const membership: Record<string, readonly string[]> = {};
+    for (const albumUri of ["spotify:album:3", "spotify:album:90", "spotify:album:0", "spotify:album:91", "spotify:album:17"]) {
+      membership[albumUri] = [...Array.from({ length: 12 }, () => pick(uris)), "spotify:track:not-saved", pick(uris)];
+    }
+    membership["spotify:album:92"] = ["spotify:track:not-saved", "spotify:track:also-not-saved"];
+    return { tracks, membership };
+  }
+
+  it("match summarizing the whole library with every tracklist, album for album and in order", () => {
+    for (const seed of [7, 11, 1234, 99_991]) {
+      const { tracks, membership } = library(seed);
+      const libraryAlbums = summarizeLibraryAlbums(tracks, taxonomy);
+      for (const loaded of [{}, Object.fromEntries(Object.entries(membership).slice(0, 2)), membership]) {
+        const expected = [...referenceSummaries(tracks, loaded)];
+        expect(expected.length).toBeGreaterThan(20);
+        expect([...withAlbumTrackLists(libraryAlbums, loaded)]).toEqual(expected);
+        expect([...buildAlbumTrackSummaries(tracks, taxonomy, loaded)]).toEqual(expected);
+      }
+    }
+  });
+
+  it("re-summarize only the album whose tracklist loaded", () => {
+    const { tracks, membership } = library(42);
+    const libraryAlbums = summarizeLibraryAlbums(tracks, taxonomy);
+    const firstList = { "spotify:album:3": membership["spotify:album:3"] };
+    const first = withAlbumTrackLists(libraryAlbums, firstList);
+    const second = withAlbumTrackLists(libraryAlbums, { ...firstList, "spotify:album:0": membership["spotify:album:0"] });
+
+    // Albums without a tracklist keep the library's summary object.
+    let unchanged = 0;
+    for (const [albumUri, summary] of libraryAlbums.summaries) {
+      if (albumUri === "spotify:album:3" || albumUri === "spotify:album:0") continue;
+      expect(first.get(albumUri)).toBe(summary);
+      expect(second.get(albumUri)).toBe(summary);
+      unchanged += 1;
+    }
+    expect(unchanged).toBeGreaterThan(20);
+    // The album whose tracklist is unchanged isn't summarized again.
+    expect(second.get("spotify:album:3")).toBe(first.get("spotify:album:3"));
+    expect(second.get("spotify:album:0")).not.toBe(libraryAlbums.summaries.get("spotify:album:0"));
+    expect(second.get("spotify:album:0")?.totalTrackCount).toBeGreaterThan(0);
+  });
 });

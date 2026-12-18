@@ -1,6 +1,10 @@
 import { configDefaults, defineConfig } from "vitest/config";
 import path from "path";
 
+// Snapshots and date labels were recorded on Alex's Mac (US Eastern). Every run uses that zone, so a
+// UTC cloud container or CI runner renders the same "Created"/"Last updated" times.
+process.env.TZ = "America/New_York";
+
 export default defineConfig({
   test: {
     globals: true,

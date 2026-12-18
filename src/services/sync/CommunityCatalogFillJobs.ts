@@ -169,7 +169,10 @@ export async function runCatalogFillJobs(
   try {
     for (let round = 0; round < (options.maxRounds ?? MAX_ROUNDS); round++) {
       let jobs;
-      try { jobs = parseCatalogFillJobs(await call(`?deviceId={device}&limit=${JOBS_PER_PAGE}`)); }
+      const page = await call(`?deviceId={device}&limit=${JOBS_PER_PAGE}`);
+      // Community turned catalog fill off: nothing is read until it hands out jobs again.
+      if ((page as { paused?: unknown } | null)?.paused === true) throw new Stop("paused");
+      try { jobs = parseCatalogFillJobs(page); }
       catch (error) { if (error instanceof Stop) throw error; throw new Stop("network", { kind: "bad-answer", endpoint: COMMUNITY_ENDPOINT }); }
       sources.savePace(jobs.pace);
       run.filler = jobs.filler;
@@ -189,7 +192,9 @@ export async function runCatalogFillJobs(
     }
   } catch (error) {
     run.stopped = error instanceof Stop ? error.reason : "network";
-    if (!failures.cause) failures.cause = error instanceof Stop && error.detail ? error.detail : { kind: "error", endpoint: COMMUNITY_ENDPOINT };
+    // A paused answer is Community's choice, not a failure.
+    const pausedAnswer = error instanceof Stop && error.reason === "paused" && !error.detail;
+    if (!failures.cause && !pausedAnswer) failures.cause = error instanceof Stop && error.detail ? error.detail : { kind: "error", endpoint: COMMUNITY_ENDPOINT };
   }
   return { ...run, ...failures.summary() };
 }

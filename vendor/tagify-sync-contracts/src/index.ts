@@ -65,6 +65,14 @@ export interface TagMembershipSnapshotV1 extends RevisionedValueV1<boolean> {
   method?: TagMembershipMethod;
 }
 
+/**
+ * Marks BPM and key values the member entered themselves. Tagify desktop never
+ * sends a BPM or key it read from Spotify; a non-null `bpm` or `key` leaves the
+ * desktop only with its matching "member" flag, and clearing a value carries
+ * none. Older peers omit it.
+ */
+export type AnnotationFieldSourcesV1 = Partial<Record<"bpm" | "key", "member">>;
+
 export interface AnnotationSnapshotV1 {
   entity: SyncEntityRefV1;
   fields: {
@@ -80,6 +88,8 @@ export interface AnnotationSnapshotV1 {
   createdAt?: string;
   /** When Tagify last changed the item on any device (ISO). Older peers omit it. */
   modifiedAt?: string;
+  /** Which BPM and key values the member entered (see `AnnotationFieldSourcesV1`). */
+  fieldSources?: AnnotationFieldSourcesV1;
 }
 
 export interface TaxonomyNodeSnapshotV1 {
@@ -154,6 +164,8 @@ export interface AnnotationPatchMutationV1 extends MutationBaseV1, AnnotationTim
   entity: SyncEntityRefV1;
   fields: Partial<Record<AnnotationField, number | string | null>>;
   expectedRevisions: Partial<Record<AnnotationField, number>>;
+  /** Which BPM and key values in `fields` the member entered (see `AnnotationFieldSourcesV1`). */
+  fieldSources?: AnnotationFieldSourcesV1;
 }
 
 export interface TagMembershipMutationV1 extends MutationBaseV1, AnnotationTimestampsV1 {
@@ -389,6 +401,7 @@ export function assertSyncMutationV1(value: unknown): asserts value is SyncMutat
       if (!isRecord(value.fields) || !isRecord(value.expectedRevisions)) fail("Invalid annotation patch");
       assertAnnotationFields(value.fields, value.expectedRevisions);
       assertOptionalTimestamps(value);
+      assertOptionalFieldSources(value.fieldSources);
       return;
     case "annotation.tag-membership":
       assertEntity(value.entity); assertSafeId(value.tagId, "tagId"); assertBoolean(value.present, "present"); assertRevision(value.expectedRevision); assertOptionalTimestamps(value);
@@ -487,6 +500,11 @@ function assertAnnotationFields(fields: Record<string, unknown>, revisions: Reco
   });
 }
 
+function assertOptionalFieldSources(value: unknown) {
+  if (value === undefined) return;
+  if (!isRecord(value) || Object.entries(value).some(([field, source]) => (field !== "bpm" && field !== "key") || source !== "member")) fail("Invalid field sources");
+}
+
 function assertEntity(value: unknown): asserts value is SyncEntityRefV1 {
   if (!isRecord(value) || value.provider !== "spotify" || !isEntityKind(value.kind) || typeof value.providerId !== "string" || !SPOTIFY_ID.test(value.providerId)) fail("Invalid Spotify entity");
 }
@@ -543,6 +561,7 @@ function assertAnnotationSnapshot(value: unknown) {
   });
   assertRevision(value.entityRevision); assertBoolean(value.deleted, "deleted");
   assertOptionalTimestamps(value);
+  assertOptionalFieldSources(value.fieldSources);
 }
 
 function assertOptionalTimestamps(value: Record<string, unknown>) {

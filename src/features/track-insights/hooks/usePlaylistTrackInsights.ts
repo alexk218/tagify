@@ -14,8 +14,8 @@ export function usePlaylistTrackInsights(
   enabled: boolean, activeUri: string | null,
 ): Readonly<Record<string, PlaylistTrackInsights>> {
   const snapshot = useSyncExternalStore(playlistMembershipStore.subscribe, playlistMembershipStore.getSnapshot);
-  const requestKey = JSON.stringify(Object.entries(playlists).filter(([uri]) => uri.startsWith("spotify:playlist:"))
-    .map(([uri, data]) => [uri, data.snapshotId ?? "", data.trackCount ?? ""]));
+  const requestKey = useMemo(() => !enabled ? "" : JSON.stringify(Object.entries(playlists).filter(([uri]) => uri.startsWith("spotify:playlist:"))
+    .map(([uri, data]) => [uri, data.snapshotId ?? "", data.trackCount ?? ""])), [playlists, enabled]);
   useEffect(() => {
     if (!enabled) return;
     const entries: [string, string, number | string][] = JSON.parse(requestKey);
@@ -52,8 +52,10 @@ export function usePlaylistTrackInsights(
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [requestKey, enabled, activeUri]);
-  const resolvedTags = useMemo(() => buildResolvedTagLookup(taxonomy), [taxonomy]);
-  return useMemo(() => Object.fromEntries(Object.entries(snapshot).map(([uri, state]) => [uri, {
+  const resolvedTags = useMemo(() => enabled ? buildResolvedTagLookup(taxonomy) : undefined, [taxonomy, enabled]);
+  // Song summaries are shown only on the Playlists view. Elsewhere (the Albums list sorts by
+  // a playlist's listed count) only the membership itself is read, so it is passed as is.
+  return useMemo(() => !resolvedTags ? snapshot : Object.fromEntries(Object.entries(snapshot).map(([uri, state]) => [uri, {
     ...state,
     ...(state.uris ? { summary: summarizeTrackUris(tracks, taxonomy, state.uris, resolvedTags), totalTrackCount: state.uris.length } : {}),
   }])), [snapshot, tracks, taxonomy, resolvedTags]);

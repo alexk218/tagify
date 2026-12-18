@@ -1,7 +1,7 @@
 import { PRIVATE_NOTES_CHANGED_EVENT } from "@/services/sync/PrivateNotes";
 import { Dispatch, MutableRefObject, SetStateAction, useCallback, useEffect, useRef } from "react";
 import { ArtistData, PlaylistData, TagDataStructure, TrackData } from "@/types/tagData";
-import { dispatchTagDataUpdatedEvent } from "../utils/tagData.events";
+import { announcePageSave } from "../utils/tagData.events";
 import { isAutomaticFileBackupDue, maybeDownloadAutomaticTagDataFileBackup } from "../utils/tagData.backup";
 import { readCompleteBackupContents } from "../utils/tagData.backupContents";
 import { persistTagDataDiff } from "../utils/tagData.persistence";
@@ -194,7 +194,7 @@ export function useTagDataPersistence({
           // A newer saved copy may have been shown while this save ran.
           persistedDataRef.current = rebaseTagData(base, dataToSave, persistedDataRef.current ?? base);
           setLastSaved(new Date());
-          dispatchTagDataUpdatedEvent("save");
+          announcePageSave(saved);
         })();
         persistenceInFlightRef.current = persistence;
         try {

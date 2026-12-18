@@ -4,8 +4,8 @@ import { afterEach, expect, it, vi } from "vitest";
 const record = vi.hoisted(() => vi.fn());
 vi.mock("@/features/product-analytics/productAnalytics", () => ({ recordProductInteraction: record }));
 
-import { useFirstRunTips, type FirstRunTipsInput } from "../useFirstRunTips";
-import { FIRST_RUN_TIPS_KEY, showFirstRunTipsAgain } from "../../firstRunTips";
+import { MANAGE_TIP_SONGS, RATE_TIP_SONGS, TAGGED_TIP_SONGS, useFirstRunTips, type FirstRunTipsInput } from "../useFirstRunTips";
+import { FIRST_RUN_TIPS_KEY, NOT_NOW_LIMIT, showFirstRunTipsAgain, startNewTipsOpen } from "../../firstRunTips";
 
 const input = (overrides: Partial<FirstRunTipsInput> = {}): FirstRunTipsInput => ({
   enabled: true, songShowing: false, songLocked: false, taggedSongs: 0, ratedSongs: 0, tagManagerOpen: false, othersTab: true, ...overrides,
@@ -16,63 +16,79 @@ afterEach(() => {
   record.mockReset();
 });
 
-it("asks for a song first, then rating once one plays, then the tag buttons, and on to Manage Tags once a song is tagged", () => {
+it("asks for a song first, then only the tag buttons; the first tag brings Tagged by others", () => {
   const { result, rerender } = renderHook((props: FirstRunTipsInput) => useFirstRunTips(props), { initialProps: input() });
   expect(result.current.tip).toBe("play");
   act(() => result.current.shown("play"));
 
   rerender(input({ songShowing: true }));
-  expect(result.current.tip).toBe("rate");
-  expect(record).toHaveBeenCalledWith("first_run_tip_done", { tip: "play", how: "action" });
-  rerender(input({ songShowing: true, ratedSongs: 1 }));
   expect(result.current.tip).toBe("tag");
+  expect(record).toHaveBeenCalledWith("first_run_tip_done", { tip: "play", how: "action" });
   act(() => result.current.shown("tag"));
 
-  rerender(input({ songShowing: true, ratedSongs: 1, taggedSongs: 1 }));
-  expect(result.current.tip).toBe("manage");
+  rerender(input({ songShowing: true, taggedSongs: 1 }));
+  expect(result.current.tip).toBe("others");
   expect(record).toHaveBeenCalledWith("first_run_tip_done", { tip: "tag", how: "action" });
 });
 
-it("runs the tour back to back on Got it: rating, tag, Manage Tags, Tagged Tracks, Tagged by others last", () => {
-  const { result } = renderHook(() => useFirstRunTips(input({ songShowing: true })));
-  for (const tip of ["rate", "tag", "manage", "tagged", "others"] as const) {
-    expect(result.current.tip).toBe(tip);
-    act(() => result.current.shown(tip));
-    act(() => result.current.gotIt(tip));
-  }
-  expect(result.current.tip).toBeNull();
-});
-
-it("rating a song, opening Manage Tags and clicking a song finish their tips", () => {
+it("Not now hides the tag tip until the next open, and the third one ends it", () => {
   const { result, rerender } = renderHook((props: FirstRunTipsInput) => useFirstRunTips(props), { initialProps: input({ songShowing: true }) });
-  expect(result.current.tip).toBe("rate");
-  rerender(input({ songShowing: true, ratedSongs: 1 }));
-  expect(result.current.tip).toBe("tag");
-  act(() => result.current.shown("tag"));
-  act(() => result.current.gotIt("tag"));
-  expect(result.current.tip).toBe("manage");
-  rerender(input({ songShowing: true, ratedSongs: 1, tagManagerOpen: true }));
-  expect(result.current.tip).toBe("tagged");
-  rerender(input({ songShowing: true, ratedSongs: 1, songLocked: true }));
-  expect(result.current.tip).toBe("others");
-});
-
-it("ends with Tagged Tracks when there is no Tagged by others tab", () => {
-  const { result } = renderHook(() => useFirstRunTips(input({ songShowing: true, othersTab: false })));
-  for (const tip of ["rate", "tag", "manage", "tagged"] as const) {
-    act(() => result.current.shown(tip));
-    act(() => result.current.gotIt(tip));
+  for (let open = 1; open <= NOT_NOW_LIMIT; open += 1) {
+    expect(result.current.tip).toBe("tag");
+    act(() => result.current.shown("tag"));
+    act(() => result.current.notNow("tag"));
+    // Nothing else steps in while the tag tip waits for the next open.
+    expect(result.current.tip).toBe(open < NOT_NOW_LIMIT ? null : "others");
+    act(() => startNewTipsOpen());
+    rerender(input({ songShowing: true }));
   }
-  expect(result.current.tip).toBeNull();
+  expect(record).toHaveBeenCalledTimes(2);
+  expect(record).toHaveBeenLastCalledWith("first_run_tip_done", { tip: "tag", how: "got_it" });
 });
 
-it("Got it on Play any song moves on to the list tips; the song tips come once a song plays", () => {
+it("Not now on Play any song keeps the tag tip away for this open too", () => {
   const { result, rerender } = renderHook((props: FirstRunTipsInput) => useFirstRunTips(props), { initialProps: input() });
   act(() => result.current.shown("play"));
-  act(() => result.current.gotIt("play"));
-  expect(result.current.tip).toBe("tagged");
+  act(() => result.current.notNow("play"));
+  expect(result.current.tip).toBeNull();
   rerender(input({ songShowing: true }));
+  expect(result.current.tip).toBeNull();
+  act(() => startNewTipsOpen());
+  rerender(input({ songShowing: true }));
+  expect(result.current.tip).toBe("tag");
+});
+
+it("after the first tag: Tagged by others, then Tagged Tracks, rating and Manage Tags as songs get tagged", () => {
+  const { result, rerender } = renderHook((props: FirstRunTipsInput) => useFirstRunTips(props), { initialProps: input({ songShowing: true }) });
+  act(() => result.current.shown("tag"));
+  rerender(input({ songShowing: true, taggedSongs: 1 }));
+  expect(result.current.tip).toBe("others");
+  act(() => result.current.gotIt("others"));
+  expect(result.current.tip).toBeNull();
+
+  rerender(input({ songShowing: true, taggedSongs: TAGGED_TIP_SONGS }));
+  expect(result.current.tip).toBe("tagged");
+  rerender(input({ songShowing: true, taggedSongs: TAGGED_TIP_SONGS, songLocked: true }));
+  expect(result.current.tip).toBeNull();
+
+  rerender(input({ songShowing: true, taggedSongs: RATE_TIP_SONGS }));
   expect(result.current.tip).toBe("rate");
+  rerender(input({ songShowing: true, taggedSongs: RATE_TIP_SONGS, ratedSongs: 1 }));
+  expect(result.current.tip).toBeNull();
+
+  rerender(input({ songShowing: true, taggedSongs: MANAGE_TIP_SONGS, ratedSongs: 1 }));
+  expect(result.current.tip).toBe("manage");
+  rerender(input({ songShowing: true, taggedSongs: MANAGE_TIP_SONGS, ratedSongs: 1, tagManagerOpen: true }));
+  expect(result.current.tip).toBeNull();
+});
+
+it("skips Tagged by others when there is no such tab", () => {
+  const { result, rerender } = renderHook((props: FirstRunTipsInput) => useFirstRunTips(props), { initialProps: input({ songShowing: true, othersTab: false }) });
+  act(() => result.current.shown("tag"));
+  rerender(input({ songShowing: true, othersTab: false, taggedSongs: 1 }));
+  expect(result.current.tip).toBeNull();
+  rerender(input({ songShowing: true, othersTab: false, taggedSongs: TAGGED_TIP_SONGS }));
+  expect(result.current.tip).toBe("tagged");
 });
 
 it("Skip tips ends every tip on this device, and nothing shows while prompts are held back", () => {
@@ -82,25 +98,25 @@ it("Skip tips ends every tip on this device, and nothing shows while prompts are
   rerender(input({ enabled: false, songShowing: true }));
   expect(result.current.tip).toBeNull();
   rerender(input({ songShowing: true }));
-  act(() => result.current.shown("rate"));
-  act(() => result.current.skip("rate"));
+  act(() => result.current.shown("tag"));
+  act(() => result.current.skip("tag"));
   expect(result.current.tip).toBeNull();
   expect(JSON.parse(localStorage.getItem(FIRST_RUN_TIPS_KEY) ?? "{}").skipped).toBe(true);
-  expect(record).toHaveBeenCalledWith("first_run_tip_done", { tip: "rate", how: "skipped" });
+  expect(record).toHaveBeenCalledWith("first_run_tip_done", { tip: "tag", how: "skipped" });
 });
 
 it("never runs the tour for a library from before the tips, even with a song showing", () => {
   const before = renderHook(() => useFirstRunTips(input({ taggedSongs: 30 })));
   expect(before.result.current.tip).toBeNull();
   localStorage.clear();
-  // A song in track details on the very first render: no rating tip flashes up for an existing library.
+  // A song in track details on the very first render: no tag tip flashes up for an existing library.
   const playing = renderHook(() => useFirstRunTips(input({ taggedSongs: 30, songShowing: true })));
   expect(playing.result.current.tip).toBeNull();
   expect(JSON.parse(localStorage.getItem(FIRST_RUN_TIPS_KEY) ?? "{}").shown ?? []).toEqual([]);
   expect(record).not.toHaveBeenCalled();
 });
 
-it("Show tips again starts over, and songs tagged before it don't finish tip 1", () => {
+it("Show tips again starts over, and songs tagged before it don't finish the tag tip", () => {
   const { result, rerender } = renderHook((props: FirstRunTipsInput) => useFirstRunTips(props), {
     initialProps: input({ songShowing: true, taggedSongs: 30 }),
   });
@@ -108,9 +124,9 @@ it("Show tips again starts over, and songs tagged before it don't finish tip 1",
 
   act(() => showFirstRunTipsAgain());
   rerender(input({ songShowing: true, taggedSongs: 30 }));
-  expect(result.current.tip).toBe("rate");
+  expect(result.current.tip).toBe("tag");
   expect(JSON.parse(localStorage.getItem(FIRST_RUN_TIPS_KEY) ?? "{}").baseline).toBe(30);
 
   rerender(input({ songShowing: true, taggedSongs: 31 }));
-  expect(result.current.tip).toBe("rate");
+  expect(result.current.tip).toBe("others");
 });

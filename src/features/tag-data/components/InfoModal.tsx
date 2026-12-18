@@ -67,7 +67,7 @@ interface InfoModalProps {
   initialSection?: string;
 }
 
-const LATEST_WHATS_NEW_VERSION = "3.4.2";
+const LATEST_WHATS_NEW_VERSION = "3.4.3";
 const WHATS_NEW_SEEN_VERSION_KEY = "tagify:info-modal:whats-new-seen-version";
 
 // What's New is marked NEW only for people who had Tagify before these notes' version.
@@ -251,6 +251,30 @@ const InfoModal: React.FC<InfoModalProps> = ({
               {activeSection === "whats-new" && (
                 <div className={styles.section}>
                   <div className={styles.whatsNewHeader}>
+                    <h3 className={styles.sectionTitle}><a href={getReleaseUrl("3.4.3")} target="_blank" rel="noopener noreferrer">What's new in Tagify 3.4.3</a></h3>
+                  </div>
+                  <ul className={styles.compactUpdates}>
+                    {[
+                      { title: "Way faster on big libraries", description: "Albums opens in seconds, tagging and scrolling about twice as fast.", icon: faRocket },
+                      { title: "Sort by Tag count", description: "find your least-tagged songs.", icon: faFilter },
+                      { title: "Smart Playlists follow your phone", description: "songs you tag on your phone or Community join them too.", icon: faMobileScreenButton },
+                      { title: "New taste packs", description: "Punk & Hardcore, Classical and more, plus eight new mood tags.", icon: faBoxOpen },
+                      { title: "To Tag is a switch now", description: "turn it on in Settings. Already using it? It stays on.", icon: faListCheck },
+                    ].map(({ title, description, icon }) => (
+                      <li key={title} className={styles.compactUpdate}>
+                        <FontAwesomeIcon icon={icon} className={styles.compactUpdateIcon} aria-hidden="true" />
+                        <div className={styles.compactUpdateCopy}>
+                          <h4 className={styles.compactUpdateTitle}>{title}</h4>
+                          <p className={styles.compactUpdateDescription}>{description}</p>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                  <details className={styles.releaseAccordion}>
+                    <summary className={styles.releaseSummary}><span>What's New in Tagify 3.4.2</span></summary>
+                    <div>
+                  {/* TAGIFY 3.4.2 */}
+                  <div className={styles.whatsNewHeader}>
                     <h3 className={styles.sectionTitle}><a href={getReleaseUrl("3.4.2")} target="_blank" rel="noopener noreferrer">What's new in Tagify 3.4.2</a></h3>
                   </div>
                   <ul className={styles.compactUpdates}>
@@ -269,6 +293,8 @@ const InfoModal: React.FC<InfoModalProps> = ({
                       </li>
                     ))}
                   </ul>
+                    </div>
+                  </details>
                   <details className={styles.releaseAccordion}>
                     <summary className={styles.releaseSummary}><span>What's New in Tagify 3.4.1</span></summary>
                     <div>

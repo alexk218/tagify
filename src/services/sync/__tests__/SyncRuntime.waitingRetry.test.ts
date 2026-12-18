@@ -11,6 +11,7 @@ type RuntimeInternals = {
   consecutiveFailures: number;
   automaticRetryNotBefore: number;
   capabilities: unknown;
+  getStatus(): string;
 };
 
 beforeEach(async () => {
@@ -30,12 +31,16 @@ it("retries a waiting change soon without growing the failure backoff", async ()
   vi.spyOn(runtime as never, "ensureReplicaReady").mockResolvedValue(true as never);
   vi.spyOn(syncPairingService, "recoverLegacyReplica").mockResolvedValue(undefined as never);
   vi.spyOn(runtime as never, "settleLocalAndPublicSync").mockRejectedValue(new Error("sync_waiting: Some changes are still waiting to back up.") as never);
-  const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const logged = vi.spyOn(console, "info").mockImplementation(() => undefined);
 
   const before = Date.now();
   await runtime.run(configuration);
 
   expect(logged.mock.calls.map((call) => String(call[1]))).toEqual([expect.stringContaining("sync_waiting")]);
+  // "Still waiting" reads as that, not as "Couldn't back up right now".
+  expect(runtime.getStatus()).toBe("waiting");
+  expect(errors).not.toHaveBeenCalled();
   expect(runtime.consecutiveFailures).toBe(0);
   expect(runtime.automaticRetryNotBefore - before).toBeLessThanOrEqual(2 * 60_000 + 1_000);
   expect(runtime.automaticRetryNotBefore).toBeGreaterThan(before);

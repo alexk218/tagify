@@ -81,6 +81,22 @@ describe("runMetadataBackfill", () => {
     } finally { capacity.mockRestore(); }
   });
 
+  it("uses the library it is given instead of reading it again, and leaves that copy unchanged", async () => {
+    const library: TagDataStructure = {
+      schemaVersion: TAG_DATA_SCHEMA_VERSION, taxonomy: createEmptyTaxonomy(), playlists: {}, artists: {},
+      tracks: { "spotify:track:abc": { rating: 4, energy: 0, bpm: null, tagIds: [], dateModified: 5 } },
+    };
+    const before = JSON.stringify(library);
+    mockSpotifyService.getTrack.mockResolvedValue({ name: "Named", artists: "Artist" });
+
+    await runMetadataBackfill({ batchDelayMs: 0, library });
+
+    expect(mockStorageService.loadAll).not.toHaveBeenCalled();
+    expect(mockSpotifyService.getTrack).toHaveBeenCalledWith("spotify:track:abc", undefined, "background", "metadata-backfill");
+    expect(mockStorageService.saveTracks).toHaveBeenCalledWith(expect.any(Map), library.tracks, { keepConcurrentChanges: true });
+    expect(JSON.stringify(library)).toBe(before);
+  });
+
   it("repairs placeholder metadata for tagged playlists, albums, and artists", async () => {
     const tagData: TagDataStructure = {
       schemaVersion: TAG_DATA_SCHEMA_VERSION,
@@ -369,6 +385,59 @@ describe("runMetadataBackfill", () => {
     mockSpotifyService.getTrack.mockRejectedValue(new Error("offline"));
     await runMetadataBackfill({ batchDelayMs: 0 });
     expect(mockStorageService.saveTracks.mock.calls[0][0].get("spotify:track:failed")).toMatchObject({ albumBackfillAttempts: 1, dateModified: 123 });
+  });
+
+  // #1951: an album tagged on Community arrives with no name. Twenty saved
+  // albums Spotify can't name came first by ID and took every lookup at each
+  // start, so the new one stayed "Unknown Album".
+  it("names a newly synced album ahead of albums Spotify couldn't name before", async () => {
+    const unnamable = Object.fromEntries(Array.from({ length: 20 }, (_, index) => [
+      `spotify:album:0gone${String(index).padStart(2, "0")}`,
+      { rating: 0, energy: 0, tagIds: ["tag_pop"], backfillAttempts: 1, dateModified: 50 },
+    ]));
+    const synced = "spotify:album:53Rf76kJAhJNtyrxLgKTRa";
+    const playlists = { ...unnamable, [synced]: { rating: 0, energy: 0, tagIds: ["tag_pop"], dateModified: 60 } };
+    mockStorageService.loadAll.mockResolvedValue({ tracks: {}, artists: {}, playlists });
+    mockSpotifyApiService.getPlaylistMetadata.mockImplementation((uri: string) => Promise.resolve(uri === synced
+      ? { uri, name: "What Are The Chances", ownerName: "Ivy Lambert", imageUrl: "https://example.com/odds.jpg", description: null, trackCount: 12, snapshotId: null }
+      : null));
+
+    await expect(runMetadataBackfill({ batchDelayMs: 0 })).resolves.toBe(1);
+
+    expect(mockSpotifyApiService.getPlaylistMetadata).toHaveBeenCalledTimes(20);
+    expect(mockSpotifyApiService.getPlaylistMetadata.mock.calls[0][0]).toBe(synced);
+    const saved = new Map(mockStorageService.savePlaylists.mock.calls.flatMap(call => [...call[0]])) as Map<string, TagDataStructure["playlists"][string]>;
+    expect(saved.get(synced)).toMatchObject({ name: "What Are The Chances", ownerName: "Ivy Lambert", dateModified: 60 });
+    expect(saved.get(synced)).not.toHaveProperty("backfillAttempts");
+    expect(saved.get("spotify:album:0gone00")).toMatchObject({ backfillAttempts: 2, dateModified: 50 });
+    expect(saved.get("spotify:album:0gone00")).not.toHaveProperty("name");
+  });
+
+  it("stops asking Spotify for a name after three empty answers, and clears the count once one comes", async () => {
+    const playlists = {
+      "spotify:playlist:last-try": { rating: 3, energy: 0, tagIds: [], name: "Unknown Playlist", backfillAttempts: 2, dateModified: 70 },
+      "spotify:playlist:given-up": { rating: 3, energy: 0, tagIds: [], backfillAttempts: 3, dateModified: 70 },
+      "spotify:album:found-now": { rating: 3, energy: 0, tagIds: [], backfillAttempts: 2, dateModified: 70 },
+    };
+    const artists = {
+      "spotify:artist:gone": { rating: 2, energy: 0, tagIds: [], name: "Unknown Artist", dateModified: 80 },
+      "spotify:artist:given-up": { rating: 2, energy: 0, tagIds: [], backfillAttempts: 3 },
+    };
+    mockStorageService.loadAll.mockResolvedValue({ tracks: {}, artists, playlists });
+    mockSpotifyApiService.getPlaylistMetadata.mockImplementation((uri: string) => uri === "spotify:album:found-now"
+      ? Promise.resolve({ uri, name: "Found", ownerName: null, imageUrl: null, description: null, trackCount: null, snapshotId: null })
+      : Promise.reject(new Error("not found")));
+    mockSpotifyApiService.getArtistMetadata.mockResolvedValue(null);
+
+    await runMetadataBackfill({ batchDelayMs: 0 });
+
+    expect(mockSpotifyApiService.getPlaylistMetadata.mock.calls.map(([uri]) => uri).sort()).toEqual(["spotify:album:found-now", "spotify:playlist:last-try"]);
+    expect(mockSpotifyApiService.getArtistMetadata.mock.calls.map(([uri]) => uri)).toEqual(["spotify:artist:gone"]);
+    const saved = new Map(mockStorageService.savePlaylists.mock.calls.flatMap(call => [...call[0]])) as Map<string, TagDataStructure["playlists"][string]>;
+    expect(saved.get("spotify:playlist:last-try")).toMatchObject({ backfillAttempts: 3, dateModified: 70, name: "Unknown Playlist" });
+    expect(saved.get("spotify:album:found-now")).toMatchObject({ name: "Found", dateModified: 70 });
+    expect(saved.get("spotify:album:found-now")).not.toHaveProperty("backfillAttempts");
+    expect(mockStorageService.saveArtists.mock.calls[0][0].get("spotify:artist:gone")).toMatchObject({ backfillAttempts: 1, dateModified: 80 });
   });
 
 });

@@ -10,7 +10,7 @@ import "../features/onboarding/preview/installSandbox";
  */
 import type { ArtistData, PlaylistData, TagDataStructure, TrackData } from "@/types/tagData";
 import { isTrackEmpty } from "@/features/tag-data/utils/tagData.helpers";
-import { dispatchTagDataUpdatedEvent, type TagDataUpdatedEventType } from "@/features/tag-data/utils/tagData.events";
+import { announceSavedTracks } from "@/features/tag-data/utils/tagData.events";
 import { isLibraryChoicePending } from "@/services/storage/libraryChoice";
 import { indexedDBStorage } from "@/services/storage/IndexedDBStorageService";
 import { storageService } from "@/services/storage/StorageService";
@@ -219,25 +219,7 @@ export async function saveEntityEdit<T extends PlaylistData | ArtistData>(
   );
 }
 
-/**
- * Tells the Tagify page, Smart Playlists, and Spotify's views about saved
- * songs. Each song event carries the saved record, never a guess, so views
- * in this bundle show it without reading the whole library again.
- */
-export function announceSavedTracks(
-  saved: Record<string, TrackData | null>,
-  type: TagDataUpdatedEventType = "save",
-  options: { smartPlaylistsSynced?: boolean } = {},
-): void {
-  const entries = Object.entries(saved);
-  if (!entries.length) return;
-  dispatchTagDataUpdatedEvent(type, { recordsAnnounced: true });
-  // A caller that already synced Smart Playlists says so, so the extension doesn't sync again.
-  const synced = options.smartPlaylistsSynced ? { smartPlaylistsSynced: true } : {};
-  for (const [trackUri, trackData] of entries) {
-    window.dispatchEvent(new CustomEvent("tagify:trackChanged", { detail: { trackUri, trackData, timestamp: Date.now(), ...synced } }));
-  }
-}
+export { announceSavedTracks };
 
 /**
  * Listens for announced songs and syncs Smart Playlists once per save: songs

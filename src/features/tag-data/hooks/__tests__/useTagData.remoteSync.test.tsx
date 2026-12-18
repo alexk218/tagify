@@ -6,7 +6,6 @@ import { defaultTagData } from "@/constants/defaultTagData";
 import { TAG_DATA_SCHEMA_VERSION } from "@/utils/tagTaxonomy";
 import type { TagDataStructure } from "@/types/tagData";
 import { useTagData } from "../useTagData";
-import { RECOVERY_UNAVAILABLE_SKIP_MS, RECOVERY_UNAVAILABLE_UNTIL_KEY } from "@/services/sync/SyncInstallRecovery";
 
 const uri = `spotify:track:${"a".repeat(22)}`;
 const library: TagDataStructure = {
@@ -14,7 +13,7 @@ const library: TagDataStructure = {
   schemaVersion: TAG_DATA_SCHEMA_VERSION,
   tracks: {
     [uri]: {
-      name: "Slide", artists: "Low", rating: 4, energy: 0, bpm: null,
+      name: "Slide", artists: "Tidewell", rating: 4, energy: 0, bpm: null,
       tagIds: ["rock", "pop", "jazz"], dateCreated: 1_000, dateModified: 1_000,
     },
   },
@@ -31,7 +30,6 @@ describe("showing synced changes while tagging", () => {
     localStorage.clear();
     // Community already found nothing to reconnect on this computer, so opening the library
     // doesn't wait 3 s for a Spotify sign-in this test page never provides.
-    localStorage.setItem(RECOVERY_UNAVAILABLE_UNTIL_KEY, String(Date.now() + RECOVERY_UNAVAILABLE_SKIP_MS));
     expect(await indexedDBStorage.init()).toBe(true);
     expect(await indexedDBStorage.saveAll(library)).toBe(true);
     localStorage.setItem("tagify:migrationCompleted", "true");
@@ -125,6 +123,28 @@ describe("showing synced changes while tagging", () => {
     expect(saved.tracks[other].rating).toBe(5);
     expect(result.current.tagData.tracks[uri].tagIds).toEqual(["rock", "pop", "jazz", "classical"]);
     expect(result.current.tagData.tracks[other].rating).toBe(5);
+  });
+
+  // Every change synced from another device used to read the whole library
+  // (about 0.7 s with 50,000 songs); a sync of songs reads only those songs.
+  it("shows songs another device changed by reading only those songs", { timeout: 20_000 }, async () => {
+    const { result } = renderHook(() => useTagData());
+    await waitFor(() => expect(result.current.isLoading).toBe(false), { timeout: 10_000 });
+    const fullRead = vi.spyOn(indexedDBStorage, "loadAllStrict");
+    const synced = (operationIds: string[]) => act(() => {
+      window.dispatchEvent(new CustomEvent("tagify:dataUpdated", { detail: { type: "sync", origin: "remote", operationIds, entities: [uri] } }));
+    });
+
+    await indexedDBStorage.saveTrack(uri, { ...library.tracks[uri], rating: 2, dateModified: 3_000 }, { captureSync: false });
+    await synced(["rating"]);
+    await waitFor(() => expect(result.current.tagData.tracks[uri]).toMatchObject({ rating: 2, dateModified: 3_000 }));
+    expect(fullRead).not.toHaveBeenCalled();
+
+    // A sync that also changed something other than songs (here, tags) reads everything, as before.
+    await indexedDBStorage.saveTrack(uri, { ...library.tracks[uri], rating: 3 }, { captureSync: false });
+    await synced(["rating", "taxonomy"]);
+    await waitFor(() => expect(result.current.tagData.tracks[uri].rating).toBe(3));
+    expect(fullRead).toHaveBeenCalledTimes(1);
   });
 
   // The extension saves song details it looked up (album, length, release date) without touching

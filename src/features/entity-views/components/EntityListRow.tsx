@@ -1,7 +1,5 @@
 import React from "react";
-import ReactStars from "react-rating-stars-component";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faStar, faStarHalf } from "@fortawesome/free-solid-svg-icons";
+import { RatingStars } from "@/components/ui";
 import { Star } from "lucide-react";
 import type { CustomTagAccent, TagAccentId } from "@/types/tagData";
 import { buildTagAccentCssVars } from "@/features/tag-data/utils/tagAccent";
@@ -115,7 +113,10 @@ export function EntityListRow({
         aria-pressed={isActive}
       >
         {imageUrl ? (
-          <img src={imageUrl} alt={`${name} cover`} className={styles.coverImage} />
+          // Lists show every album or artist at once. Loading only the covers
+          // near the screen, like track rows do, keeps thousands of image loads
+          // from stalling the page when the view opens.
+          <img src={imageUrl} alt={`${name} cover`} className={styles.coverImage} loading="lazy" decoding="async" />
         ) : (
           <span className={styles.coverPlaceholder} aria-hidden="true">♪</span>
         )}
@@ -212,16 +213,11 @@ export function EntityListRow({
                   aria-label={`Your ${entityLabelLower} rating: ${rating} stars`}
                   role="img"
                 >
-                  <ReactStars
-                    key={`rating-${rating}`}
+                  <RatingStars
                     count={5}
                     value={rating}
-                    edit={false}
                     size={14}
                     isHalf={true}
-                    emptyIcon={<FontAwesomeIcon icon={faStar} />}
-                    halfIcon={<FontAwesomeIcon icon={faStarHalf} />}
-                    fullIcon={<FontAwesomeIcon icon={faStar} />}
                     activeColor="#ffd700"
                     color="var(--tagify-rating-control-muted, var(--spice-button-disabled))"
                   />

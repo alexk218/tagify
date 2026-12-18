@@ -32,7 +32,8 @@ import {
 } from "../utils/tagData.backup";
 import { readCompleteBackupContents } from "../utils/tagData.backupContents";
 import { areTrackDataEqual } from "../utils/tagData.helpers";
-import { dispatchTagDataUpdatedEvent, isUnshownTagDataUpdate, TAG_DATA_UPDATED_EVENT } from "../utils/tagData.events";
+import { dispatchTagDataUpdatedEvent, isUnshownTagDataUpdate, syncedTrackUris, TAG_DATA_UPDATED_EVENT } from "../utils/tagData.events";
+import { readSavedTracks } from "../utils/tagData.savedTracks";
 import { normalizeTagDataStructure } from "../utils/tagData.schema";
 import type {
   UseTagDataOptions,
@@ -98,17 +99,28 @@ export function useTagData(options: UseTagDataOptions = {}) {
   });
 
   const queuedReloadRef = useRef<Promise<void> | null>(null);
+  // The songs the queued reload needs to read; null reads the whole library.
+  const queuedTrackUrisRef = useRef<Set<string> | null>(null);
   const lastReloadRef = useRef<Promise<void>>(Promise.resolve());
 
   /**
    * Shows the latest saved library (changes from sync, the extension, or
    * background updates) without undoing edits that are not saved yet.
    * Reloads run one at a time; requests made before a reload starts share it.
+   * `trackUris` names the only songs that changed; the reload then reads just
+   * those (when it can tell the result is the same as reading everything).
    */
-  const refreshPersistedTagData = useCallback((): Promise<void> => {
-    if (queuedReloadRef.current) return queuedReloadRef.current;
+  const queueReload = useCallback((trackUris: readonly string[] | null): Promise<void> => {
+    if (queuedReloadRef.current) {
+      if (!trackUris) queuedTrackUrisRef.current = null;
+      else trackUris.forEach((uri) => queuedTrackUrisRef.current?.add(uri));
+      return queuedReloadRef.current;
+    }
+    queuedTrackUrisRef.current = trackUris ? new Set(trackUris) : null;
     const reload = async () => {
+      const changedTrackUris = queuedTrackUrisRef.current;
       queuedReloadRef.current = null;
+      queuedTrackUrisRef.current = null;
       const account = getTagifyDatabaseName();
       try {
         await flushLocalPersistence();
@@ -118,7 +130,8 @@ export function useTagData(options: UseTagDataOptions = {}) {
       }
       const base = persistedDataRef.current;
       if (!base) return;
-      const saved = await storageService.loadAllStrict();
+      const saved = (changedTrackUris && storageService.isReady() && await readSavedTracks(base, [...changedTrackUris]))
+        || await storageService.loadAllStrict();
       if (account !== getTagifyDatabaseName()) return;
       showSavedLibrary(saved, base);
     };
@@ -127,6 +140,10 @@ export function useTagData(options: UseTagDataOptions = {}) {
     lastReloadRef.current = queued.catch(() => undefined);
     return queued;
   }, [showSavedLibrary]);
+
+  const refreshPersistedTagData = useCallback((): Promise<void> => queueReload(null), [queueReload]);
+  /** Shows these saved songs' latest records, like refreshPersistedTagData. */
+  const refreshSavedTracks = useCallback((trackUris: readonly string[]): Promise<void> => queueReload(trackUris), [queueReload]);
 
   const { loadTagData, retryMigration } = useTagDataInitialization({
     initRef,
@@ -140,6 +157,7 @@ export function useTagData(options: UseTagDataOptions = {}) {
 
   const {
     toggleTagSingleTrack,
+    clearTrackTags,
     setRating,
     setEnergy,
     setBpm,
@@ -372,12 +390,15 @@ export function useTagData(options: UseTagDataOptions = {}) {
     // Sync, the extension, and Smart Playlists save changes this page has not
     // shown yet; show them without undoing edits that are not saved yet.
     const showSavedChanges = (event: Event) => {
-      if (!initRef.current || !isUnshownTagDataUpdate((event as CustomEvent).detail)) return;
-      void refreshPersistedTagData().catch((error) => console.error("Tagify: Could not show saved changes", error));
+      const detail = (event as CustomEvent).detail;
+      if (!initRef.current || !isUnshownTagDataUpdate(detail)) return;
+      const syncedSongs = syncedTrackUris(detail);
+      void (syncedSongs ? refreshSavedTracks(syncedSongs) : refreshPersistedTagData())
+        .catch((error) => console.error("Tagify: Could not show saved changes", error));
     };
     window.addEventListener(TAG_DATA_UPDATED_EVENT, showSavedChanges);
     return () => window.removeEventListener(TAG_DATA_UPDATED_EVENT, showSavedChanges);
-  }, [refreshPersistedTagData]);
+  }, [refreshPersistedTagData, refreshSavedTracks]);
 
   useEffect(() => {
     latestTagDataRef.current = tagData;
@@ -390,6 +411,7 @@ export function useTagData(options: UseTagDataOptions = {}) {
     lastSaved,
     loadTagData,
     refreshPersistedTagData,
+    refreshSavedTracks,
     showSavedRecords,
     applyShortcutTrackUpdate,
     applyShortcutPlaylistUpdate,
@@ -401,6 +423,7 @@ export function useTagData(options: UseTagDataOptions = {}) {
     retryMigration,
 
     toggleTagSingleTrack,
+    clearTrackTags,
     setRating,
     setEnergy,
     setBpm,

@@ -10,18 +10,18 @@ import { defaultTagData } from "@/constants/defaultTagData";
 import type { SpotifyTrack } from "@/types/SpotifyTypes";
 import type { RecordingIdentity, TrackData } from "@/types/tagData";
 
-// Flower In A Hurricane: the GTA VI score single and the Hyperdrama album cut.
+// Petal In A Monsoon: the Skyline Racer IV score single and the Megascene album cut.
 const singleUri = "spotify:track:4HCOHRCSQelz2GPX8iTamO", albumUri = "spotify:track:1bRWSJwUGWCsOih08iFFTV";
 const justice = "1gR0gsQYfi6joyO1dlp76N", tame = "5INjqkS1o8h1imAzPqGZBb", sza = "7tYKF4w9nC0nq9CsPZTHyP", gta = "15o7qdDTBzs6xWRUYUtZc1", king = "6XYvaoDGE0VmRt83Jss9Sn";
-const singleName = "Flower In A Hurricane (feat. Tame Impala, SZA, King Gizzard & the Lizard Wizard) [From GTAVI: Original Score]";
-const albumName = "Flower In A Hurricane (feat. Tame Impala, SZA, King Gizzard & The Lizard Wizard)";
+const singleName = "Petal In A Monsoon (feat. Pale Atlas, QZN, Duke Lantern & the Marsh Wizard) [From SKRIV: Original Score]";
+const albumName = "Petal In A Monsoon (feat. Pale Atlas, QZN, Duke Lantern & The Marsh Wizard)";
 const identities: Record<string, RecordingIdentity> = {
   [singleUri]: { isrc: "FR6P12602660", artistIds: [justice, tame, sza, gta, king].sort(), leadArtistId: justice, durationMs: 224877, name: singleName },
   [albumUri]: { isrc: "USAT22606646", artistIds: [justice, tame, sza, king].sort(), leadArtistId: justice, durationMs: 221189, name: albumName },
 };
 const rock = Object.values(defaultTagData.taxonomy.tagsById).find(tag => tag.name === "Rock")!.id;
-const saved: TrackData = { rating: 4, energy: 7, bpm: null, tagIds: [rock], name: albumName, albumName: "Hyperdrama", dateCreated: 5, dateModified: 20 };
-const viewed = { uri: singleUri, name: singleName, duration_ms: 224877, artists: [{ name: "Justice" }], album: { name: "GTAVI: Original Score", uri: "spotify:album:GrandTheftAutoVIScore000", images: [] } } as unknown as SpotifyTrack;
+const saved: TrackData = { rating: 4, energy: 7, bpm: null, tagIds: [rock], name: albumName, albumName: "Megascene", dateCreated: 5, dateModified: 20 };
+const viewed = { uri: singleUri, name: singleName, duration_ms: 224877, artists: [{ name: "Verdict Club" }], album: { name: "SKRIV: Original Score", uri: "spotify:album:SkylineRacerIVScore00000", images: [] } } as unknown as SpotifyTrack;
 
 let counts: Record<string, number | undefined>;
 beforeEach(async () => {
@@ -98,16 +98,16 @@ it("never links songs the person called Not the same, or a link they removed", a
 });
 
 describe("the rest of the album", () => {
-  const artist = "3Suzuki0Artist0Id00000";
+  const artist = "3Hatchb0Artist0Id00000";
   const id = (value: string) => `spotify:track:${value.padEnd(22, "0")}`;
-  const songs = ["Suzuki", "Night Drive", "Low Sun", "Sundown"].map(name => ({ name, album: id(`${name.replace(" ", "")}A`), single: id(`${name.replace(" ", "")}S`) }));
-  const album = "spotify:album:GrandTheftAutoVITheAlbm";
-  const card = { uri: songs[0].album, name: "Suzuki", duration_ms: 187000, artists: [{ name: "Artist" }], album: { name: "Grand Theft Auto VI: The Album", uri: album, images: [] } } as unknown as SpotifyTrack;
-  const single = (name: string, rating: number): TrackData => ({ rating, energy: 0, bpm: null, tagIds: [rock], name: `${name} (from GTAVI: The Album)`, dateCreated: 1, dateModified: 10 });
+  const songs = ["Hatchback", "Night Drive", "Low Sun", "Sundown"].map(name => ({ name, album: id(`${name.replace(" ", "")}A`), single: id(`${name.replace(" ", "")}S`) }));
+  const album = "spotify:album:SkylineRacerIVTheAlbum0";
+  const card = { uri: songs[0].album, name: "Hatchback", duration_ms: 187000, artists: [{ name: "Artist" }], album: { name: "Skyline Racer IV: The Album", uri: album, images: [] } } as unknown as SpotifyTrack;
+  const single = (name: string, rating: number): TrackData => ({ rating, energy: 0, bpm: null, tagIds: [rock], name: `${name} (from SKRIV: The Album)`, dateCreated: 1, dateModified: 10 });
   beforeEach(async () => {
     songs.forEach((song, index) => {
       identities[song.album] = { isrc: `USAT2260665${index}`, name: song.name, artistIds: [artist], leadArtistId: artist, durationMs: 187000 };
-      identities[song.single] = { isrc: `USAT2260721${index}`, name: `${song.name} (from GTAVI: The Album)`, artistIds: [artist, gta].sort(), leadArtistId: gta, durationMs: 187000 };
+      identities[song.single] = { isrc: `USAT2260721${index}`, name: `${song.name} (from SKRIV: The Album)`, artistIds: [artist, gta].sort(), leadArtistId: gta, durationMs: 187000 };
     });
     // Night Drive's versions share a count; Low Sun's differ; Sundown's album cut has another rating.
     counts = Object.fromEntries(songs.flatMap((song, index) => [[song.album, 2_000_000 + index * 10], [song.single, 2_000_000 + index * 10 + (song.name === "Low Sun" ? 1 : 0)]]));

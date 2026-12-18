@@ -22,6 +22,13 @@ it("keeps the last check for the account it was made for", async () => {
   expect(await taggedByOthersStore.load("account-a")).toEqual(check("account-a"));
 });
 
+it("keeps when every Liked Song was last checked, and leaves it out when it was never kept", async () => {
+  await taggedByOthersStore.save({ ...check("account-a"), fullCheckAt: 1_699_500_000_000 });
+  expect(await taggedByOthersStore.load("account-a")).toEqual({ ...check("account-a"), fullCheckAt: 1_699_500_000_000 });
+  await taggedByOthersStore.save({ ...check("account-a"), fullCheckAt: "yesterday" as unknown as number });
+  expect(await taggedByOthersStore.load("account-a")).toEqual(check("account-a"));
+});
+
 it("reads a check saved before scopes existed as one that read Liked Songs and playlists", async () => {
   const { scope: _scope, songIds: _songs, playlistIds: _playlists, playlistsLeft: _left, ...older } = outcome;
   await taggedByOthersStore.save({ account: "account-a", checkedAt: 1_700_000_000_000, outcome: older as TaggedByOthersOutcome });

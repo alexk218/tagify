@@ -36,6 +36,12 @@ IDENTITY="${TAGIFY_CODESIGN_IDENTITY:--}"
 SIGN_ARGS=(--force --sign "$IDENTITY")
 if [ "$IDENTITY" = "-" ]; then SIGN_ARGS+=(--timestamp=none)
 else SIGN_ARGS+=(--options runtime --timestamp); fi
+# Release identities live in the signing keychain (macos/setup-signing-keychain.sh); unlock it with
+# its saved password. Give identities as SHA-1 hashes: older certificates share their names.
+SIGNING_KEYCHAIN="${TAGIFY_SIGNING_KEYCHAIN:-$HOME/Library/Keychains/Tagify-Signing.keychain-db}"
+if [ "$IDENTITY" != "-" ] && [ -f "$SIGNING_KEYCHAIN" ]; then
+    TAGIFY_SIGNING_KEYCHAIN="$SIGNING_KEYCHAIN" bash "$SOURCE_DIR/setup-signing-keychain.sh" unlock
+fi
 FRAMEWORK="$APP/Contents/Frameworks/Sparkle.framework"
 for COMPONENT in "$FRAMEWORK/Versions/B/XPCServices/Installer.xpc" "$FRAMEWORK/Versions/B/XPCServices/Downloader.xpc" "$FRAMEWORK/Versions/B/Autoupdate" "$FRAMEWORK/Versions/B/Updater.app" "$FRAMEWORK"; do
     codesign "${SIGN_ARGS[@]}" --preserve-metadata=entitlements "$COMPONENT"
@@ -61,7 +67,12 @@ fi
 ditto "$APP" "$BUILD_DIR/dmg/Tagify Manager.app"
 ln -s /Applications "$BUILD_DIR/dmg/Applications"
 rm -f "$SCRIPT_DIR/TagifyInstaller-mac.dmg" "$SCRIPT_DIR/TagifyInstaller-mac.zip"
-hdiutil create -volname "Tagify Manager" -srcfolder "$BUILD_DIR/dmg" -format UDZO "$SCRIPT_DIR/TagifyInstaller-mac.dmg"
+bash "$SOURCE_DIR/create-dmg.sh" "$BUILD_DIR/dmg" "Tagify Manager" "$SCRIPT_DIR/TagifyInstaller-mac.dmg"
+# Sign the image itself, not just the app inside, so Gatekeeper can check the download before it is opened.
+if [ "$IDENTITY" != "-" ]; then
+    codesign --sign "$IDENTITY" --timestamp "$SCRIPT_DIR/TagifyInstaller-mac.dmg"
+    codesign --verify --strict "$SCRIPT_DIR/TagifyInstaller-mac.dmg"
+fi
 ditto -c -k --keepParent "$APP" "$SCRIPT_DIR/TagifyInstaller-mac.zip"
 
 # Keep the historical Tagify.pkg path for the public-source release workflow.
@@ -76,6 +87,8 @@ if [ "$NOTARIZE" -eq 1 ]; then
         xcrun notarytool submit "$ARTIFACT" --keychain-profile "$TAGIFY_NOTARY_PROFILE" --wait
         xcrun stapler staple "$ARTIFACT"
     done
+    spctl --assess --type execute --verbose "$APP"
+    bash "$SOURCE_DIR/verify-dmg-gatekeeper.sh" "$SCRIPT_DIR/TagifyInstaller-mac.dmg"
 fi
 printf '\nBuilt Intel + Apple Silicon installers:\n%s\n%s\n%s\n' \
     "$SCRIPT_DIR/TagifyInstaller-mac.dmg" "$SCRIPT_DIR/TagifyInstaller-mac.zip" "$SCRIPT_DIR/Tagify.pkg"

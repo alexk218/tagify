@@ -515,6 +515,31 @@ describe("TaggedPlaylistsList", () => {
     );
   });
 
+  // #1951: an album tag synced from Community has no name until Spotify is asked.
+  it("names a synced album from its saved songs instead of Unknown Album", () => {
+    renderList({
+      entityType: "album",
+      playlists: {
+        "spotify:album:synced": { rating: 0, energy: 0, tagIds: ["house"] },
+      },
+      tracks: {
+        "spotify:track:odds-1": {
+          name: "What Are The Chances",
+          artists: "Ivy Lambert",
+          albumName: "What Are The Chances",
+          albumUri: "spotify:album:synced",
+          rating: 4,
+          energy: 0,
+          bpm: null,
+          tagIds: [],
+        } as TrackData,
+      },
+    });
+
+    expect(screen.getByText("What Are The Chances")).toBeInTheDocument();
+    expect(screen.queryByText("Unknown Album")).not.toBeInTheDocument();
+  });
+
   it("sorts by average track rating, ignoring single-track averages", async () => {
     renderList({
       entityType: "album",

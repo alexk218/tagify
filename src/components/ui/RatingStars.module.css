@@ -1,0 +1,31 @@
+/* Same box and glyphs as the react-rating-stars-component markup it replaces. */
+.wrapper {
+  display: flex;
+}
+
+.stars {
+  position: relative;
+  overflow: hidden;
+}
+
+.star {
+  position: relative;
+  overflow: hidden;
+  display: block;
+  float: left;
+}
+
+.halfFill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  display: block;
+  width: 50%;
+  overflow: hidden;
+}
+
+.status {
+  position: absolute;
+  left: -200rem;
+}

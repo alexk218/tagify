@@ -1,3 +1,3 @@
-Tagify Manager 1.0.16
+Tagify Manager 1.0.17
 
-If you were stuck on an old Tagify beta (like 3.0.1 beta), the Manager now updates you to the latest version. No more digging through folders
+Plainer wording everywhere, a new Remove Tagify button, and clearer messages when setup hits a problem.

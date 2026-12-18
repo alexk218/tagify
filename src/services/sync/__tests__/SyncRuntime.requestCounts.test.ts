@@ -6,6 +6,7 @@ import { setDesktopSyncConfiguration, type DesktopSyncConfiguration } from "../S
 import type { SyncMutationV2 } from "@tagify/sync-contracts";
 import { pullSideDocuments, syncRuntime } from "../SyncRuntime";
 import { FakeCommunity, putStateRecord } from "./fakeCommunity";
+import { countIdb } from "@/services/storage/__tests__/idbCounters";
 
 const configuration: DesktopSyncConfiguration = {
   accountId: "request-count-account",
@@ -594,6 +595,59 @@ describe("Community requests per sync run", () => {
       });
       await runtime.settleLocalAndPublicSync(configuration);
       expect(server.requests).toHaveLength(3);
+    });
+  });
+
+  describe("what a sync run reads on this device", () => {
+    const songUri = (index: number) => `spotify:track:${String(index).padStart(22, "0")}`;
+    const localSongs: Record<string, { rating: number; energy: number; bpm: number | null; tagIds: string[]; dateCreated: number; dateModified: number; name: string; albumName?: string }> = {
+      "spotify:local:Band:Demo:Song:200": { rating: 5, energy: 0, bpm: null, tagIds: [], dateCreated: 1, dateModified: 3, name: "Song" },
+      "spotify:local:Band:Demo:Other:180": { rating: 2, energy: 7, bpm: 120, tagIds: [], dateCreated: 2, dateModified: 2, name: "Other", albumName: "Demo" },
+    };
+
+    it("backs up local files without reading the whole library, sending the same entries as before", async () => {
+      await primedCommunity(true);
+      for (let index = 0; index < 30; index++) {
+        expect(await indexedDBStorage.saveTrack(songUri(index), { rating: 3, energy: 0, bpm: null, tagIds: [], dateCreated: 1, dateModified: 1 }, { captureSync: false })).toBe(true);
+      }
+      for (const [uri, track] of Object.entries(localSongs)) expect(await indexedDBStorage.saveTrack(uri, track)).toBe(true);
+      // What reading the whole library gives, as the backup used to be built.
+      const { localFileEntries } = await import("../LocalFileBackup");
+      const library = (await indexedDBStorage.loadAllStrict()).tracks;
+      const expected = localFileEntries(library);
+      vi.mocked(globalThis.fetch).mockClear();
+
+      const counter = countIdb({ measureBytes: false });
+      try { await runtime.settleLocalAndPublicSync(configuration); } finally { counter.stop(); }
+
+      if (process.env.TAGIFY_PERF) console.log("local-file sync run", JSON.stringify({ tracks: counter.counts.tracks }));
+      const upload = vi.mocked(globalThis.fetch).mock.calls.find(([input, init]) => String(input).endsWith("/api/v2/sync/local-files") && init?.method === "PUT");
+      expect(JSON.stringify(JSON.parse(String(upload?.[1]?.body)).entries)).toBe(JSON.stringify(expected));
+      expect(counter.counts.tracks?.fullReads ?? 0).toBe(0);
+      expect(counter.counts.tracks?.readRecords ?? 0).toBeLessThan(Object.keys(library).length);
+    });
+
+    it("reads the queued edits once per backup pass", async () => {
+      const { server } = await primedCommunity(true);
+      const songs = 1_100;
+      for (let index = 0; index < songs; index++) {
+        expect(await indexedDBStorage.saveTrack(songUri(index), { rating: 3, energy: 0, bpm: null, tagIds: [], dateCreated: 1, dateModified: 1 }, { captureSync: false })).toBe(true);
+      }
+      await indexedDBStorage.applyBulkTagUpdates(Array.from({ length: songs }, (_, index) => ({ trackUri: songUri(index), toAdd: [], toRemove: [], newRating: 5 })));
+      server.requests.length = 0;
+
+      const counter = countIdb({ measureBytes: false });
+      try { await runtime.settleLocalAndPublicSync(configuration); } finally { counter.stop(); }
+
+      const outbox = counter.counts["sync-outbox#by-created-at"];
+      const pushes = server.requests.filter((request) => request.startsWith("POST /api/v2/sync/push")).length;
+      const pulls = server.requests.filter((request) => request.startsWith("GET /api/v2/sync/pull")).length;
+      if (process.env.TAGIFY_PERF) console.log("queued-edit sync run", JSON.stringify({ songs, pushes, pulls, outbox }));
+      expect(pushes).toBeGreaterThan(1);
+      // Each push reads them to send them and each pull to keep this device's unsent changes;
+      // deciding whether to go on and whether anything is left reads only one, or counts them.
+      expect(outbox.fullReads).toBeLessThanOrEqual(pushes + pulls);
+      expect(await indexedDBStorage.getTrack(songUri(songs - 1))).toMatchObject({ rating: 5 });
     });
   });
 

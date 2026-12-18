@@ -1,4 +1,5 @@
 import type {
+  AnnotationFieldSourcesV1,
   AnnotationSnapshotV1,
   CollectionSnapshotV1,
   CustomColorSnapshotV1,
@@ -211,6 +212,16 @@ function mergeAnnotations(
       state.conflicts.push({ id, kind: "annotation-field", subjectId: key, field, deviceValue: localField.value, communityValue: cloudField.value });
       if (resolutions[id] === "device") Object.assign(merged.fields, { [field]: clone(localField) });
     }
+    // A member-entered BPM or key keeps its flag from whichever copy the value came from.
+    const fieldSources: AnnotationFieldSourcesV1 = {};
+    for (const field of ["bpm", "key"] as const) {
+      const value = merged.fields[field].value;
+      if (value === null) continue;
+      const fromLocal = equal(local.fields[field].value, value) && local.fieldSources?.[field] === "member";
+      const fromCloud = equal(cloud.fields[field].value, value) && cloud.fieldSources?.[field] === "member";
+      if (fromLocal || fromCloud) fieldSources[field] = "member";
+    }
+    if (Object.keys(fieldSources).length) merged.fieldSources = fieldSources; else delete merged.fieldSources;
     const tagIds = [...new Set([...Object.keys(cloud.tagMemberships), ...Object.keys(local.tagMemberships)])].sort();
     merged.tagMemberships = {};
     for (const tagId of tagIds) {

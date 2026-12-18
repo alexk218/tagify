@@ -1,6 +1,6 @@
 import type { LocalPrivateNote } from "@/services/sync/PrivateNotes.types";
 import { isPrivateNoteUri, type TagMembershipMethod } from "@tagify/sync-contracts";
-import { detachInconsistentRecordingGroups, expandRecordingEdits, normalizeRecordingIdentity, recordingAnnotations, recordingConflict, nearRecording, sameRecording, similarRecording } from "@/features/recording-reuse/utils/recordingReuse";
+import { detachInconsistentRecordingGroups, expandRecordingEdits, markTaggedRecordingCopies, normalizeRecordingIdentity, recordingAnnotations, recordingConflict, nearRecording, sameRecording, similarRecording } from "@/features/recording-reuse/utils/recordingReuse";
 import type { RecordingChoices } from "@/features/recording-reuse/utils/recordingLibrary";
 import type { RecordingIdentity } from "@/types/tagData";
 import { restoreBulkTrack, type BulkUndoEntry } from "@/features/multi-track-tagging/utils/bulkUndo";
@@ -204,6 +204,8 @@ export interface SyncTransactionReads {
   taxonomy?: boolean;
   stateKeys?: string[];
   appStateDomains?: string[];
+  /** False when the plan doesn't look at queued edits: `context.outbox` is then left empty instead of read. */
+  outbox?: boolean;
 }
 
 export interface SyncTransactionContext {
@@ -214,7 +216,7 @@ export interface SyncTransactionContext {
   taxonomy: TagTaxonomy | null;
   state: Record<string, unknown>;
   appState: Record<string, DurableAppStateDocumentV2>;
-  /** Every queued edit, oldest first. */
+  /** Every queued edit, oldest first (empty when read with `outbox: false`). */
   outbox: LocalSyncIntent[];
 }
 
@@ -231,6 +233,36 @@ export interface SyncTransactionWrites<T> {
   intents?: LocalSyncIntent[];
   deleteIntents?: string[];
   result: T;
+}
+
+const LOCAL_FILE_URI_PREFIX = "spotify:local:";
+const LOCAL_FILE_URI_END = "spotify:local;";
+
+const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && Object.prototype.toString.call(value) === "[object Object]";
+
+/**
+ * True when writing `next` would store exactly the record `stored` already holds: the same
+ * values with the same keys in the same order. Anything else (another type, a Date, a Map)
+ * counts as different, so it is written as before.
+ */
+export function sameStoredValue(next: unknown, stored: unknown): boolean {
+  if (Object.is(next, stored)) return true;
+  if (Array.isArray(next)) {
+    if (!Array.isArray(stored) || next.length !== stored.length) return false;
+    for (let index = 0; index < next.length; index++) {
+      if ((index in next) !== (index in stored) || !sameStoredValue(next[index], stored[index])) return false;
+    }
+    return true;
+  }
+  if (!isPlainRecord(next) || !isPlainRecord(stored)) return false;
+  const keys = Object.keys(next);
+  const storedKeys = Object.keys(stored);
+  if (keys.length !== storedKeys.length) return false;
+  for (let index = 0; index < keys.length; index++) {
+    if (keys[index] !== storedKeys[index] || !sameStoredValue(next[keys[index]], stored[keys[index]])) return false;
+  }
+  return true;
 }
 
 /** The library as saved in IndexedDB. Throws rather than dropping unreadable Smart Playlists. */
@@ -605,6 +637,47 @@ export class IndexedDBStorageService implements IStorageService {
   }
 
   /**
+   * This device's local files (`spotify:local:` songs) exactly as `loadAllStrict().tracks` has
+   * them, without reading the rest of the library. Releases linked to a local file are read too,
+   * because loading checks each link against every song in it. Like `loadAllStrict`, it fails
+   * while saved Smart Playlists need recovery, so sync stops at the same step it always did.
+   */
+  async loadLocalFileTracks(): Promise<Record<string, TrackData>> {
+    if (!(await this.ensureReady())) {
+      throw new Error("Your saved Tagify details could not be read. Please try again.");
+    }
+    return new Promise((resolve, reject) => {
+      const transaction = this.db!.transaction([STORES.CATEGORIES, STORES.TRACKS, STORES.SMART_PLAYLISTS], "readonly");
+      const categories = transaction.objectStore(STORES.CATEGORIES).getAll();
+      const smartPlaylists = transaction.objectStore(STORES.SMART_PLAYLISTS).getAll();
+      const store = transaction.objectStore(STORES.TRACKS);
+      const records = new Map<string, { uri: string } & TrackData>();
+      // Every key that starts with "spotify:local:" (";" follows ":"), in key order.
+      const local = store.getAll(IDBKeyRange.bound(LOCAL_FILE_URI_PREFIX, LOCAL_FILE_URI_END, false, true));
+      local.onsuccess = () => {
+        const groups = new Set<string>();
+        for (const record of local.result as Array<{ uri: string } & TrackData>) {
+          records.set(record.uri, record);
+          const group = record.recordingGroupId;
+          if (typeof group !== "string" || !group || groups.has(group)) continue;
+          groups.add(group);
+          const members = store.index("by-recording-group").getAll(group);
+          members.onsuccess = () => {
+            for (const member of members.result as Array<{ uri: string } & TrackData>) if (!records.has(member.uri)) records.set(member.uri, member);
+          };
+        }
+      };
+      transaction.onerror = transaction.onabort = () => reject(transaction.error ?? new Error("Your saved Tagify details could not be read. Please try again."));
+      transaction.oncomplete = () => {
+        try {
+          const { tracks } = tagDataFromStoreRecords(categories.result, [...records.values()], [], [], smartPlaylists.result);
+          resolve(Object.fromEntries(Object.entries(tracks).filter(([uri]) => uri.startsWith(LOCAL_FILE_URI_PREFIX))));
+        } catch (error) { reject(error); }
+      };
+    });
+  }
+
+  /**
    * Replaces the whole saved library in one transaction. With `onlyIfEmpty`,
    * nothing is written (and false is returned) when the library already holds
    * anything the user made, checked inside the same transaction.
@@ -927,7 +1000,9 @@ export class IndexedDBStorageService implements IStorageService {
       for (const domain of new Set(reads.appStateDomains ?? [])) read(tx.objectStore(SYNC_STORES.APP_STATE).get(domain), (value: DurableAppStateDocumentV2 | undefined) => {
         if (value) context.appState[domain] = value;
       });
-      read(tx.objectStore(STORES.OUTBOX).index("by-created-at").getAll(), (intents: LocalSyncIntent[]) => { context.outbox = intents; });
+      if (reads.outbox !== false) read(tx.objectStore(STORES.OUTBOX).index("by-created-at").getAll(), (intents: LocalSyncIntent[]) => { context.outbox = intents; });
+      // With nothing to read, plan now, while the transaction is still open.
+      finish();
       tx.oncomplete = () => resolve(result);
       tx.onerror = tx.onabort = () => { if (!failed) reject(tx.error ?? new Error("Tagify couldn't save changes from your other devices. It will try again.")); };
     });
@@ -1251,7 +1326,7 @@ export class IndexedDBStorageService implements IStorageService {
 
     if (options?.captureSync !== false) return this.saveTrackChanges(new Map([[uri, data]]));
     try {
-      await this.mutateBulkTracks([uri], (tracks, history) => ({ changes: expandRecordingEdits(tracks, { [uri]: data }), history, result: true }), uri);
+      await this.mutateBulkTracks([uri], (tracks, history) => ({ changes: expandRecordingEdits(tracks, { [uri]: data }), history, result: true }), uri, undefined, undefined, false);
       return true;
     } catch { return false; }
   }
@@ -1433,9 +1508,14 @@ export class IndexedDBStorageService implements IStorageService {
     return (await this.getBulkEditHistory()).undo;
   }
 
+  /**
+   * Reads, changes and saves songs in one transaction. `readsHistory` false is for writes that
+   * never add to the bulk Undo history: it isn't read (it can hold the full records of ten bulk
+   * edits), `mutate` receives an empty one and must return it unchanged.
+   */
   private async mutateBulkTracks<T>(uris: string[], mutate: (
     current: Record<string, TrackData>, history: BulkUndoEntry[], taxonomy: TagTaxonomy, redo: BulkUndoEntry[],
-  ) => { changes: Record<string, TrackData | null>; history: BulkUndoEntry[]; redo?: BulkUndoEntry[]; result: T; tagMethod?: TagMembershipMethod }, skipSyncUri?: string, expectedDatabaseName?: string, smartPlaylists?: SmartPlaylistTrackTransaction): Promise<T> {
+  ) => { changes: Record<string, TrackData | null>; history: BulkUndoEntry[]; redo?: BulkUndoEntry[]; result: T; tagMethod?: TagMembershipMethod }, skipSyncUri?: string, expectedDatabaseName?: string, smartPlaylists?: SmartPlaylistTrackTransaction, readsHistory = true): Promise<T> {
     if (!(await this.ensureReady())) throw new Error("Your tracks are still loading. Please try again.");
     if (expectedDatabaseName && this.db?.name !== expectedDatabaseName) throw new Error("Your account changed. Reopen the music before adding tags.");
     return new Promise((resolve, reject) => {
@@ -1446,8 +1526,11 @@ export class IndexedDBStorageService implements IStorageService {
       const metadata = tx.objectStore(STORES.METADATA);
       const taxonomyRequest = tx.objectStore(STORES.CATEGORIES).get(CATEGORY_DOCUMENT_KEYS.TAXONOMY);
       const legacyTaxonomyRequest = tx.objectStore(STORES.CATEGORIES).get(CATEGORY_DOCUMENT_KEYS.LEGACY_CATEGORIES);
+      // Redo is read for every write: an annotation edit clears it. It is empty unless the
+      // person just used Undo, so the read is small.
       const redoRequest = metadata.get("bulkRedo");
-      const historyRequest = metadata.get("bulkUndo");
+      const historyRequest = readsHistory ? metadata.get("bulkUndo") : null;
+      const unreadHistory: BulkUndoEntry[] = [];
       const current: Record<string, TrackData> = {};
       let result: T;
       const write = () => {
@@ -1459,7 +1542,10 @@ export class IndexedDBStorageService implements IStorageService {
           const playlists = playlistRequest ? normalizeSmartPlaylistCriteriaList(playlistRequest.result) : [];
           if (playlistRequest && playlists.length !== playlistRequest.result.length) throw new Error("Your Smart Playlists couldn't be read. Please try again.");
           smartPlaylists?.prepare(playlists);
-          const mutation = mutate(current, historyRequest.result?.value || [], taxonomy, redoRequest.result?.value || []);
+          const storedHistory: BulkUndoEntry[] = historyRequest ? historyRequest.result?.value || [] : unreadHistory;
+          const storedRedo: BulkUndoEntry[] = redoRequest.result?.value || [];
+          const mutation = mutate(current, storedHistory, taxonomy, storedRedo);
+          if (!historyRequest && mutation.history !== unreadHistory) throw new Error("Tagify couldn't save those changes. Please try again.");
           smartPlaylists?.update(playlists).forEach((playlist, index) => {
             if (playlist !== playlists[index]) tx.objectStore(STORES.SMART_PLAYLISTS).put(playlist);
           });
@@ -1477,16 +1563,20 @@ export class IndexedDBStorageService implements IStorageService {
             }
             else { tracks.delete(uri); appendIntent(tx, makeEntityDeleteIntent(uri, "track", batchId, current[uri] ?? null)); }
           });
-          metadata.put({ key: "bulkUndo", value: mutation.history.slice(-10) });
+          // The bulk histories are written only when they change: they can hold the full records
+          // of ten bulk edits. What is stored afterwards is the same as rewriting them each time.
+          if (mutation.history !== storedHistory || storedHistory.length > 10) metadata.put({ key: "bulkUndo", value: mutation.history.slice(-10) });
           const annotationValue = (data: TrackData | null | undefined, field: keyof TrackData) => data?.[field] ?? (field === "tagIds" ? [] : field === "rating" || field === "energy" ? 0 : null);
-          const edited = Object.entries(mutation.changes).some(([uri, next]) =>
+          // An annotation edit ends what Redo can bring back; other saves (names, details) keep it.
+          const edited = () => Object.entries(mutation.changes).some(([uri, next]) =>
             (["rating", "energy", "bpm", "camelotKey", "tagIds"] as const).some(field => JSON.stringify(annotationValue(current[uri], field)) !== JSON.stringify(annotationValue(next, field))));
-          metadata.put({ key: "bulkRedo", value: (mutation.redo ?? (edited ? [] : redoRequest.result?.value || [])).slice(-10) });
+          const redo = mutation.redo ?? (storedRedo.length && edited() ? [] : storedRedo);
+          if (redo !== storedRedo || storedRedo.length > 10) metadata.put({ key: "bulkRedo", value: redo.slice(-10) });
           metadata.put({ key: META_KEYS.LAST_MODIFIED, value: Date.now() });
         } catch (error) { reject(error); tx.abort(); }
       };
-      // Queue reads after the history request so the final callback sees all results.
-      historyRequest.onsuccess = () => {
+      // Queue reads after the last history request so the final callback sees all results.
+      (historyRequest ?? redoRequest).onsuccess = () => {
         // Index lookups bound linked-member reads; the requested tracks are
         // queued first so every group lookup starts from the current records.
         const loaded = new Set<string>();
@@ -1529,7 +1619,7 @@ export class IndexedDBStorageService implements IStorageService {
         if (next.name !== current.name || next.artists !== current.artists) changes[uri] = next;
       }
       return { changes, history, result: changes };
-    }, undefined, account);
+    }, undefined, account, undefined, false);
   }
 
   async rememberRecordingIdentities(identities: Record<string, RecordingIdentity>, account = getTagifyDatabaseName()) {
@@ -1540,7 +1630,7 @@ export class IndexedDBStorageService implements IStorageService {
         if (identity && tracks[uri] && !tracks[uri].recordingReuseDisabled && !tracks[uri].recordingIdentity) changes[uri] = { ...tracks[uri], recordingIdentity: identity };
       });
       return { changes, history, result: changes };
-    }, undefined, account);
+    }, undefined, account, undefined, false);
   }
 
   async linkRecordings(proposals: Record<string, { identity: RecordingIdentity; annotations: string; details?: Partial<TrackData> }>, sourceUri: string, replace: boolean, options?: { automatic?: boolean; confirmSimilar?: boolean; expectedDatabaseName?: string; isCurrent?: () => boolean; choices?: RecordingChoices }) {
@@ -1581,11 +1671,11 @@ export class IndexedDBStorageService implements IStorageService {
         const leftover = (before?.tagIds || []).filter(id => !validTags.has(id));
         const after: TrackData = { ...{ rating: 0, energy: 0, bpm: null, tagIds: [] }, ...proposal.details, ...before,
           rating: annotation.rating, energy: annotation.energy, tagIds: [...new Set([...sharedTagIds, ...leftover])], recordingIdentity: proposal.identity, recordingGroupId: groupId, recordingGroupConfirmed: confirmed || undefined };
-        if (!before) { after.dateCreated = firstTagged ?? now; after.dateModified = now; }
+        if (!before) { after.dateCreated = firstTagged ?? now; after.dateModified = now; after.recordingCopySource = "linked"; }
         changes[uri] = after;
       });
       return { changes, history, result: changes };
-    }, undefined, options?.expectedDatabaseName);
+    }, undefined, options?.expectedDatabaseName, undefined, false);
   }
 
   /**
@@ -1602,7 +1692,7 @@ export class IndexedDBStorageService implements IStorageService {
         if (current && !current.recordingNotSameAs?.includes(other)) changes[uri] = { ...current, recordingNotSameAs: [...(current.recordingNotSameAs || []), other] };
       });
       return { changes, history, result: changes };
-    }, undefined, account);
+    }, undefined, account, undefined, false);
   }
 
   async unlinkRecording(uri: string, disabled = true, account = getTagifyDatabaseName()) {
@@ -1611,7 +1701,7 @@ export class IndexedDBStorageService implements IStorageService {
       const { recordingGroupId: _, recordingGroupConfirmed: _confirmed, ...data } = before;
       const changes = { [uri]: { ...data, recordingReuseDisabled: disabled } };
       return { changes, history, result: changes };
-    }, undefined, account);
+    }, undefined, account, undefined, false);
   }
 
   async applyBulkTagUpdates(updates: BatchTagUpdate[], expectedDatabaseName = getTagifyDatabaseName()) {
@@ -1619,7 +1709,7 @@ export class IndexedDBStorageService implements IStorageService {
       const automaticRuleIds = [...new Set(updates.flatMap(update => update.automaticRuleIds || []))];
       const directChanges = applyBatchTagUpdatesToData({ ...defaultTagData, tracks }, updates, Date.now()).finalTrackDataMap;
       // A rule's preview and music selection must also hold for linked releases.
-      const changes = automaticRuleIds.length ? directChanges : expandRecordingEdits(tracks, directChanges);
+      const changes = automaticRuleIds.length ? directChanges : expandRecordingEdits(tracks, markTaggedRecordingCopies(tracks, directChanges));
       if (automaticRuleIds.length) Object.entries(changes).forEach(([uri, after]) => {
         if (after && tracks[uri]) changes[uri] = { ...after, dateModified: tracks[uri].dateModified };
       });
@@ -1716,7 +1806,7 @@ export class IndexedDBStorageService implements IStorageService {
           Object.entries(entries).map(([uri, after]) => [uri, { before: tracks[uri] || null, after }]),
         ) };
         return { changes: entries, history: options?.undoable && Object.keys(entries).length ? [...history, entry] : history, result: true };
-      });
+      }, undefined, undefined, undefined, options?.undoable === true);
       return true;
     } catch (error) {
       console.error("Tagify: Track changes could not be saved", error);
@@ -1751,7 +1841,7 @@ export class IndexedDBStorageService implements IStorageService {
         Object.entries(expanded).map(([uri, after]) => [uri, { before: tracks[uri] || null, after }]),
       ) };
       return { changes: expanded, history: [...history, entry], result: expanded, tagMethod };
-    }, undefined, options?.expectedDatabaseName, options?.smartPlaylists);
+    }, undefined, options?.expectedDatabaseName, options?.smartPlaylists, options?.undoable === true);
   }
 
   async restoreTrackEdit(entry: BulkUndoEntry, direction: "undo" | "redo", account: string, isCurrent: () => boolean) {
@@ -1773,7 +1863,7 @@ export class IndexedDBStorageService implements IStorageService {
       // Entries include linked releases at edit time; newly linked music must not join an old undo.
       // Tag origin: the method a restored tag had isn't kept, so Undo and Redo send unknown.
       return { changes, history, result: { changes, previous, skippedFields }, tagMethod: "unknown" };
-    }, undefined, account);
+    }, undefined, account, undefined, false);
   }
 
   async getPlaylist(uri: string): Promise<PlaylistData | null> {
@@ -1922,6 +2012,9 @@ export class IndexedDBStorageService implements IStorageService {
           request.onsuccess = () => {
             const { uri: _uri, ...current } = request.result ?? {};
             const saved = request.result ? current as T : undefined;
+            // A background fill that started before the person removed this record (its last tag
+            // cleared, an import, a sync) must not bring it back, as with songs in saveTrackChanges.
+            if (options?.keepConcurrentChanges && previous?.[uri] && !saved) return;
             write(uri, previous ? rebaseRecord(previous[uri], data, saved, options) ?? data : data, saved);
           };
         }
@@ -2145,6 +2238,22 @@ export class IndexedDBStorageService implements IStorageService {
     });
   }
 
+  /** How many Smart Playlists are saved, without reading their rules and songs. */
+  async countSmartPlaylists(): Promise<number> {
+    if (!(await this.ensureReady())) {
+      throw new Error("IndexedDB: Smart Playlists could not be opened");
+    }
+
+    return new Promise((resolve, reject) => {
+      const request = this.db!
+        .transaction(STORES.SMART_PLAYLISTS, "readonly")
+        .objectStore(STORES.SMART_PLAYLISTS)
+        .count();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error ?? new Error("IndexedDB: Failed to get Smart Playlists"));
+    });
+  }
+
   /** Append shared setups and their new tags together; never rewrite song data or existing rules. */
   async installSharedSmartPlaylistSetups(bundle: SmartPlaylistRecipeBundle, selections: SmartPlaylistRecipeSelection[], accountDatabase = getTagifyDatabaseName()): Promise<InstalledSmartPlaylistRecipes> {
     if (!(await this.ensureReady())) throw new Error("Your library is still loading. Please try again.");
@@ -2217,8 +2326,13 @@ export class IndexedDBStorageService implements IStorageService {
             transaction.abort(); return;
           }
           const saved = preserveMembership ? preserveSmartPlaylistMembership(normalized, current, { pendingChoices: "current" }) : normalized;
-          store.clear();
-          saved.forEach(playlist => store.put(playlist));
+          // The store ends up holding exactly `saved`, as if it were cleared and rewritten, but only
+          // removed playlists are deleted and only new or changed ones are written: membership
+          // lists can hold tens of thousands of songs.
+          const stored = new Map((request.result as Array<{ id: unknown }>).map(record => [record.id, record]));
+          const kept = new Set(saved.map(playlist => playlist.id));
+          stored.forEach((_, id) => { if (!kept.has(id as string)) store.delete(id as IDBValidKey); });
+          saved.forEach(playlist => { if (!sameStoredValue(playlist, stored.get(playlist.id))) store.put(playlist); });
           transaction.objectStore(STORES.METADATA).put({ key: META_KEYS.LAST_MODIFIED, value: Date.now() });
         } catch (error) { reject(error); transaction.abort(); }
       };
@@ -2442,7 +2556,8 @@ export class IndexedDBStorageService implements IStorageService {
     };
   }
 
-  private async getLastModified(): Promise<number | null> {
+  /** When saved songs (and most other records) last changed; null when unknown. */
+  async getLastModified(): Promise<number | null> {
     if (!(await this.ensureReady())) return null;
 
     return new Promise((resolve) => {

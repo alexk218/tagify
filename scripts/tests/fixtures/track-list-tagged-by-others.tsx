@@ -59,8 +59,8 @@ if (layout) {
 }
 
 const idOf = (index: number) => index.toString(36).padStart(22, "0");
-const NAMES = ["Midnight City", "Open Eye Signal", "Teardrop", "Nightcall", "Glue", "Roygbiv", "Innerbloom", "Windowlicker", "Porcelain", "Strobe"];
-const ARTISTS = ["M83", "Jon Hopkins", "Massive Attack", "Kavinsky", "Bicep", "Boards of Canada", "RÜFÜS DU SOL", "Aphex Twin", "Moby", "deadmau5"];
+const NAMES = ["Lantern City", "Wide Eye Beacon", "Raindrop Choir", "Late Signal", "Tape", "Spectrine", "Underbloom", "Doorframer", "Soapstone", "Flicker"];
+const ARTISTS = ["Nova Nine", "Tom Harlow", "Distant Signal", "Neon Varga", "Kestrel", "Maps of Norway", "MÖRÜS DE LUNA", "Copper Twin", "Orca", "nullrat7"];
 const LIKED = Array.from({ length: 400 }, (_, index) => ({
   uri: `spotify:track:${idOf(index)}`,
   name: index < NAMES.length ? NAMES[index] : `Liked song ${index + 1}`,
@@ -86,9 +86,9 @@ const TAGS = [
   { label: "Synthwave", people: 1, path: "Genre & Style / Synthwave" },
 ];
 // Community's tag search, faked: songs the member doesn't have, five and a lock for people who don't share.
-const FOUND = [["Neverender", "Justice, Tame Impala"], ["Disco Ulysses", "Vulfpeck"], ["Get Lucky", "Daft Punk"], ["Cola", "CamelPhat, Elderbrook"], ["Lady (Hear Me Tonight)", "Modjo"],
-  ["Music Sounds Better with You", "Stardust"], ["Sing It Back", "Moloko"], ["Around the World", "Daft Punk"], ["Finally", "Kings of Tomorrow"], ["Gypsy Woman", "Crystal Waters"],
-  ["You Don't Know Me", "Armand Van Helden"], ["Flat Beat", "Mr. Oizo"]];
+const FOUND = [["Evergreen Loop", "Verdict Club, Pale Atlas"], ["Arcade Ulysses", "Brassfolk"], ["Get Steady", "Chrome Lagoon"], ["Soda", "Moth Dancer, Elmbrook"], ["Lady (Wait For Me Tonight)", "Modulo"],
+  ["Music Feels Better with You", "Starling"], ["Sing It Twice", "Melodeon"], ["Around the Harbor", "Chrome Lagoon"], ["At Last", "Queens of Yesterday"], ["Wanderer Woman", "Coral Rivers"],
+  ["You Don't Know Us", "Armando Van Halt"], ["Flat Groove", "Mr. Ozzle"]];
 const tagSearchAnswer = async (url: URL) => {
   await new Promise((resolve) => setTimeout(resolve, 60));
   if (searchAnswer === "fail") return new Response("{}", { status: 500 });

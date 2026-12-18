@@ -52,6 +52,7 @@ export function communitySyncStatusLabel(status: SyncStatus, settingsNeedChoice 
     "recovery-available": "Your Tagify account can restore this device",
     restoring: "Getting your library back…",
     "restore-failed": "Couldn't restore yet. Your backup in your Tagify account is safe.",
+    waiting: "Some changes haven't backed up yet. They're safe on this device, and Tagify will try again.",
     error: "Couldn't back up right now. Tagify will try again.",
     unlinked: "Not connected",
   };

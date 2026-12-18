@@ -188,9 +188,9 @@ final class TutorialController: NSObject {
     private let completion: () -> Void
     private let dismissed: () -> Void
     private let pages = [
-        ("What does this installer do?", "Spicetify lets you customize Spotify and run apps like Tagify.\n\nThis installer sets up both Spicetify and Tagify, checks for updates, and keeps things stable."),
-        ("A few minutes to get started.", "Download the Mac desktop app from spotify.com/download/mac. Tagify works inside the desktop app, so the web player and mobile apps won't work for setup. Open Spotify and sign in first, then choose Install Tagify.\n\nSpotify briefly closes during setup. Your saved tags, ratings, themes, and other apps stay in place."),
-        ("Keep this app somewhere safe", "You’ll need it to keep Tagify up and running. When setup finishes, choose Open Spotify, then choose Tagify in Spotify.\n\nSpotify updates can remove Spicetify and Tagify, so Block Spotify updates is on by default. You can turn it off anytime.\n\nIf Tagify disappears, reopen this installer and choose Repair Tagify to restore it. Reopen this guide any time with Tutorial.")
+        ("Tagify lives inside Spotify", "Tagify runs inside the Spotify app on your computer.\n\nSpotify doesn't let other apps in on its own, so this installer also adds Spicetify, a free, widely used tool that makes room for apps like Tagify.\n\nYour playlists and music aren't touched, and you can remove it any time. Your Spotify account is never at risk."),
+        ("A few minutes to get started.", "Get the Mac desktop app from spotify.com/download/mac. Tagify works inside the desktop app, so the web player and mobile apps won't work for setup. Open Spotify and sign in, then choose Install Tagify.\n\nSpotify will close for a moment while Tagify is added, so anything playing will stop. Your saved tags, ratings, themes and other apps stay in place."),
+        ("Keep this app somewhere safe", "You’ll need it to keep Tagify up and running. When setup finishes, choose Open Spotify, then choose Tagify in Spotify.\n\nSpotify updates can remove Tagify, so Block Spotify updates is on by default. You can turn it off any time.\n\nIf Tagify disappears, reopen this app and choose Repair Tagify. If you want it gone, choose Remove Tagify. Reopen this guide any time with Tutorial.")
     ]
 
     init(parent: NSWindow, completion: @escaping () -> Void, dismissed: @escaping () -> Void) {

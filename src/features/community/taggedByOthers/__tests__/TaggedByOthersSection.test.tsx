@@ -413,6 +413,75 @@ describe("the check saved on this computer", () => {
     await waitFor(() => expect(kept.saved()).toMatchObject({ account: "account-a", checkedAt: NOW, outcome: { checked: 900 } }));
   });
 
+  describe("the daily check after a check of every Liked Song", () => {
+    const DAY = 24 * HOUR;
+    // A check that asked Community about every one of 800 Liked Songs.
+    const whole = (age: number, extra: Partial<SavedCheck> = {}, outcome: Partial<TaggedByOthersOutcome> = {}): SavedCheck => ({
+      account: "account-a", checkedAt: NOW - age, ...extra,
+      outcome: { ...EMPTY, checked: 800, songIds: Array.from({ length: 800 }, (_, index) => `song-${index}`), matches: [match(1), match(7)], ...outcome },
+    });
+    const newer = (options: Parameters<TaggedByOthersCheck>[0]): Promise<TaggedByOthersOutcome> => {
+      const from = options.newSince ?? EMPTY;
+      return Promise.resolve({ ...from, checked: from.checked + 20, matches: [match(9), ...from.matches] });
+    };
+
+    it("asks only about songs liked since, keeps the earlier songs and when every song was last checked", async () => {
+      const kept = memoryStore(whole(25 * HOUR, { fullCheckAt: NOW - 3 * DAY }));
+      const check = vi.fn(newer);
+      renderSection(check, { store: kept.store, now: () => NOW });
+
+      expect(await screen.findByText("Song 9")).toBeInTheDocument();
+      expect(screen.getByText("Song 7")).toBeInTheDocument();
+      expect(check).toHaveBeenCalledTimes(1);
+      expect(check.mock.calls[0][0].newSince).toMatchObject({ checked: 800 });
+      await waitFor(() => expect(kept.saved()).toMatchObject({ checkedAt: NOW, fullCheckAt: NOW - 3 * DAY, outcome: { checked: 820 } }));
+    });
+
+    it("counts a check saved before this was kept as a check of every song when it finished", async () => {
+      const kept = memoryStore(whole(25 * HOUR));
+      const check = vi.fn(newer);
+      renderSection(check, { store: kept.store, now: () => NOW });
+      expect(await screen.findByText("Song 9")).toBeInTheDocument();
+      expect(check.mock.calls[0][0].newSince).toBeDefined();
+      await waitFor(() => expect(kept.saved()).toMatchObject({ checkedAt: NOW, fullCheckAt: NOW - 25 * HOUR }));
+    });
+
+    it.each([
+      ["every song was last checked a week ago", whole(25 * HOUR, { fullCheckAt: NOW - 7 * DAY })],
+      ["the check also read playlists", whole(25 * HOUR, { fullCheckAt: NOW - DAY - HOUR }, { scope: "liked+playlists", playlistIds: ["list-1"] })],
+      ["the check stopped part way", whole(25 * HOUR, { fullCheckAt: NOW - DAY - HOUR }, { stopped: "allowance" })],
+      ["the check left songs out", whole(25 * HOUR, { fullCheckAt: NOW - DAY - HOUR }, { capped: true })],
+      ["the check doesn't list the songs it asked about", whole(25 * HOUR, { fullCheckAt: NOW - DAY - HOUR }, { songIds: [] })],
+    ])("asks about every Liked Song again when %s", async (_why, savedCheck) => {
+      const kept = memoryStore(savedCheck);
+      const check = vi.fn(done({ checked: 900, matches: [match(9)] }));
+      renderSection(check, { store: kept.store, now: () => NOW });
+      expect(await screen.findByText("Song 9")).toBeInTheDocument();
+      expect(check).toHaveBeenCalledTimes(1);
+      expect(check.mock.calls[0][0].newSince).toBeUndefined();
+      expect(screen.queryByText("Song 7")).not.toBeInTheDocument();
+      await waitFor(() => expect(kept.saved()).toMatchObject({ checkedAt: NOW, fullCheckAt: NOW, outcome: { checked: 900 } }));
+    });
+
+    it("asks about every Liked Song when the member checks again", async () => {
+      const kept = memoryStore(whole(HOUR, { fullCheckAt: NOW - 3 * DAY }));
+      const check = vi.fn(done({ checked: 900, matches: [match(9)] }));
+      renderSection(check, { store: kept.store, now: () => NOW });
+      fireEvent.click(await screen.findByRole("button", { name: "Check again" }));
+      expect(await screen.findByText("Song 9")).toBeInTheDocument();
+      expect(check.mock.calls[0][0].newSince).toBeUndefined();
+      await waitFor(() => expect(kept.saved()).toMatchObject({ fullCheckAt: NOW, outcome: { checked: 900 } }));
+    });
+
+    it("keeps the saved check when the check of new songs can't finish", async () => {
+      const kept = memoryStore(whole(25 * HOUR, { fullCheckAt: NOW - 3 * DAY }));
+      renderSection(vi.fn(done({ checked: 810, stopped: "busy" })), { store: kept.store, now: () => NOW });
+      expect(await screen.findByText("Song 7")).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByText("Checking for new tags…")).not.toBeInTheDocument());
+      expect(kept.store.save).not.toHaveBeenCalled();
+    });
+  });
+
   it("keeps the saved check when a quiet check can't finish", async () => {
     const kept = memoryStore(saved(25 * HOUR));
     renderSection(vi.fn(done({ checked: 10, stopped: "unreachable" })), { store: kept.store, now: () => NOW });
@@ -538,7 +607,7 @@ describe("finding a song in the list", () => {
   const many = [
     match(1, ["Chill"], { people: 2, position: 0 }),
     match(2, ["Chill"], { people: 9, position: 1 }),
-    match(3, ["Chill"], { people: 9, position: 2, track: { uri: "spotify:track:3", name: "Röyksopp Forever", artists: [{ name: "Röyksopp" }], album: { name: "Album" }, duration_ms: 1 } }),
+    match(3, ["Chill"], { people: 9, position: 2, track: { uri: "spotify:track:3", name: "Fjällmo Forever", artists: [{ name: "Fjällmo" }], album: { name: "Album" }, duration_ms: 1 } }),
     match(4, ["Chill"], { people: 1, position: 3 }),
     match(5, ["Chill"], { people: 4, position: 4 }),
     match(6, ["Chill"], { people: 1, position: 5 }),
@@ -547,18 +616,18 @@ describe("finding a song in the list", () => {
   it("lists the songs most members tagged first, or in the order Spotify lists them", async () => {
     renderSection(done({ checked: 50, matches: many }));
     await screen.findByText("Song 2");
-    expect(names()).toEqual(["Song 2", "Röyksopp Forever", "Song 5", "Song 1", "Song 4", "Song 6"]);
+    expect(names()).toEqual(["Song 2", "Fjällmo Forever", "Song 5", "Song 1", "Song 4", "Song 6"]);
 
     fireEvent.change(screen.getByRole("combobox", { name: "Sort songs" }), { target: { value: "recent" } });
-    expect(names()).toEqual(["Song 1", "Song 2", "Röyksopp Forever", "Song 4", "Song 5", "Song 6"]);
+    expect(names()).toEqual(["Song 1", "Song 2", "Fjällmo Forever", "Song 4", "Song 5", "Song 6"]);
   });
 
   it("searches song and artist names, and says when nothing matches", async () => {
     renderSection(done({ checked: 50, matches: many }));
     const search = await screen.findByRole("searchbox", { name: "Search songs or artists" });
 
-    fireEvent.change(search, { target: { value: "royksopp" } });
-    expect(names()).toEqual(["Röyksopp Forever"]);
+    fireEvent.change(search, { target: { value: "fjallmo" } });
+    expect(names()).toEqual(["Fjällmo Forever"]);
     fireEvent.change(search, { target: { value: "artist 5" } });
     expect(names()).toEqual(["Song 5"]);
     fireEvent.change(search, { target: { value: "zzz" } });

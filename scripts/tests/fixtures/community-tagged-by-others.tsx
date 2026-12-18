@@ -41,8 +41,8 @@ if (connected) {
 // A Liked Songs list of 1,230 songs, newest first, with a duplicate and a local file, and three
 // playlists: one that repeats Liked Songs, one with 300 songs of its own, one mixing both.
 const idOf = (index: number) => index.toString(36).padStart(22, "0");
-const NAMES = ["Midnight City", "Open Eye Signal", "A Very Long Song Title That Keeps Going Well Past The Edge Of Its Row (Extended Club Mix)", "Teardrop", "Nightcall", "Glue", "Roygbiv", "Innerbloom"];
-const ARTISTS = ["M83", "Jon Hopkins", "Bicep, Clara La San, Hammer, Overmono", "Massive Attack", "Kavinsky", "Bicep", "Boards of Canada", "RÜFÜS DU SOL"];
+const NAMES = ["Lantern City", "Wide Eye Beacon", "A Very Long Song Title That Keeps Going Well Past The Edge Of Its Row (Extended Club Mix)", "Raindrop Choir", "Late Signal", "Tape", "Spectrine", "Underbloom"];
+const ARTISTS = ["Nova Nine", "Tom Harlow", "Kestrel, Nora Vey, Anvil, Undermono", "Distant Signal", "Neon Varga", "Kestrel", "Maps of Norway", "MÖRÜS DE LUNA"];
 const LIKED = Array.from({ length: 1_230 }, (_, index) => ({
   uri: `spotify:track:${idOf(index)}`,
   name: index < NAMES.length ? NAMES[index] : `Liked song ${index + 1}`,

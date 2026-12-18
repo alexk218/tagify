@@ -1,7 +1,7 @@
 import { recordMeaningfulAction } from "@/features/discovery-survey";
 import { recordProductInteraction } from "@/features/product-analytics/productAnalytics";
 import { trackEditHistory, type EditSession } from "@/services/TrackEditHistory";
-import { expandRecordingEdits } from "@/features/recording-reuse/utils/recordingReuse";
+import { expandRecordingEdits, markTaggedRecordingCopies } from "@/features/recording-reuse/utils/recordingReuse";
 import { indexedDBStorage } from "@/services/storage/IndexedDBStorageService";
 import { flushLocalPersistence, getTagifyDatabaseName, noteRecordTagMethods } from "@/services/sync/SyncLocalState";
 import type { TagMembershipMethod } from "@tagify/sync-contracts";
@@ -28,6 +28,7 @@ import {
   createInitialTrackData,
   withBpm,
   withCamelotKey,
+  withClearedTrackTags,
   withMissingAudioFeatures,
   withEnergy,
   withRating,
@@ -68,7 +69,7 @@ export function useTagDataTrackActions({
   const commitDataSnapshot = useCallback(
     (nextData: TagDataStructure, session: EditSession | null = null, tagMethod?: TagMembershipMethod): void => {
       const current = latestTagDataRef.current.tracks;
-      const edits = Object.fromEntries(Object.entries(nextData.tracks).filter(([uri, track]) => track !== current[uri]));
+      const edits = markTaggedRecordingCopies(current, Object.fromEntries(Object.entries(nextData.tracks).filter(([uri, track]) => track !== current[uri])));
       const expanded = expandRecordingEdits(current, edits);
       const tracks = { ...nextData.tracks, ...expanded };
       // Linked copies left with nothing set are removed (see blankAutomaticRecordingCopies).
@@ -256,7 +257,7 @@ export function useTagDataTrackActions({
   );
 
   const setBpm = useCallback(
-    async (trackUri: string, bpm: number | null, session = trackEditHistory.capture("single", [trackUri])) => {
+    async (trackUri: string, bpm: number | null, session = trackEditHistory.capture("single", [trackUri]), source: "member" | "spotify" = "member") => {
       if (session && isHistoryBusy()) return;
       if (!latestTagDataRef.current.tracks[trackUri]) {
         Spicetify.showNotification("Try tagging the track first!", true);
@@ -277,7 +278,7 @@ export function useTagDataTrackActions({
       const { nextData } = commitTrackMutation(
         currentData,
         trackUri,
-        withBpm(trackData, bpm, now),
+        withBpm(trackData, bpm, now, source),
       );
 
       commitDataSnapshot(nextData, session);
@@ -340,7 +341,8 @@ export function useTagDataTrackActions({
       try {
         const bpm = await spotifyApiService.fetchBpm(trackUri);
         if (bpm !== null) {
-          await setBpm(trackUri, bpm, session);
+          // Read from Spotify, so it stays on this computer.
+          await setBpm(trackUri, bpm, session, "spotify");
         }
         return bpm;
       } catch (error) {
@@ -391,6 +393,27 @@ export function useTagDataTrackActions({
       latestTagDataRef,
       syncTrackAfterDelay,
     ],
+  );
+
+  // One step, so a single Undo brings back every tag that was cleared.
+  const clearTrackTags = useCallback(
+    (trackUri: string) => {
+      const session = trackEditHistory.capture("single", [trackUri]);
+      if (session && isHistoryBusy()) return;
+      const currentData = latestTagDataRef.current;
+      const trackData = currentData.tracks[trackUri];
+      if (!trackData?.tagIds.length) return;
+
+      const { nextData } = commitTrackMutation(
+        currentData,
+        trackUri,
+        withClearedTrackTags(trackData, Date.now()),
+      );
+
+      commitDataSnapshot(nextData, session);
+      syncTrackAfterDelay(trackUri);
+    },
+    [commitDataSnapshot, latestTagDataRef, syncTrackAfterDelay],
   );
 
   const setRating = useCallback(
@@ -486,6 +509,7 @@ export function useTagDataTrackActions({
     fillMissingAudioFeatures,
     updateBpm,
     toggleTagSingleTrack,
+    clearTrackTags,
     setRating,
     setEnergy,
     findTagName,

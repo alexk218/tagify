@@ -32,6 +32,13 @@ it("saves a newly found version with the song's first-tagged date", async () => 
   const saved = (await indexedDBStorage.getTrack("c"))!;
   expect(saved).toMatchObject({ rating: 3, energy: 4, albumName: "Deluxe", dateCreated: 10 });
   expect(saved.dateModified).toBeGreaterThan(30);
+  expect(saved.recordingCopySource).toBe("linked");
+  expect((await indexedDBStorage.getTrack("a"))!.recordingCopySource).toBeUndefined();
+  expect(normalizeTagDataStructure(await indexedDBStorage.loadAllStrict()).tracks.c.recordingCopySource).toBe("linked");
+  // Tagging that release yourself makes it a copy you chose; its linked releases keep their own note.
+  await indexedDBStorage.applyBulkTagUpdates([{ trackUri: "c", toAdd: [], toRemove: [], newRating: 5 }]);
+  expect((await indexedDBStorage.getTrack("c"))!.recordingCopySource).toBe("tagged");
+  expect((await indexedDBStorage.getTrack("a"))!.recordingCopySource).toBeUndefined();
 });
 it("records every linked bulk change for undo, including after restart and file restore", async () => {
   await indexedDBStorage.linkRecordings(await proposals(), "a", false);
@@ -105,7 +112,7 @@ it("rejects a cancelled check, a changed account, and tags removed during review
 it("automatically links Heavynissen's three different recording codes and retains the link through backup, reload, edits, and unlink", async () => {
   const ids = ["0FM31M7JGTYVgwcXJRZyTi", "7vuklW2wWZysUHbQigchbX", "39vBNPpuGv5U6MlNMa346j"].map(id => `spotify:track:${id}`);
   const codes = ["US2641219402", "US2641005202", "US2641299902"];
-  const tracks = Object.fromEntries(ids.map((uri, i) => [uri, { ...original, name: "Altering the Future", dateModified: 20 + i, recordingIdentity: { isrc: codes[i], artistIds: ["4f5V3PQ66nIrBCqugJtaGn"], durationMs: 334440, name: i === 1 ? "Altering The Future" : "Altering the Future" } }]));
+  const tracks = Object.fromEntries(ids.map((uri, i) => [uri, { ...original, name: "Bending the Present", dateModified: 20 + i, recordingIdentity: { isrc: codes[i], artistIds: ["4f5V3PQ66nIrBCqugJtaGn"], durationMs: 334440, name: i === 1 ? "Bending The Present" : "Bending the Present" } }]));
   await indexedDBStorage.saveAll({ ...defaultTagData, tracks });
   const review = Object.fromEntries(Object.entries(tracks).map(([uri, data]) => [uri, { identity: data.recordingIdentity, annotations: recordingAnnotations(data) }]));
   await indexedDBStorage.linkRecordings(review, ids[0], false, { automatic: true });
@@ -180,11 +187,11 @@ it("reads complete affected groups through the index and rejects a different acc
 it("fills only missing observed details and preserves newer annotations and absent dates", async () => {
   const old = { rating: 5, energy: 0, bpm: 112, tagIds: [], camelotKey: "11A" };
   await indexedDBStorage.saveTrack("legacy", old);
-  await indexedDBStorage.rememberRecordingDetails("legacy", { name: "Seventh Ciel", artists: "SimbaSōl" });
-  expect(await indexedDBStorage.getTrack("legacy")).toEqual({ ...old, name: "Seventh Ciel", artists: "SimbaSōl" });
+  await indexedDBStorage.rememberRecordingDetails("legacy", { name: "Ninth Lumen", artists: "Lumiōra" });
+  expect(await indexedDBStorage.getTrack("legacy")).toEqual({ ...old, name: "Ninth Lumen", artists: "Lumiōra" });
   await indexedDBStorage.saveTrack("legacy", { ...old, name: "Newer title", rating: 4, dateModified: 123 });
-  await indexedDBStorage.rememberRecordingDetails("legacy", { name: "Stale title", artists: "SimbaSōl" });
-  expect(await indexedDBStorage.getTrack("legacy")).toEqual({ ...old, name: "Newer title", artists: "SimbaSōl", rating: 4, dateModified: 123 });
+  await indexedDBStorage.rememberRecordingDetails("legacy", { name: "Stale title", artists: "Lumiōra" });
+  expect(await indexedDBStorage.getTrack("legacy")).toEqual({ ...old, name: "Newer title", artists: "Lumiōra", rating: 4, dateModified: 123 });
 });
 
 it("does not resurrect deleted songs or save observed details after cancellation or account change", async () => {
@@ -205,8 +212,8 @@ it("does not restore a deleted track when an older metadata backfill completes",
 
 it("links a confirmed single and album version, keeping each copy's dates, and remembers Not the same", async () => {
   const justice = "1gR0gsQYfi6joyO1dlp76N", tame = "5INjqkS1o8h1imAzPqGZBb";
-  const singleIdentity = { isrc: "FR6P12602660", artistIds: [justice, tame, "15o7qdDTBzs6xWRUYUtZc1"].sort(), leadArtistId: justice, durationMs: 224877, name: "Flower In A Hurricane (feat. Tame Impala) [From GTAVI: Original Score]" };
-  const albumIdentity = { isrc: "USAT22606646", artistIds: [justice, tame].sort(), leadArtistId: justice, durationMs: 221189, name: "Flower In A Hurricane (feat. Tame Impala)" };
+  const singleIdentity = { isrc: "FR6P12602660", artistIds: [justice, tame, "15o7qdDTBzs6xWRUYUtZc1"].sort(), leadArtistId: justice, durationMs: 224877, name: "Petal In A Monsoon (feat. Pale Atlas) [From SKRIV: Original Score]" };
+  const albumIdentity = { isrc: "USAT22606646", artistIds: [justice, tame].sort(), leadArtistId: justice, durationMs: 221189, name: "Petal In A Monsoon (feat. Pale Atlas)" };
   const tracks = (await indexedDBStorage.loadAllStrict()).tracks;
   const near = { a: { identity: singleIdentity, annotations: recordingAnnotations(tracks.a) }, b: { identity: albumIdentity, annotations: recordingAnnotations(tracks.b) } };
   await expect(indexedDBStorage.linkRecordings(near, "a", false)).rejects.toThrow("same recording");

@@ -5,7 +5,7 @@ import type { SpotifyTrackSearchResult } from "@/services/SpotifyTrackSearch";
 // Community's lib/now-playing/resolve.ts (normalizeName, title suffixes, versionOf, titleAgreement,
 // sameArtist), so the desktop answers by the same rules Community checks the answer with: the same
 // title, the same version and an artist in common. A remix, edit, live take or other recording is a
-// song of its own ("Baby - Tony Romera Remix" is never "Baby"); remasters and featured artists name
+// song of its own ("Darling - Remy Castel Remix" is never "Darling"); remasters and featured artists name
 // the same recording. Keep the two copies in step; never loosen one alone.
 
 /** Lowercase, without accents, punctuation or "the", for comparing names across services. */
@@ -76,8 +76,8 @@ export function sameArtist(lookupArtists: readonly string[], songArtists: readon
 
 /**
  * The lookup's title with its version, written the way Spotify writes versions. A title that
- * already carries the version is kept as it is ("Baby - Tony Romera Remix"); otherwise the version
- * is added in brackets ("Baby" and "Tony Romera Remix" read "Baby (Tony Romera Remix)").
+ * already carries the version is kept as it is ("Darling - Remy Castel Remix"); otherwise the version
+ * is added in brackets ("Darling" and "Remy Castel Remix" read "Darling (Remy Castel Remix)").
  */
 export function lookupTitle(lookup: Pick<NowPlayingLookupV1, "title" | "version">): string {
   const version = lookup.version ? normalizeName(lookup.version) : "";

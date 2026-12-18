@@ -23,12 +23,12 @@ function desktopUris() {
 it("confirms the discussion #39 single, EP and album using live-captured desktop metadata without Web API requests", async () => {
   desktopUris();
   const fetchMock = vi.fn().mockImplementation(async (url: string) => ({ ok: true, status: 200, json: async () => ({
-    gid: url.split("/").pop(), name: "HARDSTYLE 2 - Lou Nour remix", duration: 192000,
+    gid: url.split("/").pop(), name: "HARDGROOVE 2 - Rae Okon remix", duration: 192000,
     external_id: [{ type: "isrc", id: "GBAHS2600027" }], artist: artistGids.map(gid => ({ gid })),
   }) }));
   vi.stubGlobal("fetch", fetchMock);
   const identities = await Promise.all(exactIds.map(id => api.getRecordingIdentity(`spotify:track:${id}`)));
-  expect(identities).toEqual(Array(3).fill({ isrc: "GBAHS2600027", name: "HARDSTYLE 2 - Lou Nour remix", durationMs: 192000, artistIds: [...artistIds].sort(), leadArtistId: artistIds[0] }));
+  expect(identities).toEqual(Array(3).fill({ isrc: "GBAHS2600027", name: "HARDGROOVE 2 - Rae Okon remix", durationMs: 192000, artistIds: [...artistIds].sort(), leadArtistId: artistIds[0] }));
   expect(fetchMock).toHaveBeenCalledTimes(3);
   expect(fetchMock.mock.calls.every(([url]) => url.startsWith("https://spclient.wg.spotify.com/metadata/4/track/"))).toBe(true);
 });

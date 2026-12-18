@@ -200,6 +200,12 @@ class StorageService {
     return indexedDBStorage.loadAllStrict();
   }
 
+  /** The library's local files, as `loadAll().tracks` has them, without reading every song. */
+  async loadLocalFileTracks(): Promise<Record<string, TrackData>> {
+    if (!this.isReady()) throw new Error("Your saved Tagify details are still loading. Please try again.");
+    return indexedDBStorage.loadLocalFileTracks();
+  }
+
   /**
    * Save all tag data (full replacement)
    */

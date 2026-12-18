@@ -40,7 +40,7 @@ it("persists 50k additions in bounded batches and identifies own hook calls with
   });
   const work = spotifyApiService.updatePlaylistTracks("bulk-origins", uris, [], [], { feature: "smart-playlists" });
   await vi.advanceTimersByTimeAsync(120000);
-  expect(await work).toEqual({ success: true, added: uris, removed: [] });
+  expect(await work).toEqual({ success: true, added: uris, removed: [], alreadyPresent: [] });
   expect(add).toHaveBeenCalledTimes(500);
   const entries = set.mock.calls.filter(([key]) => key.startsWith("tagify:playlist-additions:"));
   expect(entries).toHaveLength(500);

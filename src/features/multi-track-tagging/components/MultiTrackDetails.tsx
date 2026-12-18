@@ -3,10 +3,8 @@ import styles from "./MultiTrackDetails.module.css";
 import { BatchTagUpdate } from "@/types/tagData";
 import { TrackTag } from "@/types/tagData";
 import { DraftTagState } from "@/features/multi-track-tagging/model/useMultiTrackTagging.types";
-import ReactStars from "react-rating-stars-component";
+import { RatingStars } from "@/components/ui";
 import { Lightbulb, Lock, Tag } from "lucide-react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faStar, faStarHalf } from "@fortawesome/free-solid-svg-icons";
 import { useMultiTrackDetailsState } from "@/features/multi-track-tagging/hooks/useMultiTrackDetailsState";
 import { useMultiTrackKeyboardShortcuts } from "@/features/multi-track-tagging/hooks/useMultiTrackKeyboardShortcuts";
 import {
@@ -258,10 +256,7 @@ const MultiTrackDetails: React.FC<MultiTrackDetailsProps> = ({
             <div className={styles.ratingContainer}>
               <div></div> {/* empty left column */}
               <div className={styles.stars}>
-                <ReactStars
-                  key={`stars-${
-                    lockedTrackUri || "bulk"
-                  }-${currentRating}`}
+                <RatingStars
                   count={5}
                   value={currentRating}
                   onChange={(newRating: number) =>
@@ -269,9 +264,6 @@ const MultiTrackDetails: React.FC<MultiTrackDetailsProps> = ({
                   }
                   size={30}
                   isHalf={true}
-                  emptyIcon={<FontAwesomeIcon icon={faStar} />}
-                  halfIcon={<FontAwesomeIcon icon={faStarHalf} />}
-                  fullIcon={<FontAwesomeIcon icon={faStar} />}
                   activeColor="#ffd700"
                   color="var(--tagify-rating-control-muted, var(--spice-button-disabled))"
                 />
@@ -447,16 +439,11 @@ const MultiTrackDetails: React.FC<MultiTrackDetailsProps> = ({
                   )}
                   {hasRating && (
                     <div className={styles.trackItemRating}>
-                      <ReactStars
-                        key={`stars-${track.uri}-${trackData.rating}`}
+                      <RatingStars
                         count={5}
                         value={trackData.rating}
-                        edit={false}
                         size={16}
                         isHalf={true}
-                        emptyIcon={<FontAwesomeIcon icon={faStar} />}
-                        halfIcon={<FontAwesomeIcon icon={faStarHalf} />}
-                        fullIcon={<FontAwesomeIcon icon={faStar} />}
                         activeColor="#ffd700"
                         color="var(--tagify-rating-control-muted, var(--spice-button-disabled))"
                       />

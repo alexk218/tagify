@@ -4,7 +4,7 @@ import { recordingIdentityFor, recordingLookupRetryAt } from "../services/automa
 import { trackEditHistory } from "@/services/TrackEditHistory";
 import { indexedDBStorage } from "@/services/storage/IndexedDBStorageService";
 import { flushLocalPersistence, getTagifyDatabaseName, isLocalPersistencePaused } from "@/services/sync/SyncLocalState";
-import { confirmedRecordingSets, hasRecordingConflict, recordingCandidates } from "../utils/recordingLibrary";
+import { confirmedRecordingSets, createRecordingLibraryTracker, hasRecordingConflict, recordingCheckSignature } from "../utils/recordingLibrary";
 import { recordingAnnotations } from "../utils/recordingReuse";
 
 /** Identity itself is the resumable checkpoint; only possible duplicate titles need requests. */
@@ -13,9 +13,9 @@ export function useRecordingLibrary(tracks: Record<string, TrackData>, enabled: 
   const changed = useRef(onChanged); changed.current = onChanged;
   const failedChecks = useRef(new Map<string, number>());
   const [retry, setRetry] = useState(0);
-  const candidates = useMemo(() => recordingCandidates(tracks), [tracks]);
-  const signature = JSON.stringify([account, candidates.map(members => members.map(uri => [uri, tracks[uri].recordingIdentity, tracks[uri].recordingGroupId, recordingAnnotations(tracks[uri])]))]);
-  const conflicts = useMemo(() => confirmedRecordingSets(tracks).filter(hasRecordingConflict), [tracks]);
+  const [libraryTracker] = useState(createRecordingLibraryTracker);
+  const { candidates, conflicts } = useMemo(() => libraryTracker(tracks), [libraryTracker, tracks]);
+  const signature = useMemo(() => recordingCheckSignature(account, candidates, tracks), [account, candidates, tracks]);
   useEffect(() => {
     const resume = () => setRetry(value => value + 1);
     window.addEventListener("online", resume);

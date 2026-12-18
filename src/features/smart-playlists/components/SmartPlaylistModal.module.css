@@ -616,7 +616,9 @@
   flex-wrap: wrap;
   gap: 6px;
   border: 1px solid rgb(255 255 255 / 12%);
-  border-radius: 999px;
+  /* Still a full pill on one line (radii shrink to half the height); a long filter that wraps
+     gets rounded corners instead of half circles the height of the block. */
+  border-radius: 12px;
   background: rgb(255 255 255 / 3%);
   padding: 3px 9px;
   max-width: 100%;

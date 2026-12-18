@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  PAGINATION_BATCH_SIZE,
   SORT_OPTIONS,
   SORT_ORDERS,
   SortOption,
@@ -9,6 +8,8 @@ import {
 import { useLocalStorage } from "@/hooks/shared/useLocalStorage";
 import { normalizeCamelotKey, sortCamelotKeys } from "@/utils/camelotKey";
 import type { SongDetailFilterCriteria } from "@/utils/songDetails";
+
+const SEARCH_TERM_STORAGE_KEY = "tagify:trackSearchTerm";
 
 interface UseTrackListControlsOptions {
   includeTagClauses: {
@@ -28,11 +29,35 @@ export function useTrackListControls({
   excludedTagFilters,
   onClearTagFilters,
 }: UseTrackListControlsOptions) {
-  const [searchTerm, setSearchTerm] = useLocalStorage<string>(
-    "tagify:trackSearchTerm",
+  // What the search box shows. It's saved on every key, so the box comes back exactly as typed.
+  const [searchTerm, setSavedSearchTerm] = useLocalStorage<string>(
+    SEARCH_TERM_STORAGE_KEY,
     "",
   );
-  const [displayCount, setDisplayCount] = useState<number>(PAGINATION_BATCH_SIZE);
+  // What the list is searched by. While typing it catches up a moment after the box (a
+  // transition), so a key shows at once and never waits for the list; a newer key interrupts the
+  // list's catch-up. Everything that describes the list (counts, the Filters badge) reads this
+  // one, so it always matches the rows on screen.
+  const [listSearchTerm, setListSearchTerm] = useState(searchTerm);
+  /** Clearing or setting the search from anywhere but the box: the list follows in the same frame. */
+  const setSearchTerm = (value: string) => {
+    setSavedSearchTerm(value);
+    setListSearchTerm(value);
+  };
+  /** A key typed in the search box. */
+  const typeSearchTerm = (value: string) => {
+    setSavedSearchTerm(value);
+    startTransition(() => setListSearchTerm(value));
+  };
+  // Restored settings bring back their own saved search; the list follows it at once.
+  useEffect(() => {
+    const reload = () => setListSearchTerm(window.localStorage.getItem(SEARCH_TERM_STORAGE_KEY) ?? "");
+    window.addEventListener("tagify:durableStateRestored", reload);
+    return () => window.removeEventListener("tagify:durableStateRestored", reload);
+  }, []);
+  // Counts filter and search changes; each one takes the list back to its first rows.
+  const [listRestarts, setListRestarts] = useState(0);
+  const listRestartsMounted = useRef(false);
 
   const [ratingFilters, setRatingFilters] = useLocalStorage<number[]>(
     "tagify:ratingFilters",
@@ -100,11 +125,15 @@ export function useTrackListControls({
   );
 
   useEffect(() => {
-    setDisplayCount(PAGINATION_BATCH_SIZE);
+    if (!listRestartsMounted.current) {
+      listRestartsMounted.current = true;
+      return;
+    }
+    setListRestarts((value) => value + 1);
   }, [
     includeTagClauses,
     clauseConnectors,
-    searchTerm,
+    listSearchTerm,
     ratingFilters,
     energyMinFilter,
     energyMaxFilter,
@@ -200,13 +229,14 @@ export function useTrackListControls({
     (normalizedCamelotKeyFilters.length > 0 ? 1 : 0) +
     (lengthMinFilter !== null || lengthMaxFilter !== null ? 1 : 0) +
     (releaseYearMinFilter !== null || releaseYearMaxFilter !== null ? 1 : 0) +
-    (searchTerm.trim() !== "" ? 1 : 0);
+    (listSearchTerm.trim() !== "" ? 1 : 0);
 
   return {
     searchTerm,
+    listSearchTerm,
     setSearchTerm,
-    displayCount,
-    setDisplayCount,
+    typeSearchTerm,
+    listRestarts,
     ratingFilters,
     setRatingFilters,
     energyMinFilter,

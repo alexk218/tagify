@@ -115,3 +115,27 @@ describe("MainSettingsModal private notes switch", () => {
     expect(localStorage.getItem("tagify:private-notes:shown")).toBe("false");
   });
 });
+
+describe("MainSettingsModal To Tag switch", () => {
+  it("starts off with an empty list and remembers turning To Tag on and off", async () => {
+    localStorage.removeItem("tagify:toTagEnabled");
+    localStorage.removeItem("tagify:toTagList");
+    renderSettings();
+    const toggle = await screen.findByLabelText("Show the To Tag list");
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    expect(toggle).toBeChecked();
+    expect(localStorage.getItem("tagify:toTagEnabled")).toBe("true");
+    fireEvent.click(toggle);
+    expect(toggle).not.toBeChecked();
+    expect(localStorage.getItem("tagify:toTagEnabled")).toBe("false");
+  });
+
+  it("is on for someone who already has songs on the list", async () => {
+    localStorage.removeItem("tagify:toTagEnabled");
+    localStorage.setItem("tagify:toTagList", JSON.stringify([{ uri: "spotify:track:a", name: "A", addedAt: 1 }]));
+    renderSettings();
+    expect(await screen.findByLabelText("Show the To Tag list")).toBeChecked();
+    localStorage.removeItem("tagify:toTagList");
+  });
+});

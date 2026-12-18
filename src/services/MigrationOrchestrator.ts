@@ -405,9 +405,16 @@ class MigrationOrchestrator {
         );
 
         if (dataSource === "indexedDB") {
-          const deleted = await indexedDBStorage.saveTrackChanges(
-            new Map(emptyTrackUris.map((trackUri) => [trackUri, null])),
-          );
+          // Each song is checked again as it is removed: one tagged meanwhile (in Spotify's views,
+          // or by sync) since the library was read above stays.
+          const stillBlank = (track: TrackData) =>
+            isTrackEmpty(track) || blankAutomaticRecordingCopies({ [track.recordingGroupId ?? ""]: track }).length > 0;
+          const deleted = await indexedDBStorage.patchTracks(Object.fromEntries(emptyTrackUris.map((trackUri) => [
+            trackUri, (current: TrackData | null) => (current && stillBlank(current) ? null : undefined),
+          ]))).then(() => true, (error) => {
+            console.error("[Orchestrator] Blank songs could not be removed", error);
+            return false;
+          });
           if (!deleted && !state.migrations.cleanupInlineEditorEmptyTracks) {
             throw new Error("Failed to remove stale empty tracks from IndexedDB");
           }

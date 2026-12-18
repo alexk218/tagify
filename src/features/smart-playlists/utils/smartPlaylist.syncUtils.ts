@@ -2,7 +2,7 @@ import { SmartPlaylistFilterCriteria } from "@/features/smart-playlists/model/sm
 import { TagDataStructure, TagTaxonomy, TrackData } from "@/types/tagData";
 import { compileTrackCriteria } from "./smartPlaylist.criteria";
 import { applyTagChoice, smartPlaylistTagChoices } from "./smartPlaylist.tagChoices";
-import { collapseRecordingEntries, recordingDisplayKeys } from "@/features/recording-reuse/utils/recordingLibrary";
+import { preferredRecordingCopies, recordingDisplayKeys } from "@/features/recording-reuse/utils/recordingLibrary";
 
 function chooseNearestAllowedRating(
   currentRating: number,
@@ -110,6 +110,8 @@ export function collectMatchingTrackUris(
 
   const keys = recordingKeys ?? recordingDisplayKeys(tracks);
   const matching = new Set(matchingTrackUris);
-  const ordered = [...new Set([...preferredUris.filter(uri => matching.has(uri)), ...matchingTrackUris])];
-  return collapseRecordingEntries(ordered.map(uri => [uri, tracks[uri]]), keys).map(([uri]) => uri);
+  const preferred = preferredUris.filter(uri => matching.has(uri));
+  // A copy already in the playlist stays; otherwise add the copy the person tagged, not
+  // another release Tagify saved only because it is the same song.
+  return preferredRecordingCopies([...new Set([...preferred, ...matchingTrackUris])], tracks, keys, new Set(preferred));
 }

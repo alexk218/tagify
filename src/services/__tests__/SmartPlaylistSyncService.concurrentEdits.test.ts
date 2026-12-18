@@ -85,9 +85,10 @@ function spotifyPlaylist(initial: string[], firstRead?: () => Promise<void>) {
   });
   vi.spyOn(spotifyApiService, "updatePlaylistTracks").mockImplementation(async (_id, additions, removals) => {
     const added = additions.filter(uri => !members.includes(uri));
+    const alreadyPresent = additions.filter(uri => members.includes(uri));
     const removed = removals.filter(uri => members.includes(uri));
     members = [...members.filter(uri => !removed.includes(uri)), ...added];
-    return { added, removed, success: true };
+    return { added, removed, alreadyPresent, success: true };
   });
   return { members: () => members, read, add };
 }

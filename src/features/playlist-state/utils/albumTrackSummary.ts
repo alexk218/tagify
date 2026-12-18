@@ -156,32 +156,79 @@ export function summarizeTrackUris(
   return summary;
 }
 
+/**
+ * Album summaries from the library alone. Album tracklists loaded from Spotify
+ * are added with `withAlbumTrackLists`, which only re-summarizes those albums.
+ */
+export interface LibraryAlbumSummaries {
+  readonly tracks: Record<string, TrackData>;
+  readonly taxonomy: TagTaxonomy;
+  readonly resolvedTags: ReturnType<typeof buildResolvedTagLookup>;
+  /** Rated or tagged songs of each album, in library order. */
+  readonly members: ReadonlyMap<string, readonly string[]>;
+  readonly summaries: ReadonlyMap<string, AlbumTrackSummary>;
+  /** Albums summarized with their loaded tracklist, reused while that tracklist is unchanged. */
+  readonly withTrackList: Map<string, { uris: readonly string[]; summary: AlbumTrackSummary | null }>;
+}
+
+export function summarizeLibraryAlbums(
+  tracks: Record<string, TrackData>, taxonomy: TagTaxonomy,
+): LibraryAlbumSummaries {
+  const members = new Map<string, string[]>();
+  Object.entries(tracks).forEach(([uri, track]) => {
+    if (track.albumUri && hasTrackAnnotation(track, taxonomy)) {
+      const albumMembers = members.get(track.albumUri);
+      if (albumMembers) albumMembers.push(uri);
+      else members.set(track.albumUri, [uri]);
+    }
+  });
+  const resolvedTags = buildResolvedTagLookup(taxonomy);
+  const summaries = new Map<string, AlbumTrackSummary>();
+  members.forEach((uris, albumUri) => {
+    const summary = summarizeTrackUris(tracks, taxonomy, uris, resolvedTags);
+    if (summary.taggedTrackCount) summaries.set(albumUri, summary);
+  });
+  return { tracks, taxonomy, resolvedTags, members, summaries, withTrackList: new Map() };
+}
+
+/**
+ * Adds the tracklists loaded so far. Albums without one keep their library
+ * summary object, so a newly loaded tracklist changes only its own album.
+ */
+export function withAlbumTrackLists(
+  library: LibraryAlbumSummaries,
+  membership: Readonly<Record<string, readonly string[]>>,
+): Map<string, AlbumTrackSummary> {
+  const summarizeWithTrackList = (albumUri: string, trackList: readonly string[]): AlbumTrackSummary | null => {
+    const cached = library.withTrackList.get(albumUri);
+    if (cached?.uris === trackList) return cached.summary;
+    const uris = new Set(library.members.get(albumUri));
+    trackList.forEach((uri) => uris.add(uri));
+    let summary: AlbumTrackSummary | null = summarizeTrackUris(library.tracks, library.taxonomy, uris, library.resolvedTags);
+    if (summary.taggedTrackCount) summary.totalTrackCount = uris.size;
+    else summary = null;
+    library.withTrackList.set(albumUri, { uris: trackList, summary });
+    return summary;
+  };
+  const result = new Map<string, AlbumTrackSummary>();
+  // Library albums first, in library order; then albums known only from a tracklist.
+  library.summaries.forEach((summary, albumUri) => {
+    const trackList = membership[albumUri];
+    result.set(albumUri, trackList ? summarizeWithTrackList(albumUri, trackList) ?? summary : summary);
+  });
+  Object.entries(membership).forEach(([albumUri, trackList]) => {
+    if (library.summaries.has(albumUri)) return;
+    const summary = summarizeWithTrackList(albumUri, trackList);
+    if (summary) result.set(albumUri, summary);
+  });
+  return result;
+}
+
 export function buildAlbumTrackSummaries(
   tracks: Record<string, TrackData>, taxonomy: TagTaxonomy,
   membership: Readonly<Record<string, readonly string[]>> = {},
 ): Map<string, AlbumTrackSummary> {
-  const albums = new Map<string, Set<string>>();
-  Object.entries(tracks).forEach(([uri, track]) => {
-    if (track.albumUri && hasTrackAnnotation(track, taxonomy)) {
-      const members = albums.get(track.albumUri) ?? new Set<string>();
-      members.add(uri);
-      albums.set(track.albumUri, members);
-    }
-  });
-  Object.entries(membership).forEach(([albumUri, uris]) => {
-    const members = albums.get(albumUri) ?? new Set<string>();
-    uris.forEach((uri) => members.add(uri));
-    albums.set(albumUri, members);
-  });
-  const result = new Map<string, AlbumTrackSummary>();
-  const resolvedTags = buildResolvedTagLookup(taxonomy);
-  albums.forEach((uris, albumUri) => {
-    const summary = summarizeTrackUris(tracks, taxonomy, uris, resolvedTags);
-    if (!summary.taggedTrackCount) return;
-    if (membership[albumUri]) summary.totalTrackCount = uris.size;
-    result.set(albumUri, summary);
-  });
-  return result;
+  return withAlbumTrackLists(summarizeLibraryAlbums(tracks, taxonomy), membership);
 }
 
 export function getAlbumProgress(

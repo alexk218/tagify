@@ -290,6 +290,12 @@
   background: rgb(255 255 255 / 10%);
 }
 
+/* Sits at the end of the Tagged / Updated row, above the song's tags,
+   without making that row taller (so clearing doesn't shift the panel). */
+.clearTagsButton {
+  margin: -4px 0 -4px auto;
+}
+
 .noTags {
   color: var(--spice-subtext);
   font-style: italic;

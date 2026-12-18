@@ -1,5 +1,5 @@
 import { getQuickTagMatches } from "../utils/quickTag";
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import styles from "./TagSelector.module.css";
 import { CustomTagAccent, Tag as TagNode, TagCategory, TagSubcategory } from "@/types/tagData";
 import { useLocalStorage } from "@/hooks/shared/useLocalStorage";
@@ -32,6 +32,12 @@ function writeShownPackFolders(keys: string[]): void {
   try {
     localStorage.setItem(SHOWN_PACK_FOLDERS_KEY, JSON.stringify(keys));
   } catch { /* The picker may then open these folders again next time. */ }
+}
+
+// How many tags a group shows in search results, its nested folders included.
+function countTags(group: { tags?: readonly TagNode[]; subcategories?: readonly TagSubcategory[] }): number {
+  return (group.tags?.length ?? 0)
+    + (group.subcategories ?? []).reduce((sum, child) => sum + countTags(child), 0);
 }
 
 // Takes the categories and target only so callers recount when either changes.
@@ -123,6 +129,32 @@ const TagSelector: React.FC<TagSelectorProps> = ({
   const expandedCategories = new Set(expandedCategoryIds);
   const expandedSubcategories = new Set(expandedSubcategoryKeys);
 
+  // Search results open every group with matches, and the person can still close any of them. What
+  // they close lasts until the search is cleared and is never saved, so searching leaves the groups
+  // they had open while browsing as they were.
+  const isSearching = searchTerm.trim() !== "";
+  const [closedWhileSearching, setClosedWhileSearching] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    if (!isSearching) setClosedWhileSearching((prev) => (prev.size === 0 ? prev : new Set()));
+  }, [isSearching]);
+  const searchCategoryKey = (categoryId: string) => `category:${categoryId}`;
+  const searchFolderKey = (subcategoryKey: string) => `folder:${subcategoryKey}`;
+  const isCategoryOpen = (categoryId: string) =>
+    isSearching
+      ? !closedWhileSearching.has(searchCategoryKey(categoryId))
+      : expandedCategories.has(categoryId);
+  const isSubcategoryOpen = (subcategoryKey: string) =>
+    isSearching
+      ? !closedWhileSearching.has(searchFolderKey(subcategoryKey))
+      : expandedSubcategories.has(subcategoryKey);
+  const toggleClosedWhileSearching = (key: string) =>
+    setClosedWhileSearching((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
   const buildSubcategoryKey = (categoryId: string, subcategoryId: string) =>
     `${categoryId}:${subcategoryId}`;
   const collectSubcategoryKeys = (category: TagCategory) => {
@@ -136,6 +168,10 @@ const TagSelector: React.FC<TagSelectorProps> = ({
   };
 
   const toggleCategory = (categoryId: string) => {
+    if (isSearching) {
+      toggleClosedWhileSearching(searchCategoryKey(categoryId));
+      return;
+    }
     setExpandedCategoryIds((prev) =>
       prev.includes(categoryId)
         ? prev.filter((id) => id !== categoryId)
@@ -144,6 +180,10 @@ const TagSelector: React.FC<TagSelectorProps> = ({
   };
 
   const toggleSubcategory = (subcategoryKey: string) => {
+    if (isSearching) {
+      toggleClosedWhileSearching(searchFolderKey(subcategoryKey));
+      return;
+    }
     setExpandedSubcategoryKeys((prev) =>
       prev.includes(subcategoryKey)
         ? prev.filter((id) => id !== subcategoryKey)
@@ -198,7 +238,22 @@ const TagSelector: React.FC<TagSelectorProps> = ({
     // The setters change identity on every render; the folders decide this.
   }, [expandForFirstRun, sortedCategories]);
 
+  // While searching, Expand and Collapse act on the search results only.
+  const searchGroupKeys = isSearching
+    ? visibleCategories.flatMap((category) => [
+      searchCategoryKey(category.id),
+      ...collectSubcategoryKeys(category).map(searchFolderKey),
+    ])
+    : [];
+  const showsAllOpen = isSearching
+    ? searchGroupKeys.length > 0 && searchGroupKeys.every((key) => !closedWhileSearching.has(key))
+    : areAllExpanded;
+
   const toggleExpandAll = () => {
+    if (isSearching) {
+      setClosedWhileSearching(showsAllOpen ? new Set(searchGroupKeys) : new Set());
+      return;
+    }
     if (areAllExpanded) {
       collapseAll();
     } else {
@@ -219,16 +274,13 @@ const TagSelector: React.FC<TagSelectorProps> = ({
         ? "Add tags to all selected tracks"
         : "Tag your tracks";
 
-  useEffect(() => {
-    if (!searchTerm) return;
-
-    const categoryIds = visibleCategories.map(category => category.id);
-    const subcategoryKeys = visibleCategories.flatMap(collectSubcategoryKeys);
-    // Storage setters may change identity; avoid repeatedly storing identical expansion.
-    const same = (left: string[], right: string[]) => left.length === right.length && left.every((id, index) => id === right[index]);
-    if (!same(expandedCategoryIds, categoryIds)) setExpandedCategoryIds(categoryIds);
-    if (!same(expandedSubcategoryKeys, subcategoryKeys)) setExpandedSubcategoryKeys(subcategoryKeys);
-  }, [searchTerm, setExpandedCategoryIds, setExpandedSubcategoryKeys, visibleCategories, expandedCategoryIds, expandedSubcategoryKeys]);
+  const renderMatchCount = (count: number, isOpen: boolean) =>
+    isSearching && !isOpen && count > 0 ? (
+      <span className={styles.matchCount} title={count === 1 ? "1 matching tag" : `${count} matching tags`}>
+        {count}
+        <span className={styles.visuallyHidden}>{count === 1 ? " matching tag" : " matching tags"}</span>
+      </span>
+    ) : null;
 
   const renderTagGrid = (tags: TagNode[]) => (
     <div className={styles.tagGrid}>
@@ -254,22 +306,27 @@ const TagSelector: React.FC<TagSelectorProps> = ({
 
   const renderSubcategory = (categoryId: string, subcategory: TagSubcategory) => {
     const subcategoryKey = buildSubcategoryKey(categoryId, subcategory.id);
-    const isSubcategoryExpanded = expandedSubcategories.has(subcategoryKey);
+    const isSubcategoryExpanded = isSubcategoryOpen(subcategoryKey);
     const childSubcategories = subcategory.subcategories || [];
 
     return (
       <div key={subcategory.id} className={styles.subcategory}>
-        <div
-          className={styles.subcategoryHeader}
-          onClick={() => toggleSubcategory(subcategoryKey)}
-        >
-          <span className={styles.subcategoryToggle}>
-            {isSubcategoryExpanded ? "▼" : "►"}
-          </span>
-          <h4 className={styles.subcategoryTitle}>
-            {subcategory.name}
-          </h4>
-        </div>
+        <h4 className={styles.headerHeading}>
+          <button
+            type="button"
+            className={styles.subcategoryHeader}
+            aria-expanded={isSubcategoryExpanded}
+            onClick={() => toggleSubcategory(subcategoryKey)}
+          >
+            <span className={styles.subcategoryToggle} aria-hidden="true">
+              {isSubcategoryExpanded ? "▼" : "►"}
+            </span>
+            <span className={styles.subcategoryTitle}>
+              {subcategory.name}
+            </span>
+            {renderMatchCount(countTags(subcategory), isSubcategoryExpanded)}
+          </button>
+        </h4>
 
         {isSubcategoryExpanded && (
           <>
@@ -327,20 +384,20 @@ const TagSelector: React.FC<TagSelectorProps> = ({
             className={styles.expandCollapseButton}
             onClick={toggleExpandAll}
             aria-label={
-              areAllExpanded
+              showsAllOpen
                 ? "Collapse all categories"
                 : "Expand all categories"
             }
             title={
-              areAllExpanded
+              showsAllOpen
                 ? "Collapse all categories"
                 : "Expand all categories"
             }
           >
             <span className={styles.expandCollapseIcon}>
-              {areAllExpanded ? "▼" : "►"}
+              {showsAllOpen ? "▼" : "►"}
             </span>
-            {areAllExpanded ? "Collapse" : "Expand"}
+            {showsAllOpen ? "Collapse" : "Expand"}
           </button>
 
           <button
@@ -393,19 +450,24 @@ const TagSelector: React.FC<TagSelectorProps> = ({
 
       <div className={styles.categoryList}>
         {visibleCategories.map((category) => {
-          const isCategoryExpanded = expandedCategories.has(category.id);
+          const isCategoryExpanded = isCategoryOpen(category.id);
 
           return (
             <div key={category.id} className={styles.category}>
-              <div
-                className={styles.categoryHeader}
-                onClick={() => toggleCategory(category.id)}
-              >
-                <span className={styles.categoryToggle}>
-                  {isCategoryExpanded ? "▼" : "►"}
-                </span>
-                <h3 className={styles.categoryTitle}>{category.name}</h3>
-              </div>
+              <h3 className={styles.headerHeading}>
+                <button
+                  type="button"
+                  className={styles.categoryHeader}
+                  aria-expanded={isCategoryExpanded}
+                  onClick={() => toggleCategory(category.id)}
+                >
+                  <span className={styles.categoryToggle} aria-hidden="true">
+                    {isCategoryExpanded ? "▼" : "►"}
+                  </span>
+                  <span className={styles.categoryTitle}>{category.name}</span>
+                  {renderMatchCount(countTags(category), isCategoryExpanded)}
+                </button>
+              </h3>
 
               {isCategoryExpanded && (
                 <div className={styles.subcategoryList}>

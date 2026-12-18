@@ -20,7 +20,26 @@ const ALBUM_URI_PAGE_LIMIT = 200;
 
 export interface PlaylistTrackUpdateOptions extends RequestOptions {
   beforeWrite?: (uris: string[], action: "add" | "remove") => Promise<void>;
+  /** Songs the caller last saw in the playlist. Below 200 an addition just reads the playlist. */
+  knownSize?: number;
 }
+
+export interface PlaylistTrackUpdateResult {
+  added: string[];
+  removed: string[];
+  /** Songs asked to be added that the playlist already held (put there in Spotify itself, for example). */
+  alreadyPresent: string[];
+  success: boolean;
+}
+
+/** Spotify's version and song count for a playlist, each null when Spotify doesn't say. */
+type PlaylistState = { version: string | null; length: number | null };
+/** A playlist's songs as Tagify left them after its own addition, with Spotify's version and count then. */
+type AdditionBaseline = { version: string | null; length: number; generation: string; at: number; uris: string[] };
+// Versions change with every edit; without one, only the song count shows a change, so trust it briefly.
+const VERSIONED_BASELINE_MS = 60 * 60_000;
+const COUNTED_BASELINE_MS = 10 * 60_000;
+const SMALL_PLAYLIST_SONGS = 200;
 
 export interface TrackAudioFeaturesResult {
   bpm: number | null;
@@ -898,18 +917,73 @@ class SpotifyApiService {
     const shared = globalThis as typeof globalThis & { __tagifyPlaylistVersionsV1?: Map<string, { version: string; generation: string; at: number; uris: string[] }> };
     return shared.__tagifyPlaylistVersionsV1 ??= new Map();
   })();
-  getPlaylistVersion = async (playlistId: string, options: RequestOptions): Promise<string | null> => {
+  /** One metadata read: Spotify's version of the playlist and its song count. Null when it can't be read. */
+  private readPlaylistState = async (playlistId: string, options?: RequestOptions): Promise<PlaylistState | null> => {
     const uri = `spotify:playlist:${playlistId}`;
     try {
       const metadata = await spotifyRead<any>(`desktop:playlist:getMetadata:${JSON.stringify([uri])}`, () => (Spicetify.Platform.PlaylistAPI as any).getMetadata(uri), options);
       const version = metadata?.snapshotId ?? metadata?.snapshot_id;
-      return typeof version === "string" && version.length > 0 ? version : null;
+      const length = metadata?.totalLength;
+      return {
+        version: typeof version === "string" && version.length > 0 ? version : null,
+        length: Number.isSafeInteger(length) && length >= 0 ? length : null,
+      };
     } catch (error) { throwIfSpotifyRequestStopped(error); return null; }
   };
+  getPlaylistVersion = async (playlistId: string, options: RequestOptions): Promise<string | null> =>
+    (await this.readPlaylistState(playlistId, options))?.version ?? null;
+
+  /**
+   * The playlist's songs as Tagify last left them after one of its own additions, kept only while
+   * Spotify still reports the same version and song count. The background check never reads these:
+   * it reads Spotify (or its own version-confirmed copy), so songs added or removed in Spotify by
+   * hand are found exactly as before.
+   */
+  private additionBaselines = (() => {
+    const shared = globalThis as typeof globalThis & { __tagifyPlaylistAddBaselinesV1?: Map<string, AdditionBaseline> };
+    return shared.__tagifyPlaylistAddBaselinesV1 ??= new Map();
+  })();
+  /** The songs Spotify holds at `state`, when Tagify already knows them; otherwise null (read the playlist). */
+  private songsKnownAt = (playlistId: string, state: PlaylistState | null): string[] | null => {
+    if (!state) return null;
+    const key = `${spotifyAccountKey()}:${playlistId}`, generation = spotifyReadGeneration(`spotify:playlist:${playlistId}`);
+    const own = this.additionBaselines.get(key);
+    if (own && own.generation === generation && own.version === state.version && own.length === state.length &&
+        Date.now() - own.at < (own.version ? VERSIONED_BASELINE_MS : COUNTED_BASELINE_MS)) return own.uris;
+    const checked = this.versionedMembership.get(key);
+    if (state.version && checked?.version === state.version && checked.generation === generation &&
+        Date.now() - checked.at < VERSIONED_BASELINE_MS) return checked.uris;
+    return null;
+  };
+  /**
+   * After Tagify's own addition, reads the playlist's version and count once more. Kept for the next
+   * addition only when the count grew by exactly the songs added and the version moved, so a change
+   * made elsewhere meanwhile makes the next addition read the whole playlist again.
+   */
+  private rememberAfterAddition = async (playlistId: string, before: PlaylistState | null, uris: string[], added: string[], options?: RequestOptions): Promise<void> => {
+    const account = spotifyAccountKey(), resource = `spotify:playlist:${playlistId}`, key = `${account}:${playlistId}`;
+    // Nothing written: what Tagify knew still holds (an attempted write changes the generation anyway).
+    if (!added.length) return;
+    this.additionBaselines.delete(key);
+    if (!before || before.length === null) return;
+    try {
+      const generation = spotifyReadGeneration(resource, account);
+      const after = await this.readPlaylistState(playlistId, options);
+      if (!after || after.length !== before.length + added.length || (after.version === null) !== (before.version === null) ||
+          (after.version !== null && after.version === before.version)) return;
+      if (spotifyAccountKey() !== account || spotifyReadGeneration(resource, account) !== generation) return;
+      this.additionBaselines.set(key, { version: after.version, length: after.length, generation, at: Date.now(), uris: [...uris, ...added] });
+      while (this.additionBaselines.size > 20 || [...this.additionBaselines.values()].reduce((sum, entry) => sum + entry.uris.length, 0) > 100_000)
+        this.additionBaselines.delete(this.additionBaselines.keys().next().value!);
+    } catch {
+      // The songs are added; the next addition reads the playlist instead.
+    }
+  };
+
   /** Only automatic reads reuse versioned contents. Manual sync and write confirmations stay fresh. */
   getTrackUrisForBackgroundSync = async (playlistId: string, options: RequestOptions, knownSize: number): Promise<string[]> => {
     // Small playlists are already a single cheap read; version probes would add requests.
-    if (knownSize < 200) return this.getAllTrackUrisInPlaylistStrict(playlistId, 0, options);
+    if (knownSize < SMALL_PLAYLIST_SONGS) return this.getAllTrackUrisInPlaylistStrict(playlistId, 0, options);
     const account = spotifyAccountKey(), resource = `spotify:playlist:${playlistId}`, key = `${account}:${playlistId}`;
     assertSpotifyWriteSettled(resource);
     const generation = spotifyReadGeneration(resource, account);
@@ -1180,7 +1254,7 @@ class SpotifyApiService {
   };
 
   /** A reconciliation pass reads once, writes in bounded batches, then its caller confirms. */
-  updatePlaylistTracks = async (playlistId: string, additions: string[], removals: string[], knownMembership?: string[], options?: PlaylistTrackUpdateOptions) => {
+  updatePlaylistTracks = async (playlistId: string, additions: string[], removals: string[], knownMembership?: string[], options?: PlaylistTrackUpdateOptions): Promise<PlaylistTrackUpdateResult> => {
     const account = spotifyAccountKey();
     const suppliedCheck = options?.assertCurrent;
     options = { ...options, assertCurrent: () => {
@@ -1188,6 +1262,7 @@ class SpotifyApiService {
       if (spotifyAccountKey() !== account) throw new DOMException("Spotify account changed", "AbortError");
     } };
     const added: string[] = [], removed: string[] = [];
+    let alreadyPresent: string[] = [];
     this.membershipCache.delete(`${spotifyAccountKey()}:${playlistId}`);
     const uri = `spotify:playlist:${playlistId}`;
     const api = Spicetify.Platform.PlaylistAPI as any;
@@ -1196,7 +1271,15 @@ class SpotifyApiService {
       // Removals need each occurrence's uid, which the same read also gives membership for, so a
       // pass that adds and removes reads the playlist once.
       const playlistItems = removals.length ? await this.readPlaylistItems(playlistId, options) : undefined;
-      const membership = new Set(knownMembership ?? (!additions.length ? [] : playlistItems ? this.rememberPlaylistItems(playlistItems) : await this.getAllTrackUrisInPlaylistStrict(playlistId, 0, options)));
+      // An addition alone only needs to know which songs are already there. When Spotify's version and
+      // count still match what Tagify left after its last addition (or what the background check
+      // confirmed), those songs are known; otherwise the whole playlist is read, as before.
+      const routineAddition = !knownMembership && !playlistItems && additions.length > 0 && (options?.knownSize ?? Infinity) >= SMALL_PLAYLIST_SONGS;
+      const before = routineAddition ? await this.readPlaylistState(playlistId, options) : null;
+      const known = routineAddition ? this.songsKnownAt(playlistId, before) : null;
+      if (known) spotifyRequestAccounting.record(options?.feature ?? "playlist-contents", "cached");
+      const current = knownMembership ?? (!additions.length ? [] : playlistItems ? this.rememberPlaylistItems(playlistItems) : known ?? await this.getAllTrackUrisInPlaylistStrict(playlistId, 0, options));
+      const membership = new Set(current);
       if (playlistItems) {
         const contents = { items: playlistItems.map(item => ({ uri: item.uri ?? item.link, uid: item.uid })) };
         const removing = new Set(removals);
@@ -1221,6 +1304,7 @@ class SpotifyApiService {
       }
       // Local files are added only when this computer's Spotify lists them; the rest wait for
       // the computer that has them. Catalog songs go first so a refused local file can't block them.
+      alreadyPresent = [...new Set(additions)].filter(track => membership.has(track));
       const { addable } = await addableHere([...new Set(additions)].filter(track => !membership.has(track)));
       const catalog = addable.filter(track => !isLocalFileUri(track)), local = addable.filter(isLocalFileUri);
       const addBatch = (batch: string[]) => spotifyWrite(async signal => {
@@ -1246,13 +1330,15 @@ class SpotifyApiService {
           stopLocalFileAdds(error);
         }
       }
+      if (routineAddition) await this.rememberAfterAddition(playlistId, before, current, added, options);
       this.membershipCache.delete(`${spotifyAccountKey()}:${playlistId}`);
-      return { added: [...new Set(added)], removed: [...new Set(removed)], success: true };
+      return { added: [...new Set(added)], removed: [...new Set(removed)], alreadyPresent, success: true };
     } catch (error) {
       // Preserve confirmed batches; never retry an ambiguous mutation in this pass.
       console.warn("Spotify playlist update stopped", error);
+      this.additionBaselines.delete(`${spotifyAccountKey()}:${playlistId}`);
       this.membershipCache.delete(`${spotifyAccountKey()}:${playlistId}`);
-      return { added: [...new Set(added)], removed: [...new Set(removed)], success: false };
+      return { added: [...new Set(added)], removed: [...new Set(removed)], alreadyPresent, success: false };
     }
   };
 

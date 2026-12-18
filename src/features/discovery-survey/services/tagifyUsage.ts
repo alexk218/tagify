@@ -60,7 +60,12 @@ export function pauseUsageRequestsAfter(response: Pick<Response, "status" | "hea
 
 export interface DiscoveryAnswer { source: string; otherDetails?: string }
 
-/** Spotify's account username is stable; display names and installation IDs are not. */
+/**
+ * The key Tagify keeps this Spotify account's local state under on this computer (prompt history,
+ * pending answers, activity counts). It never leaves the computer: reports to Community carry the
+ * installation ID from `getUsageInstallation` instead.
+ * Spotify's account username is stable; display names are not.
+ */
 export async function getUsageAccountDigest(): Promise<string | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -74,6 +79,40 @@ export async function getUsageAccountDigest(): Promise<string | null> {
     return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
   } catch { return null; }
   finally { if (timer) clearTimeout(timer); }
+}
+
+const INSTALLATION_PREFIX = "tagify:usage:installation:";
+const INSTALLATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+export interface UsageInstallation {
+  /** Random, created by Tagify; Community's usage reports and prompt history are keyed on it. */
+  id: string;
+  /** This account already reported usage from this computer before installation IDs existed, so it isn't a new Tagify user. */
+  continued: boolean;
+}
+
+/** This account's installation ID on this computer, created on first use. Null when it can't be kept, so nothing is reported under a throwaway ID. */
+export function getUsageInstallation(localKey: string): UsageInstallation | null {
+  const key = `${INSTALLATION_PREFIX}${localKey}`;
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || "null");
+    if (saved && typeof saved.id === "string" && INSTALLATION_ID.test(saved.id)) return { id: saved.id, continued: saved.continued === true };
+    const installation = { id: crypto.randomUUID(), continued: Number(localStorage.getItem(`${LAST_REPORT_PREFIX}${localKey}`)) > 0 };
+    localStorage.setItem(key, JSON.stringify(installation));
+    return JSON.parse(localStorage.getItem(key) || "null")?.id === installation.id ? installation : null;
+  } catch { return null; }
+}
+
+/** Community has recorded the installation, including that it continued from an earlier version. */
+export function confirmUsageInstallation(localKey: string, installation: UsageInstallation): void {
+  if (!installation.continued) return;
+  try { localStorage.setItem(`${INSTALLATION_PREFIX}${localKey}`, JSON.stringify({ id: installation.id, continued: false })); }
+  catch { /* Sending `continuedInstall` again is harmless. */ }
+}
+
+/** The identity fields of every request to the usage endpoint. */
+export function usageIdentity(installation: UsageInstallation): { installationId: string; continuedInstall?: true } {
+  return { installationId: installation.id, ...(installation.continued ? { continuedInstall: true as const } : {}) };
 }
 
 function pendingAnswer(accountDigest: string): DiscoveryAnswer | null {
@@ -173,6 +212,8 @@ function sendUsage(accountDigest: string, appVersion: string, answer?: Discovery
   } catch { /* Reporting remains safe when localStorage is temporarily unavailable. */ }
   // A queued answer stays saved and goes out with the first report after the pause.
   if (usageRequestsPausedUntil()) return Promise.resolve(false);
+  const installation = getUsageInstallation(accountDigest);
+  if (!installation) return Promise.resolve(false);
 
   const controller = new AbortController();
   if (sharing) trackAggregateRequest(accountDigest, controller);
@@ -181,7 +222,7 @@ function sendUsage(accountDigest: string, appVersion: string, answer?: Discovery
     try {
       const response = await fetch(USAGE_URL, {
         method: "POST", headers: { "Content-Type": "application/json", "X-Tagify-Client-Version": appVersion },
-        body: JSON.stringify({ accountDigest, appVersion, ...(sharing ? { activityCapable: true } : {}), ...(pending ? { survey: pending } : {}), ...(activity ? { activity } : {}) }),
+        body: JSON.stringify({ ...usageIdentity(installation), appVersion, ...(sharing ? { activityCapable: true } : {}), ...(pending ? { survey: pending } : {}), ...(activity ? { activity } : {}) }),
         signal: controller.signal,
       });
       if (!response.ok) {
@@ -190,6 +231,7 @@ function sendUsage(accountDigest: string, appVersion: string, answer?: Discovery
       }
       if (controller.signal.aborted || (sharing && !isAnalyticsSharing(accountDigest))) return false;
       if (activity && !(await response.json()).activityRecorded) return false;
+      confirmUsageInstallation(accountDigest, installation);
       try {
         localStorage.setItem(`${LAST_REPORT_PREFIX}${accountDigest}`, String(Date.now()));
         localStorage.setItem(`${LAST_VERSION_PREFIX}${accountDigest}`, appVersion);

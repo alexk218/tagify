@@ -13,7 +13,7 @@ export const smartPlaylistSyncService = { startBackgroundReconciliation() {}, as
 const ids = ["0FM31M7JGTYVgwcXJRZyTi", "7vuklW2wWZysUHbQigchbX", "39vBNPpuGv5U6MlNMa346j"];
 const codes = ["US2641219402", "US2641005202", "US2641299902"];
 const uris = ids.map(id => `spotify:track:${id}`);
-const name = "Altering the Future";
+const name = "Bending the Present";
 const allReleases = new URLSearchParams(location.search).has("all");
 const rock = Object.values(defaultTagData.taxonomy.tagsById).find(tag => tag.name === "Rock")!.id;
 const identity = (i: number) => ({ isrc: codes[i], artistIds: ["4f5V3PQ66nIrBCqugJtaGn"], durationMs: 334440, name });
@@ -44,7 +44,7 @@ document.querySelector("#rerender")!.addEventListener("click", render);
 window.addEventListener("tagify:trackChanged", () => { void status(); });
 void (async () => {
   await indexedDBStorage.init();
-  if (!(await indexedDBStorage.getTrack(uris[0]))) await indexedDBStorage.saveAll({ ...defaultTagData, tracks: { [uris[0]]: { name, artists: "Death", rating: 3, energy: 7, bpm: null, tagIds: [rock], dateCreated: 10, dateModified: 20, recordingIdentity: identity(0) } } });
+  if (!(await indexedDBStorage.getTrack(uris[0]))) await indexedDBStorage.saveAll({ ...defaultTagData, tracks: { [uris[0]]: { name, artists: "Gravemoor", rating: 3, energy: 7, bpm: null, tagIds: [rock], dateCreated: 10, dateModified: 20, recordingIdentity: identity(0) } } });
   render(); await status();
   // @ts-expect-error -- production extension is a plain script
   await import("../../../src/extensions/extension.js");

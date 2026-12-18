@@ -9,6 +9,11 @@ const STORE = "checks";
 const LAST = "last";
 /** A saved check older than this is checked again when Community opens. */
 export const SAVED_CHECK_FRESH_MS = 24 * 60 * 60_000;
+/**
+ * The daily check asks Community only about songs liked since the check before it; once the last
+ * check of every Liked Song is this old, the daily check asks about every song again.
+ */
+export const FULL_CHECK_EVERY_MS = 7 * 24 * 60 * 60_000;
 
 export interface SavedCheck {
   /** The Community account the check was made for. */
@@ -21,6 +26,12 @@ export interface SavedCheck {
    * Community couldn't answer. Community continues it from `outcome.songIds` when it opens.
    */
   inProgress?: boolean;
+  /**
+   * When a check last asked Community about every Liked Song and finished. A daily check that asked
+   * only about songs liked since keeps the earlier time. Checks saved before this was kept asked
+   * about every song when they finished (`checkedAt`).
+   */
+  fullCheckAt?: number;
 }
 
 export interface TaggedByOthersStore {
@@ -73,7 +84,8 @@ export const taggedByOthersStore: TaggedByOthersStore = {
       // Checks saved before scopes existed read Liked Songs and every playlist.
       const outcome = saved.outcome;
       const ids = (value: unknown) => (Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : []);
-      return { account: saved.account, checkedAt: saved.checkedAt, ...(saved.inProgress === true ? { inProgress: true } : {}), outcome: {
+      return { account: saved.account, checkedAt: saved.checkedAt, ...(saved.inProgress === true ? { inProgress: true } : {}),
+        ...(typeof saved.fullCheckAt === "number" && Number.isFinite(saved.fullCheckAt) ? { fullCheckAt: saved.fullCheckAt } : {}), outcome: {
         ...outcome,
         scope: outcome.scope === "liked" ? "liked" : "liked+playlists",
         songIds: ids(outcome.songIds),

@@ -334,6 +334,16 @@ function hasBackupWorthyData(backupData: TagDataStructure): boolean {
   );
 }
 
+/**
+ * The To Tag list is kept with the saved settings, not the library, and an import replaces it with
+ * the file's (an older file without one empties it), so songs on it are worth a safety copy too.
+ */
+function hasToTagSongs(appState: BackupAppState | undefined): boolean {
+  const preferences = appState?.preferences;
+  const list = preferences && typeof preferences === "object" ? (preferences as Record<string, unknown>)["tagify:toTagList"] : null;
+  return Array.isArray(list) && list.length > 0;
+}
+
 export function downloadTagDataBackup(
   backupData: TagDataStructure,
   contents: CompleteBackupContents = {},
@@ -364,7 +374,8 @@ export function downloadSafetyTagDataBackup(
   reason: "before-import" | "before-reset",
   now = new Date(),
 ): boolean {
-  if (!hasBackupWorthyData(backupData) && !Object.values(contents.privateNotes || {}).some(note => note.text || note.conflictText)) return false;
+  if (!hasBackupWorthyData(backupData) && !Object.values(contents.privateNotes || {}).some(note => note.text || note.conflictText) &&
+      !hasToTagSongs(contents.appState)) return false;
   downloadJsonBackupFile(
     buildTagifyBackupEnvelopeV2(backupData, contents.community, now, contents.appState, contents.privateNotes),
     getDatedBackupFilename(`tagify-${reason}`, now),

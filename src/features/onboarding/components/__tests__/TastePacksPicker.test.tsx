@@ -13,12 +13,12 @@ beforeEach(() => {
   (globalThis as unknown as { Spicetify: unknown }).Spicetify = { showNotification };
 });
 
-it("offers the 11 packs, and adds the chosen ones in Tagify's order", async () => {
+it("offers the 16 packs, and adds the chosen ones in Tagify's order", async () => {
   const onAdd = vi.fn().mockResolvedValue(planTastePacksForTaxonomy(defaultTagData.taxonomy, ["pop", "metal"]).plan.packs);
   render(<TastePacksPicker choices={choices} onAdd={onAdd} onSkip={vi.fn()} />);
 
-  expect(screen.getAllByRole("button", { pressed: false })).toHaveLength(11);
-  expect(screen.getByRole("button", { name: "Metal & Heavy" })).toHaveAttribute("title", "Nu Metal, Hard Rock, Doom Metal, Metalcore… (11 new tags)");
+  expect(screen.getAllByRole("button", { pressed: false })).toHaveLength(16);
+  expect(screen.getByRole("button", { name: "Metal & Heavy" })).toHaveAttribute("title", "Hard Rock, Nu Metal, Doom Metal, Metalcore… (16 new tags)");
   expect(screen.getByRole("button", { name: "Add packs" })).toBeDisabled();
 
   await userEvent.click(screen.getByRole("button", { name: /^Pop/ }));
@@ -27,7 +27,7 @@ it("offers the 11 packs, and adds the chosen ones in Tagify's order", async () =
   await userEvent.click(screen.getByRole("button", { name: "Add 2 packs" }));
 
   expect(onAdd).toHaveBeenCalledWith(["metal", "pop"]);
-  expect(showNotification).toHaveBeenCalledWith("Added 21 tags for Metal & Heavy and Pop to Genre & Style.");
+  expect(showNotification).toHaveBeenCalledWith("Added 32 tags for Metal & Heavy and Pop to Genre & Style.");
 });
 
 it("can't add a pack whose tags are all there already", () => {
@@ -35,7 +35,7 @@ it("can't add a pack whose tags are all there already", () => {
   render(<TastePacksPicker choices={withMetal} onAdd={vi.fn()} onSkip={vi.fn()} />);
   expect(screen.getByRole("button", { name: "Metal & Heavy" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Metal & Heavy" })).toHaveAttribute("title", expect.stringContaining("(Already in your tags)"));
-  expect(screen.getByRole("button", { name: "Rock & Punk" })).toHaveAttribute("title", expect.stringContaining("(11 new tags)"));
+  expect(screen.getByRole("button", { name: "Rock" })).toHaveAttribute("title", expect.stringContaining("(15 new tags)"));
 });
 
 it("says so and lets the person try again when the tags couldn't be added", async () => {
@@ -60,8 +60,8 @@ it("skips without adding anything", async () => {
 
 it("names one or two packs in the notification, and counts more", () => {
   const plan = (keys: string[]) => planTastePacksForTaxonomy(defaultTagData.taxonomy, keys).plan.packs;
-  expect(tastePacksAddedMessage(choices, plan(["chill"]))).toBe("Added 8 tags for Chill & Lo-fi to Genre & Style.");
-  expect(tastePacksAddedMessage(choices, plan(["chill", "jazz-soul", "country-folk"]))).toBe("Added 31 tags for 3 packs to Genre & Style.");
+  expect(tastePacksAddedMessage(choices, plan(["chill"]))).toBe("Added 16 tags for Chill & Lo-fi to Genre & Style.");
+  expect(tastePacksAddedMessage(choices, plan(["chill", "jazz-soul", "country-folk"]))).toBe("Added 48 tags for 3 packs to Genre & Style.");
   expect(tastePacksAddedMessage(choices, [])).toBe("You already have these tags.");
 });
 
@@ -76,7 +76,7 @@ it("in Tag Manager, shows packs already there as added and stays open after addi
   await userEvent.click(screen.getByRole("button", { name: "Pop" }));
   await userEvent.click(screen.getByRole("button", { name: "Add 1 pack" }));
 
-  expect(onAdded).toHaveBeenCalledWith("Added 10 tags for Pop to Genre & Style.");
+  expect(onAdded).toHaveBeenCalledWith("Added 16 tags for Pop to Genre & Style.");
   expect(showNotification).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Add packs" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Pop" })).toHaveAttribute("aria-pressed", "false");

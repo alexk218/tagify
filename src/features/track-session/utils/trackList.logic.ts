@@ -3,7 +3,7 @@ import { TagTaxonomy } from "@/types/tagData";
 import { parseLocalFileUri } from "@/utils/LocalFileParser";
 import { normalizeCamelotKey, sortCamelotKeys } from "@/utils/camelotKey";
 import { compileTagFilterFormula } from "@/utils/tagFilterGroups";
-import { compactSongDetailFilters, filterReleaseYearOf, matchesSongDetailFilters, songDurationMs } from "@/utils/songDetails";
+import { compactSongDetailFilters, filterReleaseYearOf, hasSongDetailFilters, matchesSongDetailFilters, songDurationMs } from "@/utils/songDetails";
 import {
   buildDuplicateTagNameSet,
   buildResolvedTagLookup,
@@ -74,36 +74,60 @@ export function buildTagPositionLookup(
   return lookup;
 }
 
+// A song's info depends only on its URI and saved record, so an unchanged record keeps its
+// info object from one edit to the next (and with it the lowercase text search uses).
+const trackInfoByRecord = new WeakMap<TrackListTrackData, { uri: string; info: TrackListTrackInfo }>();
+const searchTextByInfo = new WeakMap<TrackListTrackInfo, { name: string; artists: string }>();
+
+function trackInfoFor(uri: string, trackData: TrackListTrackData | undefined): TrackListTrackInfo {
+  if (uri.startsWith("spotify:local:")) {
+    const parsedLocalFile = parseLocalFileUri(uri);
+    return {
+      name: parsedLocalFile.title,
+      artists: parsedLocalFile.artist,
+    };
+  }
+
+  if (trackData?.name && trackData?.artists) {
+    return {
+      name: trackData.name,
+      artists: trackData.artists,
+    };
+  }
+
+  return {
+    name: "Unknown Track",
+    artists: "Unknown Artist",
+  };
+}
+
 export function buildTrackInfoMap(
   trackEntries: TrackListEntry[],
 ): Record<string, TrackListTrackInfo> {
   const infoMap: Record<string, TrackListTrackInfo> = {};
 
   trackEntries.forEach(([uri, trackData]) => {
-    if (uri.startsWith("spotify:local:")) {
-      const parsedLocalFile = parseLocalFileUri(uri);
-      infoMap[uri] = {
-        name: parsedLocalFile.title,
-        artists: parsedLocalFile.artist,
-      };
+    const remembered = typeof trackData === "object" && trackData !== null ? trackInfoByRecord.get(trackData) : undefined;
+    if (remembered?.uri === uri) {
+      infoMap[uri] = remembered.info;
       return;
     }
-
-    if (trackData?.name && trackData?.artists) {
-      infoMap[uri] = {
-        name: trackData.name,
-        artists: trackData.artists,
-      };
-      return;
-    }
-
-    infoMap[uri] = {
-      name: "Unknown Track",
-      artists: "Unknown Artist",
-    };
+    const info = trackInfoFor(uri, trackData);
+    if (typeof trackData === "object" && trackData !== null) trackInfoByRecord.set(trackData, { uri, info });
+    infoMap[uri] = info;
   });
 
   return infoMap;
+}
+
+/** The song's name and artists in lowercase, worked out the first time a search needs them. */
+function searchTextFor(info: TrackListTrackInfo) {
+  let text = searchTextByInfo.get(info);
+  if (!text) {
+    text = { name: info.name.toLowerCase(), artists: info.artists.toLowerCase() };
+    searchTextByInfo.set(info, text);
+  }
+  return text;
 }
 
 export function getResolvedTrackTags(
@@ -140,54 +164,79 @@ export function sortResolvedTags(
 export function sortTrackEntries(
   tracksToSort: TrackListEntry[],
   trackInfo: Record<string, TrackListTrackInfo>,
-  { sortBy, sortOrder, communityPeople }: TrackListSortInputs,
+  sortInputs: TrackListSortInputs,
 ): TrackListEntry[] {
-  return [...tracksToSort].sort((a, b) => {
-    const [uriA, dataA] = a;
-    const [uriB, dataB] = b;
-    const infoA = trackInfo[uriA];
-    const infoB = trackInfo[uriB];
+  return sortedTrackOrder(tracksToSort, trackInfo, sortInputs).map((index) => tracksToSort[index]);
+}
 
-    let comparison = 0;
-
-    switch (sortBy) {
-      case SORT_OPTIONS.ALPHABETICAL: {
-        if (!infoA || !infoB) return 0;
-        comparison = infoA.name.localeCompare(infoB.name);
-        break;
-      }
-      case SORT_OPTIONS.DATE_CREATED: {
-        comparison = (dataA.dateCreated || 0) - (dataB.dateCreated || 0);
-        break;
-      }
-      case SORT_OPTIONS.DATE_MODIFIED: {
-        comparison = (dataA.dateModified || 0) - (dataB.dateModified || 0);
-        break;
-      }
-      case SORT_OPTIONS.RATING: {
-        comparison = dataA.rating - dataB.rating;
-        break;
-      }
-      case SORT_OPTIONS.ENERGY: {
-        comparison = dataA.energy - dataB.energy;
-        break;
-      }
-      case SORT_OPTIONS.BPM: {
-        comparison = (dataA.bpm || 0) - (dataB.bpm || 0);
-        break;
-      }
-      case SORT_OPTIONS.COMMUNITY_PEOPLE: {
-        // Ties (most songs, while Community is still answering) keep Last updated order.
-        comparison = (communityPeople?.get(uriA) ?? 0) - (communityPeople?.get(uriB) ?? 0) ||
-          (dataA.dateModified || 0) - (dataB.dateModified || 0);
-        break;
-      }
-      default:
-        return 0;
+/**
+ * The positions of `tracksToSort` in the order sortTrackEntries lists them. Each song's sort
+ * value is read once up front, and the positions are sorted with the same comparisons as
+ * comparing the songs themselves, so the order is the same as sorting the songs.
+ */
+export function sortedTrackOrder(
+  tracksToSort: TrackListEntry[],
+  trackInfo: Record<string, TrackListTrackInfo>,
+  { sortBy, sortOrder, communityPeople }: TrackListSortInputs,
+): number[] {
+  const values = (value: (entry: TrackListEntry) => number) => tracksToSort.map(value);
+  let compare: (a: number, b: number) => number;
+  switch (sortBy) {
+    case SORT_OPTIONS.ALPHABETICAL: {
+      const names = tracksToSort.map(([uri]) => { const info = trackInfo[uri]; return info ? info.name : null; });
+      compare = (a, b) => {
+        const nameA = names[a], nameB = names[b];
+        if (nameA === null || nameB === null) return 0;
+        return direction(nameA.localeCompare(nameB));
+      };
+      break;
     }
-
+    case SORT_OPTIONS.DATE_CREATED: {
+      const created = values(([, data]) => data.dateCreated || 0);
+      compare = (a, b) => direction(created[a] - created[b]);
+      break;
+    }
+    case SORT_OPTIONS.DATE_MODIFIED: {
+      const modified = values(([, data]) => data.dateModified || 0);
+      compare = (a, b) => direction(modified[a] - modified[b]);
+      break;
+    }
+    case SORT_OPTIONS.RATING: {
+      const ratings = values(([, data]) => data.rating);
+      compare = (a, b) => direction(ratings[a] - ratings[b]);
+      break;
+    }
+    case SORT_OPTIONS.ENERGY: {
+      const energies = values(([, data]) => data.energy);
+      compare = (a, b) => direction(energies[a] - energies[b]);
+      break;
+    }
+    case SORT_OPTIONS.BPM: {
+      const bpms = values(([, data]) => data.bpm || 0);
+      compare = (a, b) => direction(bpms[a] - bpms[b]);
+      break;
+    }
+    case SORT_OPTIONS.TAG_COUNT: {
+      const tagCounts = values(([, data]) => getTrackTagIds(data).length);
+      const modified = values(([, data]) => data.dateModified || 0);
+      // Many songs share a count; those keep Last updated order (newest first) either way.
+      compare = (a, b) => direction(tagCounts[a] - tagCounts[b]) || modified[b] - modified[a];
+      break;
+    }
+    case SORT_OPTIONS.COMMUNITY_PEOPLE: {
+      const people = values(([uri]) => communityPeople?.get(uri) ?? 0);
+      const modified = values(([, data]) => data.dateModified || 0);
+      // Ties (most songs, while Community is still answering) keep Last updated order.
+      compare = (a, b) => direction(people[a] - people[b] || modified[a] - modified[b]);
+      break;
+    }
+    default:
+      compare = () => 0;
+  }
+  function direction(comparison: number) {
     return sortOrder === SORT_ORDERS.DESC ? -comparison : comparison;
-  });
+  }
+  return tracksToSort.map((_, index) => index).sort(compare);
 }
 
 /**
@@ -207,6 +256,34 @@ function getTrackTagIds(trackData: TrackListTrackData): string[] {
 export function filterTrackEntries(
   trackEntries: TrackListEntry[],
   trackInfo: Record<string, TrackListTrackInfo>,
+  filters: TrackListFilterInputs,
+  taxonomy: TagTaxonomy | null,
+): TrackListEntry[] {
+  return trackEntries.filter(trackEntryMatcher(trackInfo, filters, taxonomy));
+}
+
+/**
+ * filterTrackEntries(sortTrackEntries(trackEntries, …), …), given the sorted order from
+ * sortedTrackOrder, so a search or filter change doesn't sort again. Songs are checked in
+ * their own order (much quicker than in sorted order) and then listed in sorted order.
+ */
+export function filterSortedTrackEntries(
+  trackEntries: TrackListEntry[],
+  sortedOrder: readonly number[],
+  trackInfo: Record<string, TrackListTrackInfo>,
+  filters: TrackListFilterInputs,
+  taxonomy: TagTaxonomy | null,
+): TrackListEntry[] {
+  const matches = trackEntryMatcher(trackInfo, filters, taxonomy);
+  const passed = new Uint8Array(trackEntries.length);
+  trackEntries.forEach((entry, index) => { if (matches(entry)) passed[index] = 1; });
+  const listed: TrackListEntry[] = [];
+  for (const index of sortedOrder) if (passed[index]) listed.push(trackEntries[index]);
+  return listed;
+}
+
+function trackEntryMatcher(
+  trackInfo: Record<string, TrackListTrackInfo>,
   {
     includeTagClauses,
     clauseConnectors,
@@ -220,15 +297,18 @@ export function filterTrackEntries(
     ...songDetailFilters
   }: TrackListFilterInputs,
   taxonomy: TagTaxonomy | null,
-): TrackListEntry[] {
+): (entry: TrackListEntry) => boolean {
   const resolvedIncludeTagClauses = includeTagClauses ?? [];
   const resolvedClauseConnectors = clauseConnectors ?? [];
   const matchesTagFormula = compileTagFilterFormula({
     clauses: resolvedIncludeTagClauses,
     connectors: resolvedClauseConnectors,
   }, taxonomy);
+  const searchFor = searchTerm.toLowerCase();
+  const filtersCamelotKeys = normalizedCamelotKeyFilters.length > 0;
+  const filtersSongDetails = hasSongDetailFilters(songDetailFilters);
 
-  return trackEntries.filter(([uri, trackData]) => {
+  return ([uri, trackData]) => {
     const info = trackInfo[uri];
     const isLocalFile = uri.startsWith("spotify:local:");
     const hasMetadata = !!info;
@@ -259,12 +339,12 @@ export function filterTrackEntries(
       bpmMaxFilter === null ||
       (trackData.bpm !== null && trackData.bpm <= bpmMaxFilter);
 
-    const normalizedTrackCamelotKey = normalizeCamelotKey(trackData.camelotKey);
+    const normalizedTrackCamelotKey = filtersCamelotKeys ? normalizeCamelotKey(trackData.camelotKey) : null;
     const matchesCamelotKey =
-      normalizedCamelotKeyFilters.length === 0 ||
+      !filtersCamelotKeys ||
       (normalizedTrackCamelotKey !== null &&
         normalizedCamelotKeyFilters.includes(normalizedTrackCamelotKey));
-    const matchesSongDetails = matchesSongDetailFilters(trackData, songDetailFilters);
+    const matchesSongDetails = !filtersSongDetails || matchesSongDetailFilters(trackData, songDetailFilters);
 
     if (isLocalFile && !hasMetadata) {
       return (
@@ -280,10 +360,11 @@ export function filterTrackEntries(
       );
     }
 
+    const searchText = searchTerm === "" ? null : searchTextFor(info);
     const matchesSearch =
-      searchTerm === "" ||
-      info.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      info.artists.toLowerCase().includes(searchTerm.toLowerCase());
+      searchText === null ||
+      searchText.name.includes(searchFor) ||
+      searchText.artists.includes(searchFor);
 
     return (
       matchesSearch &&
@@ -296,7 +377,7 @@ export function filterTrackEntries(
       matchesCamelotKey &&
       matchesSongDetails
     );
-  });
+  };
 }
 
 export function collectTrackFilterData(

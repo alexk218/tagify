@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import installCases from "@tagify/community-contracts/fixtures/taste-pack-install-cases.json";
-import { findTastePack, TASTE_PACK_HOME, TASTE_PACKS, type TastePackLibraryNode } from "@tagify/community-contracts";
+import { findTastePack, TASTE_PACK_HOME, TASTE_PACK_VERSIONS, TASTE_PACKS, type TastePackLibraryNode, type TastePackUpsert } from "@tagify/community-contracts";
 import { buildStarterTaxonomy, KNOWN_STARTER_TAXONOMIES } from "@/constants/defaultTagData";
 import { hasCustomTaxonomy } from "@/features/tag-data/utils/tagData.schema";
 import { classifyLocalReplica } from "@/services/sync/SyncLocalState";
@@ -81,7 +81,7 @@ describe("taste packs in a Tagify library", () => {
     expect(taxonomy.tagsById[hardRock.id].parentId).toBe(findTastePack("metal")!.folderId);
     expect(childrenOf(taxonomy, findTastePack("rock")!.folderId)).not.toContain(hardRock.id);
     expect(buildCategoryTree(taxonomy).find((category) => category.id === TASTE_PACK_HOME.id)!.subcategories.map((folder) => folder.name))
-      .toEqual(["Primary Genres", "Sub-genres", "Era & Decade", "Metal & Heavy", "Rock & Punk"]);
+      .toEqual(["Primary Genres", "Sub-genres", "Era & Decade", "Metal & Heavy", "Rock"]);
 
     const again = planTastePacksForTaxonomy(taxonomy, ["rock", "metal"]);
     expect(again.plan.upserts).toEqual([]);
@@ -93,16 +93,16 @@ describe("taste packs in a Tagify library", () => {
     const choices = tastePackChoices(starter);
     expect(choices.map((choice) => choice.name)).toEqual(TASTE_PACKS.map((pack) => pack.name));
     expect(choices[0]).toEqual({
-      key: "metal", name: "Metal & Heavy", sampleTags: ["Nu Metal", "Hard Rock", "Doom Metal", "Metalcore"], newTagCount: 11,
+      key: "metal", name: "Metal & Heavy", sampleTags: ["Hard Rock", "Nu Metal", "Doom Metal", "Metalcore"], newTagCount: 16,
       tags: findTastePack("metal")!.tags.map((tag) => tag.name),
     });
-    expect(choices[0].tags).toHaveLength(11);
+    expect(choices[0].tags).toHaveLength(16);
     // Version 1 starter tags already have Lo-fi.
-    expect(tastePackChoices(buildStarterTaxonomy(1)).find((choice) => choice.key === "chill")!.newTagCount).toBe(7);
+    expect(tastePackChoices(buildStarterTaxonomy(1)).find((choice) => choice.key === "chill")!.newTagCount).toBe(15);
     // A pack already added has nothing new.
     const added = tastePackChoices(withPacks(starter, ["metal"]));
     expect(added.find((choice) => choice.key === "metal")!.newTagCount).toBe(0);
-    expect(added.find((choice) => choice.key === "rock")!.newTagCount).toBe(11);
+    expect(added.find((choice) => choice.key === "rock")!.newTagCount).toBe(15);
   });
 
   it("reads tags the tree can't reach, so a pack never reuses their IDs or names", () => {
@@ -128,6 +128,42 @@ describe("freshness checks with taste packs", () => {
     const taxonomy = withPacks(withPacks(withPacks(buildStarterTaxonomy(2), ["rock"]), ["metal"]), ["pop", "electronic"]);
     expect(hasCustomTaxonomy(taxonomy)).toBe(false);
     expect(classifyLocalReplica({ ...emptyLibrary, taxonomy }, KNOWN_STARTER_TAXONOMIES, null)).toBe("fresh-default");
+  });
+
+  /** The taxonomy as Tagify left it after adding these packs from version 1, before version 2 shipped. */
+  function withVersion1Packs(taxonomy: TagTaxonomy, keys: string[]): TagTaxonomy {
+    const nodes = tastePackLibraryNodes(taxonomy);
+    const live = new Set(nodes.map((node) => node.id));
+    const upserts: TastePackUpsert[] = [];
+    if (!live.has(TASTE_PACK_HOME.id)) upserts.push({ id: TASTE_PACK_HOME.id, kind: "category", parentId: null, name: TASTE_PACK_HOME.name, position: 99 });
+    let folderPosition = 50;
+    for (const pack of TASTE_PACK_VERSIONS[0].packs.filter((entry) => keys.includes(entry.key))) {
+      const adding = pack.tags.filter((tag) => !live.has(tag.id));
+      adding.forEach((tag) => live.add(tag.id));
+      if (adding.length === 0) continue;
+      upserts.push({ id: pack.folderId, kind: "folder", parentId: TASTE_PACK_HOME.id, name: pack.name, position: folderPosition++ });
+      adding.forEach((tag, index) => upserts.push({ id: tag.id, kind: "tag", parentId: pack.folderId, name: tag.name, position: index }));
+    }
+    return applyTastePackUpserts(taxonomy, upserts);
+  }
+
+  it("count packs added from version 1, and version 2 added on top of them, as untouched", () => {
+    const keys = TASTE_PACK_VERSIONS[0].packs.map((pack) => pack.key);
+    const version1 = withVersion1Packs(buildStarterTaxonomy(2), keys);
+    expect(untouchedTastePackFolderIds(version1)).toHaveLength(keys.length);
+    expect(hasCustomTaxonomy(version1)).toBe(false);
+    // Version 2 adds its new tags to the old folders, which keep their names, and its new packs.
+    const both = withPacks(version1, ALL_PACKS);
+    expect(normalizeTaxonomyTree(both).subcategoriesById[findTastePack("rock")!.folderId].name).toBe("Rock & Punk");
+    expect(untouchedTastePackFolderIds(both)).toHaveLength(TASTE_PACKS.length);
+    expect(hasCustomTaxonomy(both)).toBe(false);
+    expect(classifyLocalReplica({ ...emptyLibrary, taxonomy: both }, KNOWN_STARTER_TAXONOMIES, null)).toBe("fresh-default");
+    // A version 1 folder renamed to version 2's name is a change.
+    const renamed = clone(version1);
+    const jazz = findTastePack("jazz-soul")!;
+    renamed.subcategoriesById[jazz.folderId].name = jazz.name;
+    renamed.foldersById![jazz.folderId].name = jazz.name;
+    expect(untouchedTastePackFolderIds(renamed)).not.toContain(jazz.folderId);
   });
 
   it("count Genre & Style holding only packs as no tags of the library's own", () => {

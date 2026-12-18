@@ -19,6 +19,7 @@ import { startOnboardingPreview } from "@/features/onboarding/preview/onboarding
 import { useOnboardingPreviewAccess } from "@/features/onboarding/preview/onboardingPreviewAccess";
 import { setPrivateNotesShown, usePrivateNotesShown } from "@/features/private-notes/privateNotesSetting";
 import { setAdvancedFilters, useAdvancedFilters } from "@/features/filter-state";
+import { setToTagEnabled, useToTagEnabled } from "@/features/to-tag/toTagSetting";
 
 interface MainSettingsModalProps {
   onClose: () => void;
@@ -75,6 +76,7 @@ const MainSettingsModal: React.FC<MainSettingsModalProps> = ({
   const showOnboardingPreview = useOnboardingPreviewAccess();
   const privateNotesShown = usePrivateNotesShown();
   const advancedFilters = useAdvancedFilters();
+  const toTagEnabled = useToTagEnabled();
   const [storedExtensionSettings, setExtensionSettings] =
     useLocalStorage<ExtensionSettings>(
       "tagify:extensionSettings",
@@ -439,6 +441,25 @@ const MainSettingsModal: React.FC<MainSettingsModalProps> = ({
                     type="checkbox"
                     checked={advancedFilters}
                     onChange={(e) => setAdvancedFilters(e.target.checked)}
+                  />
+                  <span className={styles.slider}></span>
+                </label>
+              </div>
+
+              <div className={styles.toggleItem}>
+                <div className={styles.toggleInfo}>
+                  <label className={styles.toggleLabel}>To Tag List</label>
+                  <span className={styles.toggleDescription}>
+                    Mark songs to come back to and tag later. When this is
+                    off, your list is kept but hidden
+                  </span>
+                </div>
+                <label className={styles.toggleSwitch}>
+                  <input
+                    aria-label="Show the To Tag list"
+                    type="checkbox"
+                    checked={toTagEnabled}
+                    onChange={(e) => setToTagEnabled(e.target.checked)}
                   />
                   <span className={styles.slider}></span>
                 </label>

@@ -1,6 +1,6 @@
 import config from "./config.json";
 import packageJson from "@/package";
-import { getUsageAccountDigest } from "@/features/discovery-survey/services/tagifyUsage";
+import { getUsageAccountDigest, getUsageInstallation } from "@/features/discovery-survey/services/tagifyUsage";
 import { observeFirstSessionEvent } from "./firstSession";
 
 export const ANALYTICS_CHOICE_EVENT = "tagify:analytics-choice";
@@ -31,7 +31,7 @@ const DETAILS = {
   first_run_source: ["liked", "playing"],
   payoff_action: ["filter", "playlist"],
   // Taste pack keys from @tagify/community-contracts. A test fails when a pack is added there but not here.
-  taste_pack: ["metal", "indie", "rock", "pop", "hip-hop", "electronic", "chill", "jazz-soul", "country-folk", "reggae-latin", "k-pop-j-pop"],
+  taste_pack: ["metal", "indie", "rock", "punk", "pop", "hip-hop", "electronic", "new-wave-goth", "chill", "experimental", "rnb-soul", "jazz-soul", "country-folk", "reggae-latin", "k-pop-j-pop", "classical"],
   members_matches: ["0", "1-4", "5-14", "15+"],
   members_add: ["tag", "all"],
   songs_checked: ["0", "1-99", "100-999", "1000-9999", "10000+"],
@@ -44,7 +44,7 @@ const DETAILS = {
   new_to_library: ["yes", "no"],
   target: ["song", "member", "tag"],
   // The track list's Sort by options (SORT_OPTIONS in constants/trackList, as snake_case). A test fails when an option is added there but not here.
-  sort: ["date_modified", "date_created", "alphabetical", "rating", "energy", "bpm", "community_people"],
+  sort: ["date_modified", "date_created", "alphabetical", "rating", "energy", "bpm", "tag_count", "community_people"],
   after_highlight: ["yes", "no"],
   // The track list's "Tagged by others" view.
   toggle_action: ["added", "removed"],
@@ -119,7 +119,10 @@ const EVENT_DETAILS: Partial<Record<ProductEventName, readonly DetailKey[]>> = {
   community_rating_sharing_answered: ["answer", "surface"],
   first_session_ended: ["tagged", "rated", "songs_viewed", "last_tip", "how", "minutes", "ended_by"],
 };
-const BASE_PROPERTIES = ["app_version", "spotify_version", "installation_id", "$process_person_profile", "$geoip_disable", "$ip"];
+const BASE_PROPERTIES = ["app_version", "spotify_version", "installation_id", "continued_install", "$process_person_profile", "$geoip_disable", "$ip"];
+// Opens and presence from a computer that reported before the switch to installation IDs carry `continued_install`,
+// so reports can tell an upgraded computer from a new person (PRODUCT_ANALYTICS.md, "Who an event belongs to").
+const CONTINUED_EVENTS: readonly ProductEventName[] = ["tagify_opened", "tagify_present"];
 const SPOTIFY_VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}(\.\d{1,6})?$/;
 const PRESENT_DAY_PREFIX = "tagify:product-analytics:present-day:";
 /** Spotify's release number only (for example 1.2.74.477), so removals after a Spotify update can be seen. Build hashes are dropped. */
@@ -183,9 +186,14 @@ interface Event {
   event: ProductEventName;
   timestamp: string;
   distinct_id: string;
-  properties: { app_version: string; spotify_version?: string; installation_id?: string; $process_person_profile: false; $geoip_disable: true; $ip: null } & ProductEventDetails;
+  properties: { app_version: string; spotify_version?: string; installation_id?: string; continued_install?: true; $process_person_profile: false; $geoip_disable: true; $ip: null } & ProductEventDetails;
 }
-interface State { schemaVersion: 2; enabled: boolean; events: Event[]; projectToken?: string; installationId?: string; installationExpiresAt?: string }
+/**
+ * `installationId`/`installationExpiresAt` are the installer's setup link, not the computer's identity.
+ * `distinctId` is the PostHog identity: the random Tagify installation ID that usage reports use, never
+ * anything derived from the Spotify account. The account digest only names the local storage key.
+ */
+interface State { schemaVersion: 2; enabled: boolean; events: Event[]; projectToken?: string; installationId?: string; installationExpiresAt?: string; distinctId?: string; continued?: true }
 interface Runtime {
   timers: Map<string, ReturnType<typeof setTimeout>>;
   openedDays: Map<string, string>;
@@ -200,10 +208,19 @@ const runtime: Runtime = scope.__tagifyProductAnalyticsV1 ??= { timers: new Map(
 runtime.aggregateRequests ??= new Map();
 runtime.blockedAccounts ??= new Set();
 
+/** Events queued by Tagify 3.4.2 and earlier, named after the Spotify account digest. Never sent again. */
+const legacyDistinctId = (account: string) => `tagify-account-${account}`;
+function distinctIdOf(account: string): string | null {
+  const installation = getUsageInstallation(account);
+  return installation ? `tagify-installation-${installation.id}` : null;
+}
+
 function read(account: string): State {
   const automatic = (): State => {
     const offer = installationOffer(true);
-    return { schemaVersion: 2, enabled: true, events: [], installationId: offer?.installationId, installationExpiresAt: offer?.expiresAt };
+    const distinctId = distinctIdOf(account);
+    if (!distinctId) return { schemaVersion: 2, enabled: false, events: [] };
+    return { schemaVersion: 2, enabled: true, events: [], installationId: offer?.installationId, installationExpiresAt: offer?.expiresAt, distinctId };
   };
   try {
     if (runtime.blockedAccounts!.has(account)) return { schemaVersion: 2, enabled: false, events: [] };
@@ -214,14 +231,21 @@ function read(account: string): State {
     // including unsent events, rather than carrying a local test choice into the first release.
     if ((value?.consentVersion === 1 || value?.schemaVersion === 2) && value.enabled === false) return automatic();
     if ((value?.consentVersion !== 1 && value?.schemaVersion !== 2) || value.enabled !== true || !Array.isArray(value.events)) return { schemaVersion: 2, enabled: false, events: [] };
+    const distinctId = distinctIdOf(account);
+    if (!distinctId) return { schemaVersion: 2, enabled: false, events: [] };
+    // A record written before installation IDs (or under an installation since lost) belongs to a computer that already reported.
+    const continued = value.continued === true || value.distinctId !== distinctId;
     const linkValid = UUID.test(value.installationId || "") && Number.isFinite(Date.parse(value.installationExpiresAt)) && Date.parse(value.installationExpiresAt) <= Date.now() + MAX_AGE;
-    const events = value.events.filter((e: Event) => UUID.test(e.uuid) && e.distinct_id === `tagify-account-${account}` &&
+    const events = value.events.filter((e: Event) => UUID.test(e.uuid) && (e.distinct_id === distinctId || e.distinct_id === legacyDistinctId(account)) &&
+      (e.properties?.continued_install === undefined || (e.properties.continued_install === true && CONTINUED_EVENTS.includes(e.event))) &&
       EVENTS.includes(e.event) && Date.parse(e.timestamp) <= Date.now() &&
       Date.parse(e.timestamp) > Date.now() - MAX_AGE && /^[0-9A-Za-z.-]{1,40}$/.test(e.properties?.app_version || "") &&
       (e.properties.spotify_version === undefined || (e.event === "tagify_present" && SPOTIFY_VERSION.test(e.properties.spotify_version))) &&
       validDetails(e.event, detailsOf(e.properties)) &&
-      e.properties.$process_person_profile === false && e.properties.$geoip_disable === true && e.properties.$ip === null && (!e.properties.installation_id || (linkValid && UUID.test(e.properties.installation_id) && e.properties.installation_id === value.installationId && Date.parse(e.timestamp) <= Date.parse(value.installationExpiresAt)))).slice(-MAX_EVENTS);
-    return { schemaVersion: 2, enabled: true, events, projectToken: value.projectToken, installationId: linkValid ? value.installationId : undefined, installationExpiresAt: linkValid ? value.installationExpiresAt : undefined };
+      e.properties.$process_person_profile === false && e.properties.$geoip_disable === true && e.properties.$ip === null && (!e.properties.installation_id || (linkValid && UUID.test(e.properties.installation_id) && e.properties.installation_id === value.installationId && Date.parse(e.timestamp) <= Date.parse(value.installationExpiresAt))))
+      // Unsent events from before the switch go out under the installation ID, never the digest.
+      .map((e: Event) => e.distinct_id === distinctId ? e : { ...e, distinct_id: distinctId }).slice(-MAX_EVENTS);
+    return { schemaVersion: 2, enabled: true, events, projectToken: value.projectToken, installationId: linkValid ? value.installationId : undefined, installationExpiresAt: linkValid ? value.installationExpiresAt : undefined, distinctId, ...(continued ? { continued: true as const } : {}) };
   } catch { return { schemaVersion: 2, enabled: false, events: [] }; }
 }
 
@@ -260,7 +284,7 @@ export function setAnalyticsSharing(account: string, enabled: boolean, linkPastS
   const offer = enabled && linkPastSetup ? installationOffer() : null;
   if (!enabled) stopSharing(account);
   try {
-    localStorage.setItem(PREFIX + account, JSON.stringify({ schemaVersion: 2, enabled, events: enabled ? previous.events : [], projectToken: previous.projectToken, installationId: enabled ? previous.installationId ?? offer?.installationId : undefined, installationExpiresAt: enabled ? previous.installationExpiresAt ?? offer?.expiresAt : undefined }));
+    localStorage.setItem(PREFIX + account, JSON.stringify({ schemaVersion: 2, enabled, events: enabled ? previous.events : [], projectToken: previous.projectToken, installationId: enabled ? previous.installationId ?? offer?.installationId : undefined, installationExpiresAt: enabled ? previous.installationExpiresAt ?? offer?.expiresAt : undefined, distinctId: enabled ? previous.distinctId : undefined, continued: enabled ? previous.continued : undefined }));
   } catch { return false; }
   if (enabled) runtime.blockedAccounts!.delete(account);
   if (!enabled || !previous.enabled) {
@@ -307,10 +331,11 @@ export function recordProductEvent(account: string, event: ProductEventName, det
     const spotifyVersion = event === "tagify_present" ? spotifyReleaseVersion(spotifyVersionOf()) : undefined;
     if (spotifyVersion) properties.spotify_version = spotifyVersion;
     if (state.installationId && Date.parse(state.installationExpiresAt || "") > Date.now()) properties.installation_id = state.installationId;
+    if (state.continued && CONTINUED_EVENTS.includes(event)) properties.continued_install = true;
     if (state.projectToken !== settings.token) state.events = [];
     state.projectToken = settings.token;
     const timestamp = at !== undefined && at <= Date.now() && at > Date.now() - MAX_AGE ? new Date(at).toISOString() : new Date().toISOString();
-    state.events.push({ uuid: crypto.randomUUID(), event, timestamp, distinct_id: `tagify-account-${account}`, properties });
+    state.events.push({ uuid: crypto.randomUUID(), event, timestamp, distinct_id: state.distinctId!, properties });
     state.events = state.events.slice(-MAX_EVENTS);
     localStorage.setItem(PREFIX + account, JSON.stringify(state));
     if (event === "tagify_opened") runtime.openedDays.set(account, day);

@@ -2,11 +2,13 @@ import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
 import { webcrypto } from "node:crypto";
 import { recordProductEvent, setAnalyticsSharing, isAnalyticsSharing, flushProductEvents, canLinkInstallation, presenceRecordedToday, savedSongsBucket, taggedSongsBucket, songsBucket, spotifyReleaseVersion, recordTastePacksAdded, sortDetail } from "../productAnalytics";
 import { TASTE_PACKS } from "@tagify/community-contracts";
+import config from "../config.json";
 import { SORT_OPTIONS } from "@/constants/trackList";
 const account = "0".repeat(64);
 const key = "tagify:product-analytics:v1:" + account;
 const installationId = "ad824ac0-c441-4f56-85a7-ff1434d865bc";
 const queue = () => JSON.parse(localStorage.getItem(key) || "{}");
+const usageInstallationKey = "tagify:usage:installation:" + account;
 
 describe("automatic Tagify product analytics", () => {
   beforeEach(() => {
@@ -61,7 +63,7 @@ describe("automatic Tagify product analytics", () => {
     recordProductEvent(account, "tagging_completed");
     await flushProductEvents(account);
     const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
-    expect(body.batch[0].distinct_id).toBe("tagify-account-" + account);
+    expect(body.batch[0].distinct_id).toBe(`tagify-installation-${JSON.parse(localStorage.getItem(usageInstallationKey)!).id}`);
     expect(body.batch[0].properties).toMatchObject({ $process_person_profile: false, $geoip_disable: true, $ip: null });
     expect(JSON.stringify(body)).not.toMatch(/private-spotify-name|installation_id|\$create_alias|\$identify/);
     expect(queue().events).toEqual([]);
@@ -339,6 +341,72 @@ describe("automatic Tagify product analytics", () => {
       { taste_pack: "metal", surface: "tag_manager" },
       { taste_pack: "jazz-soul", surface: "tag_manager" },
     ]);
+  });
+  describe("who an event belongs to", () => {
+    const sentBody = (call = 0) => JSON.stringify(JSON.parse(String(vi.mocked(fetch).mock.calls[call][1]?.body)));
+    const installationOf = () => JSON.parse(localStorage.getItem(usageInstallationKey)!).id as string;
+    it("sends events under the computer's random installation ID, never the Spotify account digest", async () => {
+      recordProductEvent(account, "tagify_opened");
+      expect(await flushProductEvents(account)).toBe(true);
+      const body = JSON.parse(sentBody());
+      expect(body.batch[0].distinct_id).toBe(`tagify-installation-${installationOf()}`);
+      expect(sentBody()).not.toContain(account);
+      expect(body.batch[0].properties).not.toHaveProperty("continued_install");
+    });
+    it("uses the same ID as usage reports and keeps it across restarts", () => {
+      localStorage.setItem(usageInstallationKey, JSON.stringify({ id: "5b2d1f0e-8c3a-4e6b-9f10-2a3b4c5d6e7f", continued: false }));
+      recordProductEvent(account, "tagify_opened");
+      recordProductEvent(account, "settings_opened");
+      expect(queue().events.map((event: any) => event.distinct_id)).toEqual(Array(2).fill("tagify-installation-5b2d1f0e-8c3a-4e6b-9f10-2a3b4c5d6e7f"));
+    });
+    it("sends events queued before the switch under the installation ID, and marks the upgraded computer's opens", async () => {
+      const legacy = { uuid: webcrypto.randomUUID(), event: "tagging_completed", timestamp: new Date().toISOString(), distinct_id: "tagify-account-" + account,
+        properties: { app_version: "3.4.2", $process_person_profile: false, $geoip_disable: true, $ip: null } };
+      localStorage.setItem(key, JSON.stringify({ schemaVersion: 2, enabled: true, events: [legacy], projectToken: config.token }));
+      recordProductEvent(account, "tagify_opened");
+      recordProductEvent(account, "tagify_present");
+      recordProductEvent(account, "rating_completed");
+      expect(queue().events.map((event: any) => [event.event, event.properties.continued_install])).toEqual([
+        ["tagging_completed", undefined], ["tagify_opened", true], ["tagify_present", true], ["rating_completed", undefined],
+      ]);
+      expect(await flushProductEvents(account)).toBe(true);
+      expect(sentBody()).not.toContain(account);
+      expect(JSON.parse(sentBody()).batch.map((event: any) => event.uuid)).toContain(legacy.uuid);
+      expect(new Set(JSON.parse(sentBody()).batch.map((event: any) => event.distinct_id))).toEqual(new Set([`tagify-installation-${installationOf()}`]));
+      vi.useFakeTimers(); vi.setSystemTime(Date.now() + 86400000);
+      recordProductEvent(account, "tagify_opened");
+      expect(queue().events.at(-1).properties.continued_install).toBe(true);
+    });
+    it("never marks a new computer as continued", () => {
+      recordProductEvent(account, "tagify_opened");
+      vi.useFakeTimers(); vi.setSystemTime(Date.now() + 86400000);
+      recordProductEvent(account, "tagify_opened");
+      expect(queue().events.map((event: any) => event.properties.continued_install)).toEqual([undefined, undefined]);
+    });
+    it("drops stored events with another identity or a moved continued marker", () => {
+      localStorage.setItem(key, JSON.stringify({ schemaVersion: 2, enabled: true, events: [] }));
+      recordProductEvent(account, "tagify_opened");
+      const stored = queue();
+      const base = stored.events[0];
+      stored.events.push({ ...base, uuid: webcrypto.randomUUID(), distinct_id: "tagify-account-" + "1".repeat(64) });
+      stored.events.push({ ...base, uuid: webcrypto.randomUUID(), event: "settings_opened" });
+      stored.events.push({ ...base, uuid: webcrypto.randomUUID(), properties: { ...base.properties, continued_install: "yes" } });
+      localStorage.setItem(key, JSON.stringify(stored));
+      recordProductEvent(account, "tagging_completed");
+      expect(queue().events.map((event: any) => event.event)).toEqual(["tagify_opened", "tagging_completed"]);
+    });
+    it("keeps another Spotify account's events on its own installation ID", () => {
+      const other = "1".repeat(64);
+      recordProductEvent(account, "tagging_completed"); recordProductEvent(other, "tagging_completed");
+      const otherQueue = JSON.parse(localStorage.getItem("tagify:product-analytics:v1:" + other)!);
+      expect(otherQueue.events[0].distinct_id).not.toBe(queue().events[0].distinct_id);
+      expect(otherQueue.events[0].distinct_id).toMatch(/^tagify-installation-[0-9a-f-]{36}$/);
+    });
+    it("records nothing when the installation ID can't be stored", () => {
+      vi.mocked(localStorage.setItem).mockImplementationOnce(() => { throw new Error("disk full"); });
+      recordProductEvent(account, "tagging_completed");
+      expect(localStorage.getItem(key)).toBeNull();
+    });
   });
 });
 const detailsOf = ({ taste_pack, surface }: Record<string, unknown>) => ({ taste_pack, surface });

@@ -8,37 +8,37 @@ const result = (id: string, name: string, artists: string[], album: string | nul
 const lookup = (title: string, artists: string[], version: string | null = null, album: string | null = null) =>
   ({ requestId: "req-1", title, version, artists, album });
 
-// Spotify's answer to "Baby Tony Romera Remix Clean Bandit", 2026-10-28 (first five results).
-const baby = [
-  result("remix", "Baby - Tony Romera Remix", ["Four Tet", "Tony Romera"], "Baby Love Cry"),
-  result("single", "Baby (feat. MARINA & Luis Fonsi)", ["Clean Bandit", "MARINA", "Luis Fonsi"], "Baby (feat. MARINA & Luis Fonsi)"),
-  result("deluxe", "Baby (feat. MARINA & Luis Fonsi)", ["Clean Bandit", "MARINA", "Luis Fonsi"], "What Is Love? (Deluxe Edition)"),
+// Spotify's answer to "Darling Remy Castel Remix Bright Ferry", 2026-10-28 (first five results).
+const darling = [
+  result("remix", "Darling - Remy Castel Remix", ["Six Rooms", "Remy Castel"], "Sweet Lullaby Days"),
+  result("single", "Darling (feat. CORALIE & Mateo Rivas)", ["Bright Ferry", "CORALIE", "Mateo Rivas"], "Darling (feat. CORALIE & Mateo Rivas)"),
+  result("deluxe", "Darling (feat. CORALIE & Mateo Rivas)", ["Bright Ferry", "CORALIE", "Mateo Rivas"], "What Is Home? (Deluxe Edition)"),
   result("gunlean", "Gun Lean Remix", ["Russ Millions", "Ms Banks"]),
   result("live", "Max Styler - Live at Portola Music Festival", ["Max Styler"]),
 ];
 
 describe("Now playing lookup matching", () => {
   it("a remix is never the original, and the original is never the remix", () => {
-    expect(pickSameSong(lookup("Baby", ["Four Tet"]), baby)).toBeNull();
-    expect(pickSameSong(lookup("Baby", ["Four Tet"], "Tony Romera Remix"), baby)).toBe(baby[0].id);
-    expect(pickSameSong(lookup("Baby - Tony Romera Remix", ["Four Tet"]), baby)).toBe(baby[0].id);
-    expect(pickSameSong(lookup("Baby", ["Clean Bandit"], "Tony Romera Remix"), baby)).toBeNull();
+    expect(pickSameSong(lookup("Darling", ["Six Rooms"]), darling)).toBeNull();
+    expect(pickSameSong(lookup("Darling", ["Six Rooms"], "Remy Castel Remix"), darling)).toBe(darling[0].id);
+    expect(pickSameSong(lookup("Darling - Remy Castel Remix", ["Six Rooms"]), darling)).toBe(darling[0].id);
+    expect(pickSameSong(lookup("Darling", ["Bright Ferry"], "Remy Castel Remix"), darling)).toBeNull();
   });
 
   it("featured artists and remasters name the same recording", () => {
-    expect(pickSameSong(lookup("Baby", ["Clean Bandit"]), baby)).toBe(baby[1].id);
-    expect(pickSameSong(lookup("Baby", ["Clean Bandit"], "Remastered 2011"), baby)).toBe(baby[1].id);
+    expect(pickSameSong(lookup("Darling", ["Bright Ferry"]), darling)).toBe(darling[1].id);
+    expect(pickSameSong(lookup("Darling", ["Bright Ferry"], "Remastered 2011"), darling)).toBe(darling[1].id);
     expect(pickSameSong(lookup("Song", ["Band"]), [result("x", "Song - 2011 Remaster", ["Band"])])).toBe("x".padEnd(22, "0"));
   });
 
   it("needs an artist in common, and splits a lookup's joined artists", () => {
-    expect(pickSameSong(lookup("Baby", ["Someone Else"]), baby)).toBeNull();
-    expect(pickSameSong(lookup("Baby", ["Clean Bandit & MARINA"]), baby)).toBe(baby[1].id);
-    expect(pickSameSong(lookup("Baby", ["The Clean Bandit"]), baby)).toBe(baby[1].id);
+    expect(pickSameSong(lookup("Darling", ["Someone Else"]), darling)).toBeNull();
+    expect(pickSameSong(lookup("Darling", ["Bright Ferry & CORALIE"]), darling)).toBe(darling[1].id);
+    expect(pickSameSong(lookup("Darling", ["The Bright Ferry"]), darling)).toBe(darling[1].id);
   });
 
   it("prefers the title written the same, then the lookup's album, then a playable song", () => {
-    expect(pickSameSong(lookup("Baby", ["Clean Bandit"], null, "What Is Love? (Deluxe Edition)"), baby)).toBe(baby[2].id);
+    expect(pickSameSong(lookup("Darling", ["Bright Ferry"], null, "What Is Home? (Deluxe Edition)"), darling)).toBe(darling[2].id);
     const written = [result("feat", "Song (feat. X)", ["Band"]), result("plain", "Song", ["Band"])];
     expect(pickSameSong(lookup("Song", ["Band"]), written)).toBe(written[1].id);
     const playable = [result("blocked", "Song", ["Band"], null, false), result("open", "Song", ["Band"])];
@@ -54,11 +54,11 @@ describe("Now playing lookup matching", () => {
   });
 
   it("writes the version once and searches for title, version and first artist", () => {
-    expect(lookupTitle({ title: "Baby", version: "Tony Romera Remix" })).toBe("Baby (Tony Romera Remix)");
-    expect(lookupTitle({ title: "Baby - Tony Romera Remix", version: "tony romera remix" })).toBe("Baby - Tony Romera Remix");
-    expect(lookupTitle({ title: "baby tony romera remix", version: "tony romera remix" })).toBe("baby tony romera remix");
-    expect(lookupTitle({ title: "Baby", version: null })).toBe("Baby");
-    expect(lookupSearchTerm({ title: "Baby (feat. MARINA)", version: "Tony Romera Remix", artists: ["Four Tet", "Tony Romera"] }))
-      .toBe("Baby Tony Romera Remix Four Tet");
+    expect(lookupTitle({ title: "Darling", version: "Remy Castel Remix" })).toBe("Darling (Remy Castel Remix)");
+    expect(lookupTitle({ title: "Darling - Remy Castel Remix", version: "remy castel remix" })).toBe("Darling - Remy Castel Remix");
+    expect(lookupTitle({ title: "darling remy castel remix", version: "remy castel remix" })).toBe("darling remy castel remix");
+    expect(lookupTitle({ title: "Darling", version: null })).toBe("Darling");
+    expect(lookupSearchTerm({ title: "Darling (feat. CORALIE)", version: "Remy Castel Remix", artists: ["Six Rooms", "Remy Castel"] }))
+      .toBe("Darling Remy Castel Remix Six Rooms");
   });
 });

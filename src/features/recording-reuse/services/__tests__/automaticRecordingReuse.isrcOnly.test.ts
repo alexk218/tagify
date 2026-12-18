@@ -22,14 +22,14 @@ beforeEach(async () => {
   localStorage.setItem("tagify:sync:account-id", "isrc-only-test");
   vi.stubGlobal("indexedDB", new IDBFactory());
   await indexedDBStorage.saveAll({ ...defaultTagData, tracks: {
-    [japanese]: { rating: 4, energy: 6, bpm: null, tagIds: tags, name: "夜に駆ける", recordingIdentity: identity("夜に駆ける"), dateModified: 20 },
+    [japanese]: { rating: 4, energy: 6, bpm: null, tagIds: tags, name: "朝に歩く", recordingIdentity: identity("朝に歩く"), dateModified: 20 },
   } });
 });
 afterEach(() => { indexedDBStorage.resetConnection(); localStorage.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 it("links a viewed song whose title matches nothing to the saved song with its ISRC, with one background lookup", async () => {
-  const lookup = vi.spyOn(spotifyApiService, "getRecordingIdentity").mockResolvedValue(identity("Yoru ni Kakeru"));
-  await checkAutomaticRecordingReuse({ uri: romanized, name: "Yoru ni Kakeru" }, (await indexedDBStorage.loadAllStrict()).tracks, async () => undefined);
+  const lookup = vi.spyOn(spotifyApiService, "getRecordingIdentity").mockResolvedValue(identity("Asa ni Aruku"));
+  await checkAutomaticRecordingReuse({ uri: romanized, name: "Asa ni Aruku" }, (await indexedDBStorage.loadAllStrict()).tracks, async () => undefined);
   expect(lookup).toHaveBeenCalledTimes(1);
   expect(lookup).toHaveBeenCalledWith(romanized, undefined, expect.objectContaining({ priority: "background" }));
   const linked = (await indexedDBStorage.loadAllStrict()).tracks;
@@ -40,10 +40,10 @@ it("links a viewed song whose title matches nothing to the saved song with its I
 });
 
 it("saves the looked-up identity on a saved song, so the library check pairs it by ISRC", async () => {
-  await indexedDBStorage.saveTrack(romanized, { rating: 0, energy: 0, bpm: null, tagIds: [], name: "Yoru ni Kakeru", dateModified: 30 });
-  vi.spyOn(spotifyApiService, "getRecordingIdentity").mockResolvedValue(identity("Yoru ni Kakeru"));
+  await indexedDBStorage.saveTrack(romanized, { rating: 0, energy: 0, bpm: null, tagIds: [], name: "Asa ni Aruku", dateModified: 30 });
+  vi.spyOn(spotifyApiService, "getRecordingIdentity").mockResolvedValue(identity("Asa ni Aruku"));
   const onChanged = vi.fn(async () => undefined);
-  await checkAutomaticRecordingReuse({ uri: romanized, name: "Yoru ni Kakeru" }, (await indexedDBStorage.loadAllStrict()).tracks, onChanged);
+  await checkAutomaticRecordingReuse({ uri: romanized, name: "Asa ni Aruku" }, (await indexedDBStorage.loadAllStrict()).tracks, onChanged);
   const saved = (await indexedDBStorage.loadAllStrict()).tracks;
   expect(saved[romanized].recordingIdentity).toMatchObject({ isrc: "JPE561200583" });
   expect(saved[romanized].dateModified).toBe(30);
@@ -53,14 +53,14 @@ it("saves the looked-up identity on a saved song, so the library check pairs it 
 });
 
 it("saves identities from Community's song release reads on saved songs only, without changing dateModified", async () => {
-  await indexedDBStorage.saveTrack(romanized, { rating: 0, energy: 0, bpm: null, tagIds: [], name: "Yoru ni Kakeru", dateModified: 30 });
+  await indexedDBStorage.saveTrack(romanized, { rating: 0, energy: 0, bpm: null, tagIds: [], name: "Asa ni Aruku", dateModified: 30 });
   const updated = vi.fn();
   window.addEventListener(TAG_DATA_UPDATED_EVENT, updated);
   try {
     const unsaved = "spotify:track:39vBNPpuGv5U6MlNMa346j";
-    await communitySongReleaseSources().rememberIdentities!({ [romanized]: identity("Yoru ni Kakeru"), [unsaved]: identity("Other") });
+    await communitySongReleaseSources().rememberIdentities!({ [romanized]: identity("Asa ni Aruku"), [unsaved]: identity("Other") });
     const saved = (await indexedDBStorage.loadAllStrict()).tracks;
-    expect(saved[romanized]).toMatchObject({ dateModified: 30, rating: 0, tagIds: [], recordingIdentity: identity("Yoru ni Kakeru") });
+    expect(saved[romanized]).toMatchObject({ dateModified: 30, rating: 0, tagIds: [], recordingIdentity: identity("Asa ni Aruku") });
     expect(saved[unsaved]).toBeUndefined();
     expect(updated).toHaveBeenCalledTimes(1);
     // The library check now finds the pair by ISRC and can link it without any request.
@@ -68,13 +68,13 @@ it("saves identities from Community's song release reads on saved songs only, wi
 
     // A song that already has an identity keeps it, and nothing new means no reload.
     await communitySongReleaseSources().rememberIdentities!({ [japanese]: identity("Changed") });
-    expect((await indexedDBStorage.getTrack(japanese))!.recordingIdentity!.name).toBe("夜に駆ける");
+    expect((await indexedDBStorage.getTrack(japanese))!.recordingIdentity!.name).toBe("朝に歩く");
     expect(updated).toHaveBeenCalledTimes(1);
   } finally { window.removeEventListener(TAG_DATA_UPDATED_EVENT, updated); }
 });
 
 it("doesn't save identities into an account that was switched away from", async () => {
-  await indexedDBStorage.saveTrack(romanized, { rating: 0, energy: 0, bpm: null, tagIds: [], name: "Yoru ni Kakeru", dateModified: 30 });
-  await communitySongReleaseSources("another-account").rememberIdentities!({ [romanized]: identity("Yoru ni Kakeru") });
+  await indexedDBStorage.saveTrack(romanized, { rating: 0, energy: 0, bpm: null, tagIds: [], name: "Asa ni Aruku", dateModified: 30 });
+  await communitySongReleaseSources("another-account").rememberIdentities!({ [romanized]: identity("Asa ni Aruku") });
   expect((await indexedDBStorage.getTrack(romanized))!.recordingIdentity).toBeUndefined();
 });

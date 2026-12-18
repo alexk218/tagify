@@ -8,7 +8,6 @@ import type { CommunitySharing } from "./useCommunitySharing";
 import type { TagTaxonomy, TrackData } from "@/types/tagData";
 import { getDesktopSyncConfiguration, type DesktopSyncConfiguration } from "@/services/sync/SyncLocalState";
 import { IPHONE_APP_URL } from "@/features/phone-app/phoneAppLinks";
-import { clearRecoveryUnavailable } from "@/services/sync/SyncInstallRecovery";
 import { syncRuntime } from "@/services/sync/SyncRuntime";
 import { Portal } from "@/components/ui";
 // eslint-disable-next-line css-modules/no-unused-class -- shared with the sync and library-review dialogs
@@ -90,9 +89,7 @@ export function CommunityOnboardingModal({
   }, []);
 
   useEffect(() => {
-    // Opening the connection screen re-enables automatic reconnection checks on the next start.
     if (!getDesktopSyncConfiguration()) {
-      clearRecoveryUnavailable();
       recordCommunitySetupOpened(entry);
     }
   }, [entry]);

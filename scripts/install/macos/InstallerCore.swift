@@ -175,7 +175,7 @@ struct SpotifyUpdateState: Codable {
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
         }
         guard info.st_mode & S_IFMT == S_IFDIR else {
-            throw InstallerFailure(message: "Spotify's update folder couldn't be used. Reinstall Spotify, then try again.")
+            throw InstallerFailure(message: "Spotify's update settings couldn't be changed. Reinstall Spotify from spotify.com/download, then try again.")
         }
         return info.st_flags
     }
@@ -208,19 +208,19 @@ struct SpotifyUpdateState: Codable {
     }
 
     static func verifyBlocked(_ directory: URL) throws {
-        guard try isBlocked(directory) else { throw InstallerFailure(message: "Spotify updates couldn't be blocked. Try again.") }
+        guard try isBlocked(directory) else { throw InstallerFailure(message: "Spotify updates couldn't be turned off. Choose Try again, or uncheck Block Spotify updates.") }
         let probe = directory.appendingPathComponent("tagify-check-\(UUID().uuidString)")
         let fd = Darwin.open(probe.path, O_CREAT | O_EXCL | O_WRONLY, 0o600)
         if fd >= 0 {
             Darwin.close(fd)
             try? FileManager.default.removeItem(at: probe)
-            throw InstallerFailure(message: "Spotify's update folder is still writable. Try again.")
+            throw InstallerFailure(message: "Spotify updates couldn't be turned off. Choose Try again, or uncheck Block Spotify updates.")
         }
         guard errno == EPERM || errno == EACCES else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
         let moved = directory.deletingLastPathComponent().appendingPathComponent("tagify-check-\(UUID().uuidString)")
         if Darwin.rename(directory.path, moved.path) == 0 {
             guard Darwin.rename(moved.path, directory.path) == 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
-            throw InstallerFailure(message: "Spotify's update folder can still be replaced. Try again.")
+            throw InstallerFailure(message: "Spotify updates couldn't be turned off. Choose Try again, or uncheck Block Spotify updates.")
         }
         guard errno == EPERM || errno == EACCES else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
     }
@@ -277,13 +277,13 @@ final class InstallSnapshot {
         guard !entries.isEmpty, entries.allSatisfy({ entry in
             allowedPaths.contains(where: { $0.standardizedFileURL.path == entry.original.standardizedFileURL.path }) && entry.saved.deletingLastPathComponent().standardizedFileURL.path == directory.standardizedFileURL.path &&
             Int(entry.saved.lastPathComponent) != nil
-        }) else { throw InstallerFailure(message: "Your saved setup couldn't be restored automatically. View details for help.") }
+        }) else { throw InstallerFailure(message: "Your saved setup couldn't be put back automatically. Ask on Discord and we'll help.") }
     }
 
     func validate() throws {
         for entry in entries where entry.existed {
             guard let fingerprint = entry.fingerprint, try InstallerFiles.hash(entry.saved) == fingerprint else {
-                throw InstallerFailure(message: "Your saved setup couldn't be verified. Your current files have been left in place. View details for help.")
+                throw InstallerFailure(message: "Your saved setup couldn't be verified. Your current files have been left in place. Ask on Discord and we'll help.")
             }
         }
     }
@@ -363,7 +363,7 @@ final class TagifyInstaller {
         for path in paths.protectedPaths where InstallerFiles.exists(path) {
             if try files.attributesOfItem(atPath: path.path)[.type] as? FileAttributeType == .typeSymbolicLink {
                 writeLog("Cannot safely snapshot a linked installation target: \(path.path)")
-                throw InstallerFailure(message: "Your setup uses a linked folder or file that can't be safely backed up. Nothing has changed. View details for help.")
+                throw InstallerFailure(message: "Your setup uses a linked folder or file that can't be safely saved. Nothing has changed. Ask on Discord and we'll help.")
             }
         }
         guard paths.config.path.hasPrefix("/"), paths.state.path.hasPrefix("/") else {
@@ -428,7 +428,7 @@ final class TagifyInstaller {
         if Self.needsSpotifyReinstall(result.output) {
             throw InstallerFailure(message: Self.spotifyReinstallMessage, reason: "spotify_reinstall_required")
         }
-        throw InstallerFailure(message: "Spotify couldn't be updated. Check that Spotify is closed and try again. If this continues, Spotify may need a newer Spicetify update.")
+        throw InstallerFailure(message: "Tagify couldn't be added to this version of Spotify. Choose Try again. If it still fails, Spotify may have just updated: ask on Discord and we'll help.")
     }
 
     // Spicetify can't back up Spotify once another tool or an earlier setup changed its app files
@@ -442,8 +442,8 @@ final class TagifyInstaller {
 
     private func setSpotifyUpdates(blocked: Bool) throws {
         let failure = blocked
-            ? "Spotify updates couldn't be blocked. Uncheck Block Spotify updates and try again."
-            : "Spotify updates couldn't be enabled. Open the installation log for help, then try again."
+            ? "Spotify updates couldn't be turned off, so nothing was changed. Uncheck Block Spotify updates to continue, or choose Try again."
+            : "Spotify updates couldn't be turned back on. Choose Try again, or ask on Discord and we'll help."
         do {
             try run(paths.binary.path, ["--no-restart", "spotify-updates", blocked ? "block" : "unblock"], failure: failure)
             // On macOS the CLI ignores mkdir/chflags failures and can still exit successfully.
@@ -500,7 +500,7 @@ final class TagifyInstaller {
                     try changeUpdateFlags(paths.spotifyUpdates, flags & ~UInt32(UF_IMMUTABLE))
                 }
                 guard ((try SpotifyUpdateState.directoryFlags(paths.spotifyUpdates)) ?? 0) & UInt32(UF_IMMUTABLE) == 0 else {
-                    throw InstallerFailure(message: "Spotify updates are still blocked. View details for help, then try again.")
+                    throw InstallerFailure(message: "Spotify updates are still turned off. Choose Try again, or ask on Discord and we'll help.")
                 }
             }
             journal.status = .committed
@@ -516,7 +516,7 @@ final class TagifyInstaller {
             }
             catch {
                 writeLog("Update setting restore failed: \(error)")
-                throw InstallerFailure(message: "The update setting couldn't be restored. View details for help, then try again.")
+                throw InstallerFailure(message: "The update setting couldn't be put back. Choose Try again, or ask on Discord and we'll help.")
             }
             throw error
         }
@@ -546,7 +546,7 @@ final class TagifyInstaller {
             guard record.spotify.standardizedFileURL.path == paths.spotify.standardizedFileURL.path,
                   record.updateState.directory.standardizedFileURL.path == paths.spotifyUpdates.standardizedFileURL.path,
                   record.updateState.pendingDirectory == nil || record.updateState.pendingDirectory?.standardizedFileURL.path == backup.appendingPathComponent("pending-spotify-update").standardizedFileURL.path else {
-                throw InstallerFailure(message: "Choose the Spotify copy used by your interrupted setup, then try restoring again. View details for help.")
+                throw InstallerFailure(message: "Choose the Spotify copy used by your interrupted setup, then choose Try again.")
             }
             // A crash may remove the managed CLI before its replacement arrives. Discovery
             // can then find Homebrew; the original private runtime is still a valid restore target.
@@ -612,7 +612,7 @@ final class TagifyInstaller {
             try requireNoPendingRecovery()
             pruneBackups()
             try InstallerDiskSpace.check(try InstallerDiskSpace.installationNeeds(paths: paths, tagifyBytes: 0, spiceBytes: 0) + [.init(path: work, bytes: InstallerDiskSpace.reserve)], volume: diskVolume)
-            progress(1, "Preparing verified installation files")
+            progress(1, "Downloading Tagify")
             let installed = SetupStatus.inspect(paths: paths, command: { executable, args, _ in try self.command(executable, args, self.environment) })
             if paths.spicetifySource != .manager {
                 guard installed.spicetifyVersion != nil,
@@ -624,7 +624,7 @@ final class TagifyInstaller {
             }
             let installedTagify = installed.tagifyVersion.flatMap(InstalledVersion.init)
             if InstallerFiles.exists(paths.tagify.appendingPathComponent("package.json")), installedTagify == nil {
-                throw InstallerFailure(message: "Your installed Tagify version couldn't be identified. Nothing has changed. View details for help before replacing it.")
+                throw InstallerFailure(message: "Your installed Tagify version couldn't be identified. Nothing has changed. Ask on Discord before replacing it.")
             }
             var tagifyRelease: Release?
             // An update replaces an installed beta only when the stable release is newer (checked below).
@@ -649,7 +649,7 @@ final class TagifyInstaller {
                 }
                 guard let selected = tagifyRelease, let target = InstalledVersion(selected.tag_name),
                       !keepTagify || target == installedTagify else {
-                    throw InstallerFailure(message: "The repair download doesn't match your installed version. Nothing has changed. View details for help.")
+                    throw InstallerFailure(message: "The repair download doesn't match your installed version. Nothing has changed. Ask on Discord and we'll help.")
                 }
                 let folder = try unpack(selected.asset(repository: "alexk218/tagify", architecture: architecture, allowPrerelease: keepTagify), label: "tagify-download")
                 appFolder = files.fileExists(atPath: folder.appendingPathComponent("tagify").path) ? folder.appendingPathComponent("tagify") : folder
@@ -693,7 +693,7 @@ final class TagifyInstaller {
             }
             writeLog("Plan: Tagify \(installed.tagifyVersion ?? "not installed") → \(version); Spicetify \(installed.spicetifyVersion ?? "not installed") → \(spiceVersion).")
             try InstallerDiskSpace.check(try InstallerDiskSpace.installationNeeds(paths: paths, tagifyBytes: InstallerDiskSpace.size(appFolder), spiceBytes: spiceFolder.map { try InstallerDiskSpace.size($0) } ?? 0), volume: diskVolume)
-            progress(2, "Saving your current setup")
+            progress(2, "Saving a copy of your current setup, so it can be put back if anything goes wrong")
             let backup = paths.backups.appendingPathComponent("setup-\(UUID().uuidString)")
             try files.createDirectory(at: backup, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             backupURL = backup
@@ -703,6 +703,7 @@ final class TagifyInstaller {
             journal = InstallJournal(spotify: paths.spotify, updateState: updateState)
             try journal!.save(in: backup)
             if blockSpotifyUpdates { try updateState.prepareForBlock() }
+            progress(2, "Closing Spotify for a moment")
             try closeSpotify()
             let enumerator = files.enumerator(at: paths.resources, includingPropertiesForKeys: nil)
             let writable = files.isWritableFile(atPath: paths.resources.path) && (enumerator?.allObjects as? [URL] ?? []).allSatisfy { files.isWritableFile(atPath: $0.path) }
@@ -711,15 +712,15 @@ final class TagifyInstaller {
             journal!.hasSnapshot = true
             try journal!.save(in: backup)
             writeLog("Backup: \(backup.path)")
-            progress(3, "Setting up Spicetify")
+            progress(3, "Adding Spicetify so Spotify can run Tagify")
             if let source = spiceFolder {
                 try SpicetifyDistribution.install(from: source, to: paths.binary.deletingLastPathComponent(), log: writeLog)
             }
-            let reported = try run(paths.binary.path, ["-v"], failure: "Spicetify couldn't start on this Mac. Try again.")
+            let reported = try run(paths.binary.path, ["-v"], failure: "Spicetify couldn't start on this Mac. Choose Try again, or ask on Discord and we'll help.")
             guard InstalledVersion(reported) == InstalledVersion(spiceVersion) else {
-                throw InstallerFailure(message: "Spicetify couldn't be verified. Try again.", reason: "spicetify_verification")
+                throw InstallerFailure(message: "Spicetify didn't start after it was added. Choose Try again, or ask on Discord and we'll help.", reason: "spicetify_verification")
             }
-            progress(4, "Installing Tagify")
+            progress(4, "Putting Tagify into Spotify")
             try bootstrap(appFolder)
             try files.createDirectory(at: paths.tagify.deletingLastPathComponent(), withIntermediateDirectories: true)
             if files.fileExists(atPath: paths.tagify.path) { try files.removeItem(at: paths.tagify) }
@@ -728,17 +729,9 @@ final class TagifyInstaller {
             prepareAnalyticsHandoff(paths.tagify)
             try spice(["config", "spotify_path", paths.resources.path, "prefs_path", paths.prefs.path])
             try spice(["config", "custom_apps", "tagify"])
-            progress(5, "Checking Tagify in Spotify")
-            // backup handles first installs and Spotify updates; existing installs also need fresh preprocessing
-            // after a CLI update. Restore only when the backup matches the installed Spotify version.
-            let configText = (try? String(contentsOf: paths.config.appendingPathComponent("config-xpui.ini"), encoding: .utf8)) ?? ""
-            let backupVersion = Self.iniValue(configText, section: "Backup", key: "version")
-            let spotifyVersion = Self.iniValue((try? String(contentsOf: paths.prefs, encoding: .utf8)) ?? "", section: nil, key: "app.last-launched-version")?.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
-            if let backupVersion = backupVersion, !backupVersion.isEmpty, backupVersion == spotifyVersion,
-               [paths.state.appendingPathComponent("Backup/xpui.spa"), paths.state.appendingPathComponent("xpui.spa")].contains(where: { files.fileExists(atPath: $0.path) }) {
-                try spice(["restore", "backup", "apply"])
-            } else { try spice(["backup", "apply"]) }
-            progress(5, blockSpotifyUpdates ? "Blocking Spotify updates" : "Allowing Spotify updates")
+            progress(5, "Checking Tagify shows up in Spotify")
+            try applyCustomizations()
+            progress(5, blockSpotifyUpdates ? "Turning off Spotify updates" : "Turning Spotify updates back on")
             if blockSpotifyUpdates { try setSpotifyUpdates(blocked: true) }
             else {
                 // Choosing not to block updates must never stop setup. A block that stays only delays
@@ -750,7 +743,7 @@ final class TagifyInstaller {
             guard verified.ready, verified.tagifyVersion == version,
                   InstalledVersion(verified.spicetifyVersion ?? "") == InstalledVersion(spiceVersion),
                   !blockSpotifyUpdates || verified.updatesBlocked == true else {
-                throw InstallerFailure(message: "Tagify couldn't be confirmed in Spotify. Your previous setup will be restored. Try again.", reason: "verification")
+                throw InstallerFailure(message: "Setup finished, but Tagify didn't show up in Spotify. Your previous setup was put back. Choose Try again.", reason: "verification")
             }
             journal!.status = .committed
             try journal!.save(in: backup)
@@ -768,7 +761,7 @@ final class TagifyInstaller {
                 do { try updateSnapshot?.restore() }
                 catch { restoreFailed = true; writeLog("Update setting restore failed: \(error)") }
                 if restoreFailed {
-                    throw InstallerFailure(message: "Setup stopped, and your previous setup couldn't be fully restored. Open the installation log for help. Your saved copy is available in Installer Backups.", reason: "rollback")
+                    throw InstallerFailure(message: "Setup stopped before your previous setup was fully put back. Choose Try again to finish putting it back. If that doesn't work, ask on Discord and we'll help.", reason: "rollback")
                 }
                 if var record = journal, let backup = backupURL {
                     record.status = .restored
@@ -777,7 +770,136 @@ final class TagifyInstaller {
                 writeLog("Previous setup restored.")
             }
             if let failure = error as? InstallerFailure { throw failure }
-            throw InstallerFailure(message: "Setup couldn't finish. Check your connection and available disk space, then try again. Open the log if you need help.", reason: InstallerAnalyticsFailure.reason(error))
+            throw InstallerFailure(message: "Setup didn't finish, and your Spotify was put back how it was. Check your internet and free disk space, then choose Try again, or ask on Discord and we'll take a look.", reason: InstallerAnalyticsFailure.reason(error))
+        }
+    }
+
+    // backup handles first installs and Spotify updates; existing installs also need fresh preprocessing
+    // after a CLI update. Restore only when the backup matches the installed Spotify version.
+    private func applyCustomizations() throws {
+        let configText = (try? String(contentsOf: paths.config.appendingPathComponent("config-xpui.ini"), encoding: .utf8)) ?? ""
+        let backupVersion = Self.iniValue(configText, section: "Backup", key: "version")
+        let spotifyVersion = Self.iniValue((try? String(contentsOf: paths.prefs, encoding: .utf8)) ?? "", section: nil, key: "app.last-launched-version")?.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+        if let backupVersion = backupVersion, !backupVersion.isEmpty, backupVersion == spotifyVersion,
+           [paths.state.appendingPathComponent("Backup/xpui.spa"), paths.state.appendingPathComponent("xpui.spa")].contains(where: { files.fileExists(atPath: $0.path) }) {
+            try spice(["restore", "backup", "apply"])
+        } else { try spice(["backup", "apply"]) }
+    }
+
+    /// What Remove Tagify will do. Spotify goes back to its original files, and the manager's own
+    /// Spicetify copy goes, only when that copy came from Tagify Manager and nothing else uses it.
+    struct RemovalPlan: Equatable {
+        let restoreSpotify: Bool
+        var keepsOtherCustomizations: Bool { !restoreSpotify }
+    }
+
+    static func removalPlan(paths: InstallerPaths) -> RemovalPlan {
+        let config = (try? String(contentsOf: paths.config.appendingPathComponent("config-xpui.ini"), encoding: .utf8)) ?? ""
+        func list(_ section: String, _ key: String) -> [String] {
+            (iniValue(config, section: section, key: key) ?? "").split(separator: "|")
+                .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        }
+        let otherApps = list("AdditionalOptions", "custom_apps").filter { $0 != "tagify" }
+        let extensions = list("AdditionalOptions", "extensions")
+        let theme = iniValue(config, section: "Setting", key: "current_theme") ?? ""
+        let usesTheme = !theme.isEmpty && theme != "SpicetifyDefault"
+        return RemovalPlan(restoreSpotify: paths.spicetifySource == .manager && otherApps.isEmpty && extensions.isEmpty && !usesTheme)
+    }
+
+    static let removalFailureMessage = "Tagify couldn't be removed, so your setup was left as it was. Choose Try again, or ask on Discord and we'll help."
+
+    @discardableResult
+    func uninstall() throws -> RemovalPlan {
+        var snapshot: InstallSnapshot?
+        var updateSnapshot: SpotifyUpdateState?
+        var journal: InstallJournal?
+        var lock: Int32 = -1
+        defer { if lock >= 0 { flock(lock, LOCK_UN); Darwin.close(lock) } }
+        guard getuid() != 0 else { throw InstallerFailure(message: "Open Tagify Manager from Finder using your own Mac account.") }
+        guard InstallerDiscovery.spotifyApp(paths.spotify) else {
+            throw InstallerFailure(message: "Choose the Spotify desktop app that has Tagify, then try again.", reason: "spotify_missing")
+        }
+        guard (try paths.spotify.resourceValues(forKeys: [.volumeIsReadOnlyKey])).volumeIsReadOnly != true else {
+            throw InstallerFailure(message: "This copy of Spotify is on a read-only drive, so it doesn't have Tagify. Choose the copy in Applications.", reason: "read_only")
+        }
+        try files.createDirectory(at: paths.backups, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        lock = Darwin.open(paths.backups.appendingPathComponent(".install.lock").path, O_CREAT | O_RDWR, 0o600)
+        guard lock >= 0, flock(lock, LOCK_EX | LOCK_NB) == 0 else {
+            throw InstallerFailure(message: "Another Tagify installation is running. Wait for it to finish and try again.", reason: "busy")
+        }
+        try requireNoPendingRecovery()
+        pruneBackups()
+        let plan = Self.removalPlan(paths: paths)
+        writeLog("Remove plan: \(plan.restoreSpotify ? "restore Spotify and remove the manager's Spicetify" : "remove Tagify and keep Spicetify with its other customizations").")
+        do {
+            progress(0, "Checking Spotify")
+            try InstallerDiskSpace.check(try InstallerDiskSpace.installationNeeds(paths: paths, tagifyBytes: 0, spiceBytes: 0), volume: diskVolume)
+            progress(2, "Saving a copy of your current setup")
+            let backup = paths.backups.appendingPathComponent("setup-\(UUID().uuidString)")
+            try files.createDirectory(at: backup, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            backupURL = backup
+            let updateState = try SpotifyUpdateState(directory: paths.spotifyUpdates, backup: backup)
+            updateSnapshot = updateState
+            try InstallerFiles.save(updateState, to: backup.appendingPathComponent("spotify-updates.json"))
+            journal = InstallJournal(spotify: paths.spotify, updateState: updateState)
+            try journal!.save(in: backup)
+            progress(2, "Closing Spotify for a moment")
+            try closeSpotify()
+            let enumerator = files.enumerator(at: paths.resources, includingPropertiesForKeys: nil)
+            let writable = files.isWritableFile(atPath: paths.resources.path) && (enumerator?.allObjects as? [URL] ?? []).allSatisfy { files.isWritableFile(atPath: $0.path) }
+            if !writable { try authorizeSpotify(paths.resources) }
+            snapshot = try InstallSnapshot(directory: backup, paths: paths.protectedPaths)
+            journal!.hasSnapshot = true
+            try journal!.save(in: backup)
+            writeLog("Backup: \(backup.path)")
+            progress(3, "Taking Tagify out of Spotify")
+            let canRunSpicetify = files.isExecutableFile(atPath: paths.binary.path)
+            if canRunSpicetify { try spice(["config", "custom_apps", "tagify-"]) }
+            if InstallerFiles.exists(paths.tagify) { try files.removeItem(at: paths.tagify) }
+            if plan.restoreSpotify {
+                if canRunSpicetify { try spice(["restore"]) }
+                // Only the manager's private copy: never Homebrew's or another installer's Spicetify.
+                let managed = paths.binary.deletingLastPathComponent()
+                if paths.spicetifySource == .manager, managed.standardizedFileURL.path == paths.home.appendingPathComponent(".spicetify").standardizedFileURL.path, InstallerFiles.exists(managed) {
+                    try files.removeItem(at: managed)
+                }
+            } else if canRunSpicetify {
+                try applyCustomizations()
+            }
+            progress(5, "Turning Spotify updates back on")
+            if let flags = try SpotifyUpdateState.directoryFlags(paths.spotifyUpdates), flags & UInt32(UF_IMMUTABLE) != 0 {
+                try changeUpdateFlags(paths.spotifyUpdates, flags & ~UInt32(UF_IMMUTABLE))
+            }
+            let after = SetupStatus.inspect(paths: paths, command: { executable, args, _ in try self.command(executable, args, self.environment) })
+            let config = (try? String(contentsOf: paths.config.appendingPathComponent("config-xpui.ini"), encoding: .utf8)) ?? ""
+            let stillListed = Self.iniValue(config, section: "AdditionalOptions", key: "custom_apps")?.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.contains("tagify") == true
+            guard after.tagifyVersion == nil, !after.tagifyApplied, !stillListed || plan.restoreSpotify, after.updateFolderLocked != true,
+                  !plan.restoreSpotify || !files.isExecutableFile(atPath: paths.home.appendingPathComponent(".spicetify/spicetify").path) else {
+                throw InstallerFailure(message: Self.removalFailureMessage, reason: "verification")
+            }
+            journal!.status = .committed
+            try journal!.save(in: backup)
+            pruneBackups()
+            writeLog("RESULT: REMOVED.")
+            progress(6, "Tagify is removed")
+            return plan
+        } catch {
+            writeLog("RESULT: REMOVE FAILED. \(error)")
+            var restoreFailed = false
+            if snapshot != nil || updateSnapshot != nil {
+                progress(5, "Putting your setup back")
+                do { try snapshot?.restore() } catch { restoreFailed = true; writeLog("Restore failed: \(error)") }
+                do { try updateSnapshot?.restore() } catch { restoreFailed = true; writeLog("Update setting restore failed: \(error)") }
+                if !restoreFailed, var record = journal, let backup = backupURL {
+                    record.status = .restored
+                    try? record.save(in: backup)
+                }
+            }
+            if restoreFailed {
+                throw InstallerFailure(message: "Tagify couldn't be removed, and your previous setup couldn't be fully put back. Choose Restore previous setup, or ask on Discord and we'll help.", reason: "rollback")
+            }
+            if let failure = error as? InstallerFailure, failure.reason == "spotify_running" || failure.reason == "cancelled" || failure.reason == "permission" || failure.reason == "disk_space" { throw failure }
+            throw InstallerFailure(message: Self.removalFailureMessage, reason: (error as? InstallerFailure)?.reason ?? InstallerAnalyticsFailure.reason(error))
         }
     }
 

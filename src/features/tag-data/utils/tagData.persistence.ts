@@ -27,10 +27,25 @@ function removedRecord<T extends TrackData | PlaylistData | ArtistData>(
   return !kept || isEmpty(kept) ? null : kept;
 }
 
+/** What one save wrote. */
+export interface SavedTagDataDiff {
+  /**
+   * Every song the save wrote, exactly as saved (null when removed or
+   * already gone), including linked releases that changed with the edited songs.
+   */
+  tracks: Record<string, TrackData | null>;
+  /** Whether tags and folders, playlists, albums or artists were saved too. */
+  otherRecords: boolean;
+}
+
+/**
+ * Saves the changes between two copies of the library. Resolves with what was
+ * written, or false when any part could not be saved.
+ */
 export async function persistTagDataDiff(
   previouslyPersisted: TagDataStructure | null,
   dataToSave: TagDataStructure,
-): Promise<boolean> {
+): Promise<SavedTagDataDiff | false> {
   if (!previouslyPersisted) {
     // An early UI save must never replace the whole database. Smart Playlist
     // rules can have changed independently of this React snapshot.
@@ -39,6 +54,7 @@ export async function persistTagDataDiff(
   }
 
   let saved = true;
+  const savedTracks: Record<string, TrackData | null> = {};
   const taxonomyChanged = previouslyPersisted.taxonomy !== dataToSave.taxonomy;
 
   const tracksToUpsert = new Map<string, TrackData>();
@@ -104,14 +120,26 @@ export async function persistTagDataDiff(
   }
 
   if (tracksToUpsert.size > 0) {
-    saved = (await indexedDBStorage.saveTracks(tracksToUpsert, prevTracks)) && saved;
+    try {
+      // Only the fields this page changed are applied to each saved song, so
+      // edits saved elsewhere in the meantime are kept (as saveTracks does with
+      // `previous`); the saved results are kept to tell other views.
+      Object.assign(savedTracks, await indexedDBStorage.patchTracks(Object.fromEntries([...tracksToUpsert].map(([uri, next]) => [
+        uri, (current: TrackData | null) => rebaseRecord(prevTracks[uri], next, current ?? undefined),
+      ]))));
+    } catch (error) {
+      console.error("Tagify: Track changes could not be saved", error);
+      saved = false;
+    }
   }
 
   if (tracksToDelete.length > 0) {
     try {
-      await indexedDBStorage.patchTracks(Object.fromEntries(tracksToDelete.map((uri) => [
+      Object.assign(savedTracks, await indexedDBStorage.patchTracks(Object.fromEntries(tracksToDelete.map((uri) => [
         uri, (current: TrackData | null) => removedRecord(prevTracks[uri], current, isTrackEmpty),
-      ])));
+      ]))));
+      // A song already removed elsewhere is announced as removed too.
+      for (const uri of tracksToDelete) if (!(uri in savedTracks)) savedTracks[uri] = null;
     } catch (error) {
       console.error("Tagify: Removed songs could not be saved", error);
       saved = false;
@@ -148,5 +176,10 @@ export async function persistTagDataDiff(
     }
   }
 
-  return saved;
+  if (!saved) return false;
+  return {
+    tracks: savedTracks,
+    otherRecords: taxonomyChanged || playlistsToUpsert.size > 0 || playlistsToDelete.length > 0
+      || artistsToUpsert.size > 0 || artistsToDelete.length > 0,
+  };
 }

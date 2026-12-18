@@ -16,7 +16,7 @@ const songUri = `spotify:track:${"a".repeat(22)}`;
 const newSongUri = `spotify:track:${"b".repeat(22)}`;
 const playlistUri = `spotify:playlist:${"c".repeat(22)}`;
 const song: TrackData = {
-  name: "Slide", artists: "Low", rating: 2, energy: 0, bpm: null, camelotKey: null,
+  name: "Slide", artists: "Tidewell", rating: 2, energy: 0, bpm: null, camelotKey: null,
   tagIds: ["rock"], dateCreated: 1_000, dateModified: 1_000,
 };
 const playlist: PlaylistData = {
@@ -38,7 +38,7 @@ const nextTrackChange = () => new Promise<{ trackUri: string; trackData: TrackDa
   window.addEventListener("tagify:trackChanged", (event) => resolve((event as CustomEvent).detail), { once: true });
 });
 const play = (uri: string) => {
-  player.data = { item: { uri, name: "Slide", artists: [{ name: "Low" }] } };
+  player.data = { item: { uri, name: "Slide", artists: [{ name: "Tidewell" }] } };
 };
 
 beforeEach(async () => {
@@ -154,7 +154,7 @@ it("fills a new song's tempo and key without undoing changes saved during the lo
   let change = nextTrackChange();
   press("Digit8");
   await change;
-  expect((await saved()).tracks[newSongUri]).toMatchObject({ rating: 4, bpm: null, name: "Slide", artists: "Low" });
+  expect((await saved()).tracks[newSongUri]).toMatchObject({ rating: 4, bpm: null, name: "Slide", artists: "Tidewell" });
 
   // While the lookup runs, the song is tagged, rated, and given a tempo.
   await pageSavesTrack(newSongUri, { tagIds: ["rock"], rating: 5, bpm: 128, dateModified: 5_000 });

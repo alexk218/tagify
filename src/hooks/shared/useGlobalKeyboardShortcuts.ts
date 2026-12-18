@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { ArtistData, PlaylistData, TrackData } from "@/types/tagData";
+import { isShownInThisBundle } from "@/features/tag-data/utils/tagData.events";
 
 const TRACK_CHANGED_EVENT = "tagify:trackChanged";
 const PLAYLIST_CHANGED_EVENT = "tagify:playlistChanged";
@@ -50,8 +51,11 @@ export function useGlobalKeyboardShortcuts({
       const customEvent = event as CustomEvent<{
         trackUri?: string;
         trackData?: TrackData | null;
+        shownBy?: string;
       }>;
       const detail = customEvent.detail;
+      // Songs this page saved itself are already shown here.
+      if (isShownInThisBundle(detail)) return;
 
       if (
         typeof detail?.trackUri === "string" &&

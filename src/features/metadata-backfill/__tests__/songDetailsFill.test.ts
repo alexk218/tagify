@@ -9,7 +9,7 @@ import { TAG_DATA_SCHEMA_VERSION } from "@/utils/tagTaxonomy";
 import type { TagDataStructure } from "@/types/tagData";
 import { evaluateTrackMatchesCriteria } from "@/features/smart-playlists";
 import {
-  MAX_SONG_DETAILS_ATTEMPTS, needsSongDetails, runSongDetailsFill, SONG_DETAILS_HOURLY_READS, SONG_DETAILS_READ_INTERVAL_MS,
+  forgetSongDetailsFillRuns, MAX_SONG_DETAILS_ATTEMPTS, needsSongDetails, runSongDetailsFill, SONG_DETAILS_HOURLY_READS, SONG_DETAILS_READ_INTERVAL_MS,
   SONG_DETAILS_RETRY_AFTER_MS, songDetailsBackoff, songDetailsProgress,
 } from "../songDetailsFill";
 
@@ -29,6 +29,7 @@ const info = (durationMs: number, releaseDate: string | null) => ({ name: "x", a
 const criteria = { includeTagClauses: [], clauseConnectors: [], ratingFilters: [], energyMinFilter: null, energyMaxFilter: null, bpmMinFilter: null, bpmMaxFilter: null };
 
 beforeEach(async () => {
+  forgetSongDetailsFillRuns();
   vi.stubGlobal("indexedDB", new IDBFactory());
   localStorage.clear();
   expect(await indexedDBStorage.init()).toBe(true);
@@ -127,6 +128,28 @@ it("tries a song it gave up on again a month later, and keeps Last Updated", asy
   expect(needsSongDetails(long, tracks[long], later + 1)).toBe(false);
 });
 
+// Each 10-minute run read the whole library (about 0.4 s with 50,000 songs)
+// even when every song already had its details.
+it("doesn't read the library again until saved songs change or a song is due another try", async () => {
+  const done = library();
+  for (const uri of [short, long]) Object.assign(done.tracks[uri], { durationMs: 200_000, releaseDate: "2010" });
+  expect(await indexedDBStorage.saveAll(done)).toBe(true);
+  const wholeRead = vi.spyOn(indexedDBStorage, "loadAllStrict");
+  const lookup = vi.spyOn(spotifyService, "getTrack").mockResolvedValue(info(200_000, "2010"));
+
+  expect(await runSongDetailsFill({ paceMs: 0 })).toEqual({ updated: 0, reads: 0, remaining: 0 });
+  expect(await runSongDetailsFill({ paceMs: 0 })).toEqual({ updated: 0, reads: 0, remaining: 0 });
+  expect(wholeRead).toHaveBeenCalledTimes(1);
+
+  // A newly tagged song: the next run reads the library and fills it in.
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const added = `spotify:track:${"d".repeat(22)}`;
+  await indexedDBStorage.saveTrack(added, { name: "New", artists: "D", rating: 2, energy: 0, bpm: null, tagIds: [], dateCreated: 5_000, dateModified: 5_000 });
+  expect(await runSongDetailsFill({ paceMs: 0 })).toMatchObject({ updated: 1, reads: 1 });
+  expect(wholeRead).toHaveBeenCalledTimes(2);
+  expect(lookup).toHaveBeenCalledWith(added, undefined, "background", "song-details");
+});
+
 it("gives songs given up on before Tagify kept the date their next try now", () => {
   const track = { rating: 0, energy: 0, bpm: null, tagIds: [], songDetailsAttempts: MAX_SONG_DETAILS_ATTEMPTS };
   expect(needsSongDetails(short, track)).toBe(true);
@@ -163,6 +186,9 @@ it("shows each saved batch right away instead of waiting for the whole run", asy
   // 32 Spotify songs: the first 5 at once (so the filters appear quickly), then 25, then the last 2 at the end.
   expect(result.updated).toBe(32);
   expect(onSaved).toHaveBeenCalledTimes(3);
+  // Each batch names its songs, so the page reads just those to show them.
+  expect(onSaved.mock.calls.map(([uris]) => uris.length)).toEqual([5, 25, 2]);
+  expect(new Set(onSaved.mock.calls.flatMap(([uris]) => uris))).toEqual(new Set([short, long, ...Object.keys(many)]));
 });
 
 it("stops when the hour's allowance is used up and keeps what it found", async () => {

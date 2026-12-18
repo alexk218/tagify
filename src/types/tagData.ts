@@ -105,10 +105,23 @@ export interface TrackData {
   recordingReuseDisabled?: boolean;
   /** Songs the person said are not the same song as this one; Tagify doesn't ask about them again. */
   recordingNotSameAs?: string[];
+  /**
+   * How this copy of a linked song came to be saved: "linked" when Tagify saved it only because it
+   * is another release of a song the person tagged, "tagged" once the person tags this copy
+   * themselves. Smart Playlists use it to pick which copy to add.
+   */
+  recordingCopySource?: "linked" | "tagged";
   rating: number;
   energy: number;
   bpm: number | null;
   camelotKey?: string | null;
+  /**
+   * The BPM and key the person entered themselves, as they entered them. A value Tagify
+   * read from Spotify is never recorded here, and only a `bpm`/`camelotKey` that still
+   * matches its entry here is sent to Tagify Community; everything else stays on this
+   * computer (see `memberEnteredBpm` and `memberEnteredKey`).
+   */
+  memberAudio?: { bpm?: number; camelotKey?: string };
   tagIds: TrackTag[];
   dateCreated?: number;
   dateModified?: number;
@@ -189,6 +202,8 @@ export interface PlaylistData {
   description?: string | null;
   trackCount?: number | null;
   snapshotId?: string | null;
+  /** Background name lookups that came back without a name; cleared once one succeeds. */
+  backfillAttempts?: number;
 }
 
 export interface ArtistData {
@@ -201,6 +216,8 @@ export interface ArtistData {
   imageUrl?: string | null;
   followerCount?: number | null;
   genres?: string[];
+  /** Background name lookups that came back without a name; cleared once one succeeds. */
+  backfillAttempts?: number;
 }
 
 export interface TagDataStructure {

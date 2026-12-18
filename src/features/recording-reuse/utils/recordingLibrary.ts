@@ -1,5 +1,5 @@
-import type { TrackData } from "@/types/tagData";
-import { baseRecordingName, compatibleRecordingLinks, normalizeRecordingIdentity, recordingConflict, recordingName, sameRecording, visibleRecordingAnnotations } from "./recordingReuse";
+import type { RecordingIdentity, TrackData } from "@/types/tagData";
+import { baseRecordingName, compatibleRecordingLinks, normalizeRecordingIdentity, recordingAnnotations, recordingConflict, recordingName, sameRecording, visibleRecordingAnnotations } from "./recordingReuse";
 
 export type RecordingSet = { key: string; entries: [string, TrackData][] };
 export type RecordingChoices = Pick<TrackData, "tagIds" | "rating" | "energy">;
@@ -11,29 +11,54 @@ export const isSpotifySong = (uri: string) => /^spotify:track:[A-Za-z0-9]{22}$/.
  * optimization, never evidence for combining music.
  */
 export function recordingCandidates(tracks: Record<string, TrackData>) {
-  const parent = new Map<string, string>();
-  const root = (key: string): string => { const up = parent.get(key) ?? key; if (up === key) return key; const top = root(up); parent.set(key, top); return top; };
-  const join = (a: string, b: string) => { parent.set(a, parent.get(a) ?? a); parent.set(b, parent.get(b) ?? b); parent.set(root(a), root(b)); };
-  for (const [uri, data] of Object.entries(tracks)) {
+  // Songs are numbered in library order; songs sharing a title or an ISRC are joined.
+  const uris: string[] = [];
+  const titles = new Map<string, number[]>();
+  const isrcs = new Map<string, number[]>();
+  const add = (map: Map<string, number[]>, key: string, index: number) => { const members = map.get(key); if (members) members.push(index); else map.set(key, [index]); };
+  for (const uri of Object.keys(tracks)) {
+    const data = tracks[uri];
     if (!isSpotifySong(uri) || data.recordingReuseDisabled) continue;
     const title = baseRecordingName(data.recordingIdentity?.name || data.name || "");
-    if (title) join(uri, `title:${title}`);
-    if (data.recordingIdentity?.isrc) join(uri, `isrc:${data.recordingIdentity.isrc}`);
+    const isrc = data.recordingIdentity?.isrc ? `${data.recordingIdentity.isrc}` : "";
+    if (!title && !isrc) continue;
+    const index = uris.push(uri) - 1;
+    if (title) add(titles, title, index);
+    if (isrc) add(isrcs, isrc, index);
   }
-  const groups = new Map<string, string[]>();
-  for (const key of parent.keys()) {
-    if (!key.startsWith("spotify:")) continue;
-    const members = groups.get(root(key)) || []; members.push(key); groups.set(root(key), members);
+  const parent = new Int32Array(uris.length).fill(-1);
+  const root = (index: number) => { let top = index; while (parent[top] !== top) top = parent[top]; while (parent[index] !== top) { const up = parent[index]; parent[index] = top; index = up; } return top; };
+  for (const members of [...titles.values(), ...isrcs.values()]) {
+    if (members.length < 2) continue;
+    for (const index of members) if (parent[index] < 0) parent[index] = index;
+    for (let next = 1; next < members.length; next += 1) { const a = root(members[0]), b = root(members[next]); if (a !== b) parent[a] = b; }
   }
-  return [...groups.values()].filter(members => members.length > 1).map(members => members.sort());
+  // Groups come out in the order of their first song in the library, each sorted by URI.
+  const groups = new Map<number, string[]>();
+  for (let index = 0; index < uris.length; index += 1) {
+    if (parent[index] < 0) continue;
+    const top = root(index);
+    const members = groups.get(top);
+    if (members) members.push(uris[index]); else groups.set(top, [uris[index]]);
+  }
+  return [...groups.values()].map(members => members.sort());
 }
+
+const confirmedIdentity = (uri: string, data: TrackData) =>
+  data.recordingIdentity && !data.recordingReuseDisabled && isSpotifySong(uri) ? normalizeRecordingIdentity(data.recordingIdentity) : undefined;
 
 export function confirmedRecordingSets(tracks: Record<string, TrackData>): RecordingSet[] {
   const buckets = new Map<string, RecordingSet[]>();
   const sets: RecordingSet[] = [];
-  for (const [uri, data] of Object.entries(tracks).sort(([a], [b]) => a.localeCompare(b))) {
-    const identity = normalizeRecordingIdentity(data.recordingIdentity);
-    if (!isSpotifySong(uri) || data.recordingReuseDisabled || !identity) continue;
+  // Only songs with a confirmed identity can join a set, so only they are sorted. Sorting is
+  // stable and leaving songs out keeps the others' order, so the sets come out the same.
+  const confirmed: [string, TrackData, RecordingIdentity][] = [];
+  for (const uri of Object.keys(tracks)) {
+    const data = tracks[uri];
+    const identity = confirmedIdentity(uri, data);
+    if (identity) confirmed.push([uri, data, identity]);
+  }
+  for (const [uri, data, identity] of confirmed.sort(([a], [b]) => a.localeCompare(b))) {
     // Copies share an ISRC, or (for reissues under a new ISRC) the same artists and title.
     const keys = [`isrc:${identity.isrc}`, JSON.stringify([identity.artistIds, recordingName(identity.name)])];
     // Every pair must match; a chain of near matches is unsafe.
@@ -46,6 +71,74 @@ export function confirmedRecordingSets(tracks: Record<string, TrackData>): Recor
 }
 
 export const hasRecordingConflict = (set: RecordingSet) => set.entries.some(([, a]) => set.entries.some(([, b]) => recordingConflict(a, b)));
+
+export interface RecordingLibrary { candidates: string[][]; conflicts: RecordingSet[] }
+/** Whether a change to one song can move it between candidate groups. */
+function sameCandidateInputs(uri: string, a: TrackData, b: TrackData) {
+  if (!isSpotifySong(uri)) return true;
+  if (!!a.recordingReuseDisabled !== !!b.recordingReuseDisabled) return false;
+  if (a.recordingReuseDisabled) return true;
+  const isrc = (data: TrackData) => data.recordingIdentity?.isrc ? `${data.recordingIdentity.isrc}` : "";
+  return isrc(a) === isrc(b) &&
+    baseRecordingName(a.recordingIdentity?.name || a.name || "") === baseRecordingName(b.recordingIdentity?.name || b.name || "");
+}
+/**
+ * recordingCandidates(tracks) and confirmedRecordingSets(tracks).filter(hasRecordingConflict),
+ * kept up to date across edits. When the same songs are listed in the same order and the
+ * changed ones don't change their title, ISRC, opt-out or confirmed identity (a tag, rating
+ * or energy edit on an unchecked song, for example), the previous results still hold and are
+ * reused instead of going over the whole library again.
+ */
+export function createRecordingLibraryTracker() {
+  let last: TrackedLibrary | undefined;
+  return (tracks: Record<string, TrackData>): RecordingLibrary => {
+    if (last?.tracks === tracks) return last;
+    const previous = last;
+    const uris = Object.keys(tracks);
+    const changed = previous && changedUris(previous.tracks, previous.uris, tracks, uris);
+    last = {
+      tracks,
+      uris,
+      candidates: previous && changed?.every(uri => sameCandidateInputs(uri, previous.tracks[uri], tracks[uri]))
+        ? previous.candidates : recordingCandidates(tracks),
+      conflicts: previous && changed?.every(uri => !confirmedIdentity(uri, previous.tracks[uri]) && !confirmedIdentity(uri, tracks[uri]))
+        ? previous.conflicts : confirmedRecordingSets(tracks).filter(hasRecordingConflict),
+    };
+    return last;
+  };
+}
+type TrackedLibrary = RecordingLibrary & { tracks: Record<string, TrackData>; uris: string[] };
+/**
+ * The songs whose saved record was replaced between two versions of the library (`uris` are
+ * each version's Object.keys), or undefined when songs were added, removed or reordered.
+ */
+export function changedUris(previous: Record<string, TrackData>, previousUris: string[], tracks: Record<string, TrackData>, uris: string[]) {
+  if (uris.length !== previousUris.length) return;
+  const changed: string[] = [];
+  for (let index = 0; index < uris.length; index += 1) {
+    const uri = uris[index];
+    if (uri !== previousUris[index]) return;
+    if (tracks[uri] !== previous[uri]) changed.push(uri);
+  }
+  return changed;
+}
+
+const memberSignatures = new WeakMap<TrackData, { uri: string; text: string }>();
+function memberSignature(uri: string, data: TrackData) {
+  const cached = memberSignatures.get(data);
+  if (cached?.uri === uri) return cached.text;
+  const text = JSON.stringify([uri, data.recordingIdentity, data.recordingGroupId, recordingAnnotations(data)]);
+  memberSignatures.set(data, { uri, text });
+  return text;
+}
+/**
+ * The same text as JSON.stringify([account, candidates.map(members => members.map(uri =>
+ * [uri, identity, groupId, recordingAnnotations(track)]))]), built from per-song pieces that
+ * are reused while a song's saved record is unchanged.
+ */
+export function recordingCheckSignature(account: string, candidates: string[][], tracks: Record<string, TrackData>) {
+  return `[${JSON.stringify(account)},[${candidates.map(members => `[${members.map(uri => memberSignature(uri, tracks[uri])).join(",")}]`).join(",")}]]`;
+}
 
 /**
  * Only confirmed, consistent links collapse. Unreviewed choices remain visible.
@@ -69,4 +162,23 @@ export function recordingDisplayKeys(tracks: Record<string, TrackData>, validTag
 export function collapseRecordingEntries<T extends TrackData>(entries: [string, T][], keys: Map<string, string>) {
   const seen = new Set<string>();
   return entries.filter(([uri]) => { const key = keys.get(uri) || uri; if (seen.has(key)) return false; seen.add(key); return true; });
+}
+
+/** Lower ranks first: a copy the person tagged, then one saved before Tagify noted how, then one saved only by linking. */
+export const recordingCopyRank = (track: TrackData | null | undefined) =>
+  track?.recordingCopySource === "tagged" ? 0 : track?.recordingCopySource === "linked" ? 2 : 1;
+
+/**
+ * One copy per linked song, in the order given. The first of `keep` wins; otherwise the copy
+ * the person tagged themselves is chosen over one Tagify saved only because it linked it.
+ */
+export function preferredRecordingCopies(uris: string[], tracks: Record<string, TrackData>, keys: Map<string, string>, keep: ReadonlySet<string> = new Set()) {
+  const chosen = new Map<string, string>();
+  for (const uri of uris) {
+    const key = keys.get(uri);
+    if (!key) continue;
+    const current = chosen.get(key);
+    if (current === undefined || (!keep.has(current) && (keep.has(uri) || recordingCopyRank(tracks[uri]) < recordingCopyRank(tracks[current])))) chosen.set(key, uri);
+  }
+  return uris.filter(uri => { const key = keys.get(uri); return !key || chosen.get(key) === uri; });
 }

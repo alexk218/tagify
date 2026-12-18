@@ -34,6 +34,7 @@ final class Fixture {
     var failUpdateSetting = false
     var ignoreUpdateSetting = false
     var reportedVersion = "2.45.3"
+    var failRestore = false
     private var assets: [String: URL] = [:]
 
     init(fresh: Bool = false, backupMatches: Bool = false) throws {
@@ -91,11 +92,24 @@ final class Fixture {
             try expect(env["HOME"] == self.paths.home.path && env["SPICETIFY_CONFIG"] == self.paths.config.path && env["SPICETIFY_STATE"] == self.paths.state.path, "Wrong user, config or state directory")
             self.spiceCommands.append(args)
             if args == ["-v"] { return CommandResult(status: 0, output: self.reportedVersion) }
+            if args == ["--no-restart", "restore"] {
+                if self.failRestore { return CommandResult(status: 1, output: "Simulated restore failure") }
+                try put(self.paths.resources.appendingPathComponent("Apps/xpui/original.js"), "Original Spotify")
+                for applied in ["Apps/xpui/spicetify-routes-tagify.js", "Apps/xpui/extensions/tagify/extension.js"] {
+                    try? files.removeItem(at: self.paths.resources.appendingPathComponent(applied))
+                }
+                return CommandResult(status: 0, output: "Spotify is restored.")
+            }
             if args.contains("config") {
+                if args.last == "tagify-" {
+                    let config = self.paths.config.appendingPathComponent("config-xpui.ini")
+                    try put(config, text(config).replacingOccurrences(of: "|tagify", with: "").replacingOccurrences(of: "custom_apps=tagify", with: "custom_apps="))
+                    return CommandResult(status: 0, output: "OK")
+                }
                 if args.contains("custom_apps") {
                     let config = self.paths.config.appendingPathComponent("config-xpui.ini")
                     let old = text(config)
-                    let updated = old.contains("custom_apps=") ? old.replacingOccurrences(of: "custom_apps=marketplace|other", with: "custom_apps=marketplace|other|tagify") : old + "\n[AdditionalOptions]\ncustom_apps=tagify\n"
+                    let updated = old.contains("custom_apps=marketplace|other") ? old.replacingOccurrences(of: "custom_apps=marketplace|other", with: "custom_apps=marketplace|other|tagify") : old.contains("custom_apps=\n") ? old.replacingOccurrences(of: "custom_apps=\n", with: "custom_apps=tagify\n") : old.contains("custom_apps=tagify") ? old : old + "\n[AdditionalOptions]\ncustom_apps=tagify\n"
                     try put(config, updated)
                 } else if !files.fileExists(atPath: self.paths.config.appendingPathComponent("config-xpui.ini").path) {
                     try put(self.paths.config.appendingPathComponent("config-xpui.ini"), "[Setting]\n")

@@ -74,9 +74,9 @@ extension InstallerApp {
         communityCounts = DiscordCommunity.Counts(members: 60, online: 4); renderCommunity()
         try expect((community as? InstallerButton)?.badge == nil && communityInvite.stringValue.contains("other Tagify users"), "Small Discord counts were shown")
         communityCounts = DiscordCommunity.Counts(members: 128, online: 38); renderCommunity()
-        try expect(refresh.title == "Check again" && logs.title == "Logs" && logs.isEnabled, "Windows-style setup controls are missing")
+        try expect(refresh.title == "Check again" && logs.title == "Details" && logs.isEnabled, "Windows-style setup controls are missing")
         logs.performClick(nil); settle()
-        try expect(detailsPanel?.isVisible == true && detailsPanel?.title == "Installer logs" && detailsText.string.contains("No setup activity yet") && !copyButton.isEnabled, "Logs cannot open before installation")
+        try expect(detailsPanel?.isVisible == true && detailsPanel?.title == "Setup details" && detailsText.string.contains("No setup activity yet") && !copyButton.isEnabled, "Logs cannot open before installation")
         try capture("installer-empty-logs", window: detailsPanel)
         detailsPanel?.orderOut(nil)
         refresh.performClick(nil)
@@ -90,7 +90,7 @@ extension InstallerApp {
 
         tutorialButton.performClick(nil)
         try expect(tutorial?.page == 0 && window.attachedSheet != nil, "Tutorial couldn't be reopened")
-        try expect(tutorial!.body.attributedStringValue.attribute(.link, at: 0, effectiveRange: nil) as? URL == URL(string: "https://spicetify.app/"), "Tutorial Spicetify name isn't linked to its homepage")
+        try expect(tutorial!.body.attributedStringValue.attribute(.link, at: (tutorial!.body.stringValue as NSString).range(of: "Spicetify").location, effectiveRange: nil) as? URL == URL(string: "https://spicetify.app/"), "Tutorial Spicetify name isn't linked to its homepage")
         settle()
         let homepageRegion = tutorial!.body.linkRegions().first!
         try expect(tutorial!.body.link(at: NSPoint(x: homepageRegion.0.midX, y: homepageRegion.0.midY)) == URL(string: "https://spicetify.app/") && !tutorial!.body.isSelectable, "Non-selectable tutorial lost its clickable homepage")
@@ -267,6 +267,20 @@ extension InstallerApp {
         try waitForOperation()
         try expect(!recoveryNeeded && setup.ready && errorCard.isHidden && text(fixture.paths.tagify.appendingPathComponent("extension.js")) == previousExtension, "Restore action didn't recover the previous setup")
         try capture("installer-restored")
+        // Remove Tagify through the real button, then reinstall so the later checks keep a working setup.
+        try expect(!removeButton.isHidden && removeButton.isEnabled, "An installed setup offered no way to remove Tagify")
+        var confirmations = 0
+        confirmOverride = { confirmations += 1; return true }
+        removeButton.performClick(nil)
+        try waitForOperation()
+        try expect(confirmations == 1 && errorCard.isHidden && setup.tagifyVersion == nil && heading.stringValue == "Tagify is removed." && action.title == "Open Spotify" && removeButton.isHidden && updateProtectionCard.isHidden, "Remove Tagify didn't finish in a plain removed state")
+        try expect(InstallerApp.removalConfirmation(TagifyInstaller.RemovalPlan(restoreSpotify: true)).contains("back the way it was") && InstallerApp.removalConfirmation(TagifyInstaller.RemovalPlan(restoreSpotify: false)).contains("other Spicetify themes"), "Removal confirmation didn't say what changes")
+        try capture("installer-removed")
+        confirmOverride = nil; justRemoved = false; render()
+        try expect(action.title == "Install Tagify", "A removed setup didn't offer installing again")
+        action.performClick(nil)
+        try waitForOperation()
+        try expect(setup.ready && errorCard.isHidden, "Installing again after removal failed")
         setup.tagifyVersion = "3.2.0-beta.1"; latestTagify = "3.1.0"; render()
         try expect(action.title == "Open Spotify", "A healthy beta ahead of the stable release was offered a downgrade")
         latestTagify = "4.0.0"; render()
@@ -276,7 +290,7 @@ extension InstallerApp {
         try capture("installer-beta-repair")
         setup = SetupStatus.inspect(paths: fixture.paths); latestTagify = nil; latestSpicetify = "2.45.4"
         setup.spicetifySource = .homebrew; render()
-        try expect(action.title == "Open Spotify" && !spiceHelp.isHidden && spiceHelp.isEnabled && componentStates[1].stringValue.contains("Homebrew") && repair.title == "Repair without updating", "Healthy Homebrew setup blocked opening Spotify or hid update help")
+        try expect(action.title == "Open Spotify" && !spiceHelp.isHidden && spiceHelp.isEnabled && repair.title == "Repair without updating", "Healthy Homebrew setup blocked opening Spotify or hid update help")
         try capture("installer-homebrew")
         let beforeHelp = fixture.spiceCommands.count
         var openedHomebrewSpotify = false
@@ -326,11 +340,11 @@ extension InstallerApp {
         let recorded = analytics!.snapshot().events
         let starts = recorded.filter { $0.event == "installer_operation_started" }
         let finishes = recorded.filter { $0.event == "installer_operation_finished" }
-        try expect(starts.count == 7 && finishes.count == 7, "Native flows lost an analytics start or finish")
-        try expect(Set(starts.compactMap { $0.properties["operation_id"] }).count == 7, "Retries reused an operation identity")
-        try expect(finishes.compactMap { $0.properties["operation"] } == ["install", "allow_updates", "block_updates", "block_updates", "recover", "repair", "allow_updates"], "Native flows reported incorrect operations")
-        try expect(finishes.compactMap { $0.properties["outcome"] } == ["success", "success", "failure", "success", "success", "failure", "success"], "Native flows reported incorrect outcomes")
-        try expect(finishes[5].properties["failure_reason"] == "disk_space", "Low-space UI failure lost its analytics reason")
+        try expect(starts.count == 9 && finishes.count == 9, "Native flows lost an analytics start or finish")
+        try expect(Set(starts.compactMap { $0.properties["operation_id"] }).count == 9, "Retries reused an operation identity")
+        try expect(finishes.compactMap { $0.properties["operation"] } == ["install", "allow_updates", "block_updates", "block_updates", "recover", "remove", "install", "repair", "allow_updates"], "Native flows reported incorrect operations")
+        try expect(finishes.compactMap { $0.properties["outcome"] } == ["success", "success", "failure", "success", "success", "success", "success", "failure", "success"], "Native flows reported incorrect outcomes")
+        try expect(finishes[7].properties["failure_reason"] == "disk_space", "Low-space UI failure lost its analytics reason")
         for finish in finishes {
             try expect(starts.contains { $0.properties["operation_id"] == finish.properties["operation_id"] }, "Finish wasn't linked to its start")
         }

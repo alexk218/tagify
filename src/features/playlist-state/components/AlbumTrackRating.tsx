@@ -1,7 +1,5 @@
 import React, { useRef, useState } from "react";
-import ReactStars from "react-rating-stars-component";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faStar, faStarHalf } from "@fortawesome/free-solid-svg-icons";
+import { RatingStars } from "@/components/ui";
 import { X } from "lucide-react";
 import styles from "./AlbumTrackRating.module.css";
 
@@ -83,20 +81,14 @@ const AlbumTrackRating: React.FC<AlbumTrackRatingProps> = ({ trackName, rating, 
         className={`${styles.stars} ${shownRating > 0 ? "" : styles.starsUnrated}`}
         onKeyDown={handleKeyDown}
       >
-        {/* The stars only read their value on mount, so they remount on change
-            while this slider keeps focus. */}
         <span aria-hidden="true">
-          <ReactStars
-            key={shownRating}
+          <RatingStars
             count={MAX_RATING}
             value={shownRating}
             onChange={rate}
             a11y={false}
             size={15}
             isHalf={true}
-            emptyIcon={<FontAwesomeIcon icon={faStar} />}
-            halfIcon={<FontAwesomeIcon icon={faStarHalf} />}
-            fullIcon={<FontAwesomeIcon icon={faStar} />}
             activeColor="#ffd700"
             color="var(--tagify-rating-control-muted, var(--spice-button-disabled))"
           />

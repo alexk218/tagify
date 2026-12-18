@@ -42,3 +42,24 @@ it("points at the fallback control while its own isn't on screen, and clicking i
   tab.click();
   expect(onAnchorClick).not.toHaveBeenCalled();
 });
+
+it("offers one-click tags inside the tip and names its dismiss button", () => {
+  const onChoose = vi.fn();
+  const anchor = document.createElement("button");
+  anchor.dataset.tip = "tag-button";
+  anchor.getBoundingClientRect = () => ({ x: 100, y: 100, top: 100, left: 100, bottom: 120, right: 300, width: 200, height: 20, toJSON: () => ({}) }) as DOMRect;
+  document.body.append(anchor);
+  render(
+    <FirstRunTip
+      {...handlers()}
+      {...firstRunTipCopy("tag")}
+      dismissLabel="Not now"
+      choices={[{ id: "calm", name: "Calm" }, { id: "late-night", name: "Late night" }]}
+      onChoose={onChoose}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "Not now", hidden: true })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Got it", hidden: true })).not.toBeInTheDocument();
+  screen.getByRole("button", { name: "Late night", hidden: true }).click();
+  expect(onChoose).toHaveBeenCalledWith("late-night");
+});

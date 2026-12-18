@@ -2,6 +2,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { indexedDBStorage } from "../IndexedDBStorageService";
 import { createEmptyTaxonomy } from "@/utils/tagTaxonomy";
+import { countIdb } from "./idbCounters";
 const uri = "spotify:track:original";
 const original = { rating: 4, energy: 5, bpm: 120, tagIds: ["old"], dateCreated: 10, dateModified: 20, albumUri: "spotify:album:old" };
 beforeEach(async () => {
@@ -176,4 +177,55 @@ it("changing a release opt-out does not discard redo or rewrite song dates", asy
   await indexedDBStorage.unlinkRecording("spotify:track:unannotated", true);
   expect((await indexedDBStorage.getBulkEditHistory()).redo).not.toBeNull();
   expect((await indexedDBStorage.getTrack(uri))!.dateModified).toBe(20);
+});
+
+// The bulk histories hold the full records of up to ten bulk edits. A save that doesn't change
+// them must not read or rewrite them, and Undo/Redo must work exactly as before afterwards.
+const historyKeys = (entries: Array<{ store: string; key: unknown }>) =>
+  entries.filter((entry) => entry.store === "metadata" && (entry.key === "bulkUndo" || entry.key === "bulkRedo")).map((entry) => entry.key);
+
+it("saves a song after a bulk edit without reading or rewriting the bulk history, and Undo still restores the bulk edit", async () => {
+  const other = "spotify:track:other";
+  await indexedDBStorage.applyBulkTagUpdates([{ trackUri: uri, toAdd: ["new"], toRemove: ["old"], newRating: 1 }]);
+  const entry = (await indexedDBStorage.getLatestBulkUndo())!;
+  const counter = countIdb();
+  try {
+    // A page save of another song, a background details save and a song saved from Community.
+    await indexedDBStorage.saveTracks(new Map([[other, { rating: 3, energy: 0, bpm: null, tagIds: ["old"], dateCreated: 30, dateModified: 30 }]]));
+    await indexedDBStorage.rememberRecordingDetails(uri, { name: "Filled name" });
+    await indexedDBStorage.saveTrack(other, { ...(await indexedDBStorage.getTrack(other))!, albumName: "Enriched" }, { captureSync: false });
+  } finally { counter.stop(); }
+  expect(historyKeys(counter.keyedPuts)).toEqual([]);
+  // Redo is read (an annotation edit clears it); the Undo history is not.
+  expect(historyKeys(counter.keyedGets)).toEqual(["bulkRedo", "bulkRedo", "bulkRedo"]);
+
+  expect((await indexedDBStorage.getLatestBulkUndo())?.id).toBe(entry.id);
+  await indexedDBStorage.undoBulkTagUpdate(entry.id);
+  expect(await indexedDBStorage.getTrack(uri)).toMatchObject({ rating: 4, tagIds: ["old"], name: "Filled name", dateModified: 20 });
+  expect(await indexedDBStorage.getTrack(other)).toMatchObject({ rating: 3, tagIds: ["old"], albumName: "Enriched" });
+});
+
+it("keeps Redo through saves that don't change it, writes it once when an edit ends it, and never rewrites Undo", async () => {
+  await indexedDBStorage.applyBulkTagUpdates([{ trackUri: uri, toAdd: ["new"], toRemove: [], newRating: 1 }]);
+  await indexedDBStorage.undoBulkTagUpdate((await indexedDBStorage.getLatestBulkUndo())!.id);
+  const redo = (await indexedDBStorage.getBulkEditHistory()).redo!;
+  const counter = countIdb();
+  try {
+    await indexedDBStorage.rememberRecordingDetails(uri, { name: "Filled name" });
+    expect(historyKeys(counter.keyedPuts)).toEqual([]);
+    expect((await indexedDBStorage.getBulkEditHistory()).redo?.id).toBe(redo.id);
+    // A rating edit ends what Redo can bring back: Redo is cleared, Undo is left alone.
+    const current = (await indexedDBStorage.getTrack(uri))!;
+    await indexedDBStorage.saveTracks(new Map([[uri, { ...current, rating: 2 }]]), { [uri]: current });
+    expect(historyKeys(counter.keyedPuts)).toEqual(["bulkRedo"]);
+  } finally { counter.stop(); }
+  expect(await indexedDBStorage.getBulkEditHistory()).toEqual({ undo: null, redo: null });
+});
+
+it("still adds an undoable save to the bulk history", async () => {
+  await indexedDBStorage.saveTrackChanges(new Map([[uri, { ...original, rating: 1 }]]), { undoable: true });
+  const entry = (await indexedDBStorage.getLatestBulkUndo())!;
+  expect(entry.changes[uri]).toMatchObject({ before: original, after: { rating: 1 } });
+  await indexedDBStorage.undoBulkTagUpdate(entry.id);
+  expect(await indexedDBStorage.getTrack(uri)).toEqual(original);
 });

@@ -32,7 +32,7 @@ enum InstallerFiles {
             let handle = try FileHandle(forReadingFrom: url)
             defer { try? handle.close() }
             while let data = try handle.read(upToCount: 1024 * 1024), !data.isEmpty { hash.update(data: data) }
-        } else { throw InstallerFailure(message: "Your saved setup couldn't be read. View details for help.") }
+        } else { throw InstallerFailure(message: "Your saved setup couldn't be read. Ask on Discord and we'll help.") }
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
@@ -76,7 +76,7 @@ struct InstallJournal: Codable {
             let journal = Self.location(folder)
             guard InstallerFiles.exists(journal) else { return nil }
             guard try files.attributesOfItem(atPath: journal.path)[.type] as? FileAttributeType == .typeRegular else {
-                throw InstallerFailure(message: "A previous setup needs recovery. View details for help before installing again.")
+                throw InstallerFailure(message: "Your previous setup needs to be put back first. Choose Restore previous setup.")
             }
             let record = try JSONDecoder().decode(Self.self, from: Data(contentsOf: journal))
             return record.status == .active ? (folder, record) : nil

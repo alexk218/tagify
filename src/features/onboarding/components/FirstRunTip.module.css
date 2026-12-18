@@ -48,6 +48,39 @@
   line-height: 1.45;
 }
 
+/* One-click tags, drawn like the tag picker's own tag buttons. */
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -4px 0 14px;
+}
+
+.choice {
+  max-width: 100%;
+  padding: 6px 10px;
+  overflow: hidden;
+  color: var(--spice-text, #fff);
+  background: rgb(0 0 0 / 30%);
+  border: 1px solid rgb(255 255 255 / 5%);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.choice:hover {
+  background: rgb(255 255 255 / 10%);
+}
+
+.choice:focus-visible {
+  outline: 2px solid var(--spice-text, #fff);
+  outline-offset: 2px;
+}
+
 .actions {
   display: flex;
   align-items: center;

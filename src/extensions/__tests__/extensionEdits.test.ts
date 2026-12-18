@@ -20,7 +20,7 @@ import {
 } from "../extensionEdits";
 
 const song: TrackData = {
-  name: "Slide", artists: "Low", rating: 3, energy: 4, bpm: 120, camelotKey: "8A",
+  name: "Slide", artists: "Tidewell", rating: 3, energy: 4, bpm: 120, camelotKey: "8A",
   tagIds: ["rock"], dateCreated: 1_000, dateModified: 1_000,
 };
 
@@ -56,17 +56,17 @@ describe("editing a saved song", () => {
   });
 
   it("starts a new song from its details", () => {
-    expect(editSavedTrack(null, { rating: 4 }, 2_000, { name: "Slide", artists: "Low" })).toEqual({
-      name: "Slide", artists: "Low", bpm: null, camelotKey: null, rating: 4, energy: 0, tagIds: [],
+    expect(editSavedTrack(null, { rating: 4 }, 2_000, { name: "Slide", artists: "Tidewell" })).toEqual({
+      name: "Slide", artists: "Tidewell", bpm: null, camelotKey: null, rating: 4, energy: 0, tagIds: [],
       dateCreated: 2_000, dateModified: 2_000,
     });
   });
 
   it("edits playlists and artists the same way", () => {
-    const album = { name: "Double Negative", rating: 0, energy: 0, tagIds: ["rock"], dateModified: 1_000 };
+    const album = { name: "Double Echo", rating: 0, energy: 0, tagIds: ["rock"], dateModified: 1_000 };
     expect(editSavedEntity(album, { toggleRating: 4 }, 2_000)).toMatchObject({ rating: 4, tagIds: ["rock"], dateModified: 2_000 });
     expect(editSavedEntity(album, { removeTagIds: ["rock"] }, 2_000)).toBeNull();
-    expect(editSavedEntity(null, { toggleEnergy: 6 }, 2_000, { name: "Low" })).toMatchObject({ name: "Low", energy: 6, dateCreated: 2_000 });
+    expect(editSavedEntity(null, { toggleEnergy: 6 }, 2_000, { name: "Tidewell" })).toMatchObject({ name: "Tidewell", energy: 6, dateCreated: 2_000 });
   });
 
   it("explains failures in plain language", () => {

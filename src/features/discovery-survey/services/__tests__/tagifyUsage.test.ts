@@ -5,7 +5,7 @@ vi.mock("@/features/product-analytics/config.json", () => ({ default: { token: "
 import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderHook } from "@testing-library/react";
-import { ACTIVITY_REPORT_INTERVAL_MS, activityDay, recordMeaningfulAction, getUsageAccountDigest, isUsageReportDue, recordDiscoveryAnswer, recordTagifyOpen, recordTagifyPresent, retryAfterMs, USAGE_PAUSED_UNTIL_KEY, useTagifyUsage } from "../tagifyUsage";
+import { ACTIVITY_REPORT_INTERVAL_MS, activityDay, recordMeaningfulAction, getUsageAccountDigest, getUsageInstallation, usageIdentity, isUsageReportDue, recordDiscoveryAnswer, recordTagifyOpen, recordTagifyPresent, retryAfterMs, USAGE_PAUSED_UNTIL_KEY, useTagifyUsage } from "../tagifyUsage";
 
 // Activity counts per Toronto calendar day. Fake clocks start here, at Toronto noon, so a
 // test that advances hours never crosses midnight on a late-evening run.
@@ -29,7 +29,8 @@ describe("private Tagify usage recording", () => {
     await recordMeaningfulAction("rating");
     expect(await recordTagifyOpen("3.1.0")).toBe(true);
     const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
-    expect(body).toMatchObject({ accountDigest: digest, activityCapable: true, activity: { rating: 1, tagging: 0 } });
+    expect(body).toMatchObject({ installationId: expect.stringMatching(/^[0-9a-f-]{36}$/), activityCapable: true, activity: { rating: 1, tagging: 0 } });
+    expect(JSON.stringify(body)).not.toContain(digest);
   });
 
   it("stops optional activity while off and still sends a voluntarily submitted survey", async () => {
@@ -58,8 +59,9 @@ describe("private Tagify usage recording", () => {
   it("records an empty-library open without sending names, tokens, or song data", async () => {
     expect(await recordTagifyOpen("3.0.0")).toBe(true);
     const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
-    expect(Object.keys(body).sort()).toEqual(["accountDigest", "activityCapable", "appVersion"]);
-    expect(body.accountDigest).toMatch(/^[a-f0-9]{64}$/);
+    expect(Object.keys(body).sort()).toEqual(["activityCapable", "appVersion", "installationId"]);
+    expect(body.installationId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(JSON.stringify(body)).not.toContain((await getUsageAccountDigest())!);
     expect(JSON.stringify(body)).not.toContain("stable-account");
   });
 
@@ -302,7 +304,7 @@ describe("private Tagify usage recording", () => {
 
   it("does not restart failed retries each time Spotify is shown again", async () => {
     // Keep hashing on the fake clock's microtasks.
-    vi.stubGlobal("crypto", { subtle: { digest: async () => new Uint8Array(32).buffer } });
+    vi.stubGlobal("crypto", { subtle: { digest: async () => new Uint8Array(32).buffer }, randomUUID: () => "00000000-0000-4000-8000-000000000001" });
     setAnalyticsSharing("0".repeat(64), true);
     vi.useFakeTimers({ now: TORONTO_NOON });
     Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
@@ -324,5 +326,32 @@ describe("private Tagify usage recording", () => {
     expect(fetch).toHaveBeenCalledTimes(4);
     unmount();
     vi.useRealTimers();
+  });
+
+  describe("installation ID", () => {
+    it("keeps one installation per Spotify account on this computer, and reuses it", async () => {
+      await recordTagifyOpen("3.0.0");
+      const first = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body)).installationId;
+      expect(getUsageInstallation((await getUsageAccountDigest())!)).toEqual({ id: first, continued: false });
+      expect(getUsageInstallation("b".repeat(64))?.id).not.toBe(first);
+    });
+    it("says once that an account which reported before installation IDs isn't new", async () => {
+      const digest = (await getUsageAccountDigest())!;
+      localStorage.setItem(`tagify:usage:last-report:${digest}`, String(Date.now() - 2 * 86400000));
+      // On an upgraded computer the marker predates any installation ID; setup's sharing call already made one.
+      localStorage.removeItem(`tagify:usage:installation:${digest}`);
+      expect(await recordTagifyOpen("3.2.0")).toBe(true);
+      const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
+      expect(body).toMatchObject({ installationId: expect.any(String), continuedInstall: true });
+      expect(body.accountDigest).toBeUndefined();
+      expect(getUsageInstallation(digest)).toEqual({ id: body.installationId, continued: false });
+      expect(usageIdentity(getUsageInstallation(digest)!)).toEqual({ installationId: body.installationId });
+    });
+    it("gives no installation when its ID can't be kept, so nothing goes out under a throwaway ID", () => {
+      const setItem = localStorage.setItem;
+      localStorage.setItem = () => { throw new Error("full"); };
+      try { expect(getUsageInstallation("c".repeat(64))).toBeNull(); }
+      finally { localStorage.setItem = setItem; }
+    });
   });
 });

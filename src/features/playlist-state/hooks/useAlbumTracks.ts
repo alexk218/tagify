@@ -1,12 +1,24 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import { albumTrackListsStore, EMPTY_ALBUM_TRACKS, type AlbumTracksState } from "../services/albumTrackLists";
-export type { AlbumTracksState } from "../services/albumTrackLists";
+import type { AlbumTrackSummary, TagTaxonomy, TrackData } from "@/types/tagData";
+import { albumTrackListsStore, EMPTY_ALBUM_TRACKS, type AlbumMembership, type AlbumTracksState } from "../services/albumTrackLists";
+import { summarizeLibraryAlbums, withAlbumTrackLists } from "../utils/albumTrackSummary";
+export type { AlbumMembership, AlbumTracksState } from "../services/albumTrackLists";
 
-export function useAlbumMembership(): Readonly<Record<string, readonly string[]>> {
-  const snapshot = useSyncExternalStore(albumTrackListsStore.subscribe, albumTrackListsStore.getSnapshot);
-  return useMemo(() => Object.fromEntries(Object.entries(snapshot)
-    .filter(([, state]) => state.status === "loaded")
-    .map(([uri, state]) => [uri, state.tracks.map((track) => track.uri)])), [snapshot]);
+/** Changes only when an album's tracklist is loaded or replaced. */
+export function useAlbumMembership(): AlbumMembership {
+  return useSyncExternalStore(albumTrackListsStore.subscribe, albumTrackListsStore.getMembership);
+}
+
+/**
+ * The same summaries as `buildAlbumTrackSummaries`. The library is summarized
+ * once per change to the songs; each loaded tracklist then re-summarizes only
+ * its own album.
+ */
+export function useAlbumTrackSummaries(
+  tracks: Record<string, TrackData>, taxonomy: TagTaxonomy, membership: AlbumMembership,
+): Map<string, AlbumTrackSummary> {
+  const library = useMemo(() => summarizeLibraryAlbums(tracks, taxonomy), [tracks, taxonomy]);
+  return useMemo(() => withAlbumTrackLists(library, membership), [library, membership]);
 }
 
 /** Requests are shared, including when details and a list mount together. */

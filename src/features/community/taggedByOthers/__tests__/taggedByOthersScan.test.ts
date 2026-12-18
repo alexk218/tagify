@@ -4,7 +4,7 @@ import type { RootlistCatalogPlaylist } from "@/services/SpotifyApiService";
 import {
   LIKED_PAGE_SONGS,
   LOOKUP_CONCURRENCY, LOOKUP_MAX_SONGS, PLAYLISTS_PER_CHECK, PLAYLIST_SONGS_PER_CHECK, TaggedByOthersLookupError, planPlaylists, playlistReads, lookupTaggedByOthers, savedLookupLimit, scanTaggedByOthers,
-  type TaggedByOthersItem,
+  type TaggedByOthersItem, type TaggedByOthersMatch,
 } from "../taggedByOthersScan";
 import { capabilitiesCacheKey } from "@/services/sync/SyncRuntime";
 
@@ -119,6 +119,54 @@ describe("checking Liked Songs for other members' tags", () => {
     expect(lookup.mock.calls.map(([songs]) => songs)).toEqual([[idOf(3), idOf(4), idOf(5)]]);
     expect(outcome).toMatchObject({ checked: 6, stopped: null });
     expect(outcome.matches.map((match) => match.track.name)).toEqual(["Song 4"]);
+  });
+
+  describe("the daily check of songs liked since a whole check", () => {
+    // Liked Songs newest first: songs 0-19 were liked since the whole check, which asked about songs 20-219.
+    const whole = (matches: TaggedByOthersMatch[] = []) => ({ scope: "liked" as const, checked: 200, matches, playlistsRead: 0, playlists: null, stopped: null,
+      skippedPlaylists: 0, capped: false, songIds: range(20, 220).map((song) => communityId(song)), playlistIds: [], playlistsLeft: null });
+    const communityId = (song: SpotifyTrack) => song.uri.slice("spotify:track:".length);
+    const earlierMatch = (index: number, position: number): TaggedByOthersMatch => ({ track: track(index), tags: [{ label: "Focus", paths: ["Mood / Focus"], people: 3 }],
+      people: 3, peopleCapped: false, sample: ["sam"], position, from: "liked" });
+
+    it("reads Liked Songs only as far as the songs it asked about, and asks Community only about the new ones", async () => {
+      const reader = library(range(0, 220));
+      const take = vi.fn(() => true);
+      // Community has new tags on song 5 (new) and song 100 (asked about before; it stays as it was until a whole check).
+      const lookup = vi.fn(async (songs: string[]) => [5, 100].filter((index) => songs.includes(idOf(index))).map((index) => tagged(index)));
+      const outcome = await scanTaggedByOthers({
+        library: reader, continueFrom: whole([earlierMatch(30, 10), earlierMatch(150, 130)]), newSongsOnly: true,
+        lookup, sleep: noSleep, pausedUntil: () => 0, allowance: { take },
+      });
+
+      // The first page (songs 0-49) holds the 20 new songs; the next holds none, so reading ends there.
+      expect(reader.getTaggingQueuePage.mock.calls.map((call) => call[1])).toEqual([0, 50]);
+      expect(take).toHaveBeenCalledTimes(2);
+      expect(lookup.mock.calls.map(([songs]) => songs)).toEqual([range(0, 20).map((song) => communityId(song))]);
+      expect(outcome).toMatchObject({ scope: "liked", checked: 220, stopped: null, capped: false });
+      expect(outcome.songIds).toHaveLength(220);
+      // New songs first, then what the whole check found, as a whole check would list them.
+      expect(outcome.matches.map((match) => [match.track.name, match.position])).toEqual([["Song 5", 5], ["Song 30", 30], ["Song 150", 150]]);
+      expect(outcome.matches[1].tags[0].label).toBe("Focus");
+    });
+
+    it("keeps reading while pages hold new songs, and reads one page when nothing is new", async () => {
+      const many = library(range(0, 220));
+      const lookup = vi.fn(async (_songs: string[]) => [] as TaggedByOthersItem[]);
+      const songIds = range(70, 220).map((song) => communityId(song));
+      const outcome = await scanTaggedByOthers({ library: many, continueFrom: { ...whole(), checked: 150, songIds }, newSongsOnly: true, lookup, sleep: noSleep, pausedUntil: () => 0 });
+      expect(many.getTaggingQueuePage.mock.calls.map((call) => call[1])).toEqual([0, 50, 100]);
+      expect(lookup.mock.calls.flatMap(([songs]) => songs)).toHaveLength(70);
+      expect(outcome.checked).toBe(220);
+
+      const none = library(range(20, 220));
+      const quiet = vi.fn(async () => [] as TaggedByOthersItem[]);
+      const same = await scanTaggedByOthers({ library: none, continueFrom: whole([earlierMatch(30, 10)]), newSongsOnly: true, lookup: quiet, sleep: noSleep, pausedUntil: () => 0 });
+      expect(none.getTaggingQueuePage).toHaveBeenCalledTimes(1);
+      expect(quiet).not.toHaveBeenCalled();
+      expect(same).toMatchObject({ checked: 200, stopped: null });
+      expect(same.matches.map((match) => [match.track.name, match.position])).toEqual([["Song 30", 10]]);
+    });
   });
 
   it("asks about a song once, however often it appears, and skips local files", async () => {

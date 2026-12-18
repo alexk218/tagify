@@ -30,6 +30,9 @@ export function restoreBulkTrack(current: TrackData | null, before: TrackData | 
   if (fields.every((field) => equal(next[field], previous[field]))) {
     next.dateCreated = before?.dateCreated;
     next.dateModified = before?.dateModified;
+    // Undoing the edit also undoes "the person tagged this copy" (see TrackData.recordingCopySource).
+    if (before?.recordingCopySource) next.recordingCopySource = before.recordingCopySource;
+    else delete next.recordingCopySource;
   }
   return { track: isTrackEmpty(next) ? null : next, restored, skipped };
 }

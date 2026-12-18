@@ -9,12 +9,12 @@ import { checkAutomaticRecordingReuse, findNearRecording, nearRecordingCandidate
 
 const singleUri = "spotify:track:4HCOHRCSQelz2GPX8iTamO", albumUri = "spotify:track:1bRWSJwUGWCsOih08iFFTV";
 const justice = "1gR0gsQYfi6joyO1dlp76N", tame = "5INjqkS1o8h1imAzPqGZBb", sza = "7tYKF4w9nC0nq9CsPZTHyP", gta = "15o7qdDTBzs6xWRUYUtZc1", king = "6XYvaoDGE0VmRt83Jss9Sn";
-const singleName = "Flower In A Hurricane (feat. Tame Impala, SZA, King Gizzard & the Lizard Wizard) [From GTAVI: Original Score]";
-const albumName = "Flower In A Hurricane (feat. Tame Impala, SZA, King Gizzard & The Lizard Wizard)";
+const singleName = "Petal In A Monsoon (feat. Pale Atlas, QZN, Duke Lantern & the Marsh Wizard) [From SKRIV: Original Score]";
+const albumName = "Petal In A Monsoon (feat. Pale Atlas, QZN, Duke Lantern & The Marsh Wizard)";
 const single = { isrc: "FR6P12602660", artistIds: [justice, tame, sza, gta, king].sort(), leadArtistId: justice, durationMs: 224877, name: singleName };
 const album = { isrc: "USAT22606646", artistIds: [justice, tame, sza, king].sort(), leadArtistId: justice, durationMs: 221189, name: albumName };
 const rock = Object.values(defaultTagData.taxonomy.tagsById).find(tag => tag.name === "Rock")!.id;
-const saved: TrackData = { rating: 4, energy: 7, bpm: null, tagIds: [rock], name: albumName, albumName: "Hyperdrama", dateCreated: 5, dateModified: 20 };
+const saved: TrackData = { rating: 4, energy: 7, bpm: null, tagIds: [rock], name: albumName, albumName: "Megascene", dateCreated: 5, dateModified: 20 };
 
 beforeEach(async () => {
   delete window.__tagifyRecordingChecks;
@@ -35,8 +35,8 @@ it("leaves the single and album cut unlinked automatically, then finds the album
   expect(lookup).toHaveBeenCalledTimes(2);
   expect((await indexedDBStorage.getTrack(albumUri))!.recordingGroupId).toBeUndefined();
 
-  const match = (await findNearRecording({ uri: singleUri, name: singleName, details: { albumName: "Flower In A Hurricane" } }, tracks))!;
-  expect(match).toMatchObject({ uri: albumUri, data: { albumName: "Hyperdrama" } });
+  const match = (await findNearRecording({ uri: singleUri, name: singleName, details: { albumName: "Petal In A Monsoon" } }, tracks))!;
+  expect(match).toMatchObject({ uri: albumUri, data: { albumName: "Megascene" } });
   expect(Object.keys(match.proposals).sort()).toEqual([albumUri, singleUri].sort());
   expect(lookup).toHaveBeenCalledTimes(2);
 
@@ -71,7 +71,7 @@ it("doesn't match after Not the same, for a different lead artist, or for a remi
   lookup.mockImplementation(uri => Promise.resolve(uri === singleUri ? single : { ...album, leadArtistId: tame }));
   expect(await findNearRecording({ uri: singleUri, name: singleName }, tracks)).toBeUndefined();
   lookup.mockImplementation(uri => Promise.resolve(uri === singleUri ? single : album));
-  expect(nearRecordingCandidates({ uri: singleUri, name: "Flower In A Hurricane (Remix)" }, tracks)).toEqual([]);
+  expect(nearRecordingCandidates({ uri: singleUri, name: "Petal In A Monsoon (Remix)" }, tracks)).toEqual([]);
 });
 
 it("leaves versions whose ratings differ apart without reading play counts", async () => {

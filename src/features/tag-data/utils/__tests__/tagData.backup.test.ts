@@ -342,6 +342,16 @@ describe("complete backup files", () => {
     expect(downloadSafetyTagDataBackup(defaultTagData, { community, appState }, "before-reset", now)).toBe(false);
     expect(anchors).toEqual(["tagify-before-import-2026-10-05T12-00-00-000Z.json"]);
   });
+  it("saves a copy before an import replaces a To Tag list, even with no tagged songs", () => {
+    const anchors: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { anchors.push(this.download); });
+    const now = new Date(Date.UTC(2026, 11, 7, 12, 0, 0));
+    const toTag = { preferences: { "tagify:toTagList": [{ uri: "spotify:track:4uLU6hMCjMI75M1A2tKUQC", addedAt: 1 }] } };
+
+    expect(downloadSafetyTagDataBackup(defaultTagData, { appState: toTag }, "before-import", now)).toBe(true);
+    expect(downloadSafetyTagDataBackup(defaultTagData, { appState: { preferences: { "tagify:toTagList": [] } } }, "before-import", now)).toBe(false);
+    expect(anchors).toEqual(["tagify-before-import-2026-12-07T12-00-00-000Z.json"]);
+  });
   it("backs up a notes-only library and treats older files as silent about notes", () => {
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
     const privateNotes = { "spotify:artist:aaaaaaaaaaaaaaaaaaaaaa": { text: "Private artist memory" } };

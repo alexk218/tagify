@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef } from "react";
 import {
+  currentTipsOpen,
   markTipDone,
+  markTipNotNow,
   markTipShown,
   updateFirstRunTips,
   useFirstRunTipsState,
@@ -30,16 +32,29 @@ export interface FirstRunTips {
   tip: CoreTipId | null;
   shown: (tip: FirstRunTipId) => void;
   gotIt: (tip: FirstRunTipId) => void;
+  /** "Not now" on a tip that waits for a first tag: it comes back on the next open. */
+  notNow: (tip: FirstRunTipId) => void;
   skip: (tip: FirstRunTipId) => void;
   /** The person did what the tip asks. */
   acted: (tip: FirstRunTipId) => void;
 }
 
+/** Tagged songs before each later tour tip shows: the list needs a few songs, rating and Manage Tags a few more. */
+export const TAGGED_TIP_SONGS = 2;
+export const RATE_TIP_SONGS = 3;
+export const MANAGE_TIP_SONGS = 5;
+
+/** Tips that wait for the first tag: "Not now" instead of "Got it", and they come back on the next open. */
+export function isFirstTagTip(tip: FirstRunTipId): boolean {
+  return tip === "play" || tip === "tag";
+}
+
 /**
- * The first-run tour (docs/ONBOARDING_FIRST_RUN_PLAN_2026-11.md, section 10), one tip after another:
- * play a song (1b, only when nothing plays), rate the playing song (1), tag it with its tag buttons
- * (2), Manage Tags (3), the Tagged Tracks list (4), and Tagged by others last (5). Each shows once per device; doing the thing or
- * "Got it" finishes it, and the next one follows straight away.
+ * The first-run tour (docs/ONBOARDING_FIRST_RUN_PLAN_2026-11.md, section 11). Until the first tag there
+ * is one tip: tag the playing song ("Play any song to start" while nothing plays). Only tagging
+ * finishes it; "Not now" hides it until the next open, up to three opens. After the first tag,
+ * Tagged by others is the payoff, then the Tagged Tracks list, rating and Manage Tags once the
+ * library has a few songs. Each shows once per device, one at a time.
  */
 export function useFirstRunTips({ enabled, songShowing, songLocked, taggedSongs, ratedSongs, tagManagerOpen, othersTab }: FirstRunTipsInput): FirstRunTips {
   const state = useFirstRunTipsState();
@@ -70,25 +85,26 @@ export function useFirstRunTips({ enabled, songShowing, songLocked, taggedSongs,
     if (songLocked) updateFirstRunTips((current) => markTipDone(current, "tagged", "action"));
   }, [songLocked]);
 
-  // The rest of the tour follows tip 1 only where tips started (or were asked for again), so a
-  // library from before the tips never gets it.
+  // The tips after the first tag follow only where tips started (or were asked for again), so a
+  // library from before the tips never gets them.
   const started = state.again || state.shown.includes("play") || state.shown.includes("rate") || state.shown.includes("tag");
   let tip: CoreTipId | null = null;
   if (!state.skipped && !waitingForBaseline) {
-    // A new person (nothing tagged yet) with a song showing: rating first (Alex, 2026-11-20: "2B: Rating first"), then the tag buttons.
-    // A library that already has tagged songs (from before the tips) skips the tour, even for the one
-    // render before the effect above marks its tag tip done.
+    // A library that already has tagged songs (from before the tips) skips the first-tag tip, even for
+    // the one render before the effect above marks it done.
     const nothingTagged = newlyTagged === 0;
-    if (!state.done.tag && nothingTagged && songShowing) tip = state.done.rate ? "tag" : "rate";
-    else if (!state.done.tag && nothingTagged && !state.done.play) tip = "play";
-    else if (started) {
-      // Rating, Manage Tags (and the tag buttons) need a song in track details; after "Got it" on "Play any song"
-      // the list tips go ahead, and those two come once a song plays. Tagged by others is always last.
+    if (!state.done.tag && nothingTagged) {
+      // Alex, 2026-12-10: "Tag tip only". "Not now" keeps it away for the rest of this open.
+      if (state.notNowIn !== currentTipsOpen()) {
+        if (songShowing) tip = "tag";
+        else if (!state.done.play) tip = "play";
+      }
+    } else if (started) {
       const tour: Array<[CoreTipId, boolean]> = [
-        ["rate", songShowing],
-        ["manage", songShowing],
-        ["tagged", true],
         ["others", othersTab],
+        ["tagged", newlyTagged >= TAGGED_TIP_SONGS],
+        ["rate", newlyTagged >= RATE_TIP_SONGS && songShowing],
+        ["manage", newlyTagged >= MANAGE_TIP_SONGS && songShowing],
       ];
       tip = tour.find(([id, ready]) => ready && !state.done[id])?.[0] ?? null;
     }
@@ -96,9 +112,10 @@ export function useFirstRunTips({ enabled, songShowing, songLocked, taggedSongs,
 
   const shown = useCallback((id: FirstRunTipId) => updateFirstRunTips((current) => markTipShown(current, id)), []);
   const gotIt = useCallback((id: FirstRunTipId) => updateFirstRunTips((current) => markTipDone(current, id, "got_it")), []);
+  const notNow = useCallback((id: FirstRunTipId) => updateFirstRunTips((current) => markTipNotNow(current, id)), []);
   const skip = useCallback((id: FirstRunTipId) => updateFirstRunTips((current) => markTipDone(current, id, "skipped")), []);
   const acted = useCallback((id: FirstRunTipId) => updateFirstRunTips((current) => markTipDone(current, id, "action")), []);
 
-  return { tip: enabled ? tip : null, shown, gotIt, skip, acted };
+  return { tip: enabled ? tip : null, shown, gotIt, notNow, skip, acted };
 }
 

@@ -1,4 +1,4 @@
-import { getUsageAccountDigest, pauseUsageRequestsAfter, usageRequestsPausedUntil } from "@/features/discovery-survey/services/tagifyUsage";
+import { confirmUsageInstallation, getUsageAccountDigest, getUsageInstallation, pauseUsageRequestsAfter, usageIdentity, usageRequestsPausedUntil } from "@/features/discovery-survey/services/tagifyUsage";
 
 export const MOBILE_TAGGING_INTRO_KEY = "tagify:smart-playlists:mobile-tagging-intro:v1";
 export const LEGACY_SURVEY_KEY = "tagify:discoverySurvey";
@@ -180,9 +180,11 @@ export class PromptHistoryStore {
       .filter(([key]) => current[key as keyof PromptHistory]).map(([key]) => [key, true]));
     const work = (async () => {
       try {
+        const installation = getUsageInstallation(accountDigest);
+        if (!installation) throw new Error("Prompt history unavailable");
         const response = await this.request(USAGE_URL, {
           method: "POST", headers: { "Content-Type": "application/json", "X-Tagify-Client-Version": this.version },
-          body: JSON.stringify({ accountDigest, appVersion: this.version, promptHistory }),
+          body: JSON.stringify({ ...usageIdentity(installation), appVersion: this.version, promptHistory }),
           signal: AbortSignal.timeout(10_000), keepalive: true,
         });
         if (!response.ok) {
@@ -190,6 +192,7 @@ export class PromptHistoryStore {
           throw new Error("Prompt history unavailable");
         }
         const body = await response.json();
+        confirmUsageInstallation(accountDigest, installation);
         const recovered = body?.promptHistory;
         if (typeof recovered?.mobileTaggingIntroSeen !== "boolean" || typeof recovered?.discoverySurveyDismissed !== "boolean") throw new Error("Prompt history unavailable");
         const latest = this.snapshot.accountDigest === accountDigest ? this.snapshot : readHistory(accountDigest);

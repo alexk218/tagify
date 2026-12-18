@@ -22,13 +22,15 @@ The source app and intermediate builds are in the ignored `.build` folder. DMG a
 For public distribution, use Developer ID certificates and a `notarytool` Keychain profile:
 
 ```sh
-export TAGIFY_CODESIGN_IDENTITY='Developer ID Application: Your Name (TEAMID)'
-export TAGIFY_INSTALLER_SIGN_IDENTITY='Developer ID Installer: Your Name (TEAMID)'
+export TAGIFY_CODESIGN_IDENTITY='<SHA-1 of Developer ID Application: Your Name (TEAMID)>'
+export TAGIFY_INSTALLER_SIGN_IDENTITY='<SHA-1 of Developer ID Installer: Your Name (TEAMID)>'
 export TAGIFY_NOTARY_PROFILE='tagify-notary'
 npm run build:installer:mac --workspace=tagify-secret -- --notarize
 ```
 
-The build signs the universal binary with hardened runtime, notarizes and staples the app, then builds and notarizes the DMG and PKG. It stops on rejected submissions. The ZIP contains the stapled app. Signing and publishing are separate actions: upload the verified artifacts only through the approved release workflow. Configure the Keychain profile outside the repository; never commit signing secrets.
+Release signing identities live in `~/Library/Keychains/Tagify-Signing.keychain-db`. Its random password is stored only in the login keychain item `fm.tagify.developer-id-keychain`, so the build unlocks it without anyone typing a password. Set `TAGIFY_CODESIGN_IDENTITY` and `TAGIFY_INSTALLER_SIGN_IDENTITY` to the identities' SHA-1 hashes (`security find-identity -v ~/Library/Keychains/Tagify-Signing.keychain-db`): the older certificates have the same names, so a name is ambiguous. `macos/create-dmg.sh` builds the DMG under a temporary volume name and renames it, because macOS refuses writes into `/Volumes/Tagify Manager` on a Mac that remembers the app from an earlier release image; it then checks the finished image's volume name, contents and the app's strict signature. Set it up once per build Mac with `macos/setup-signing-keychain.sh request application|installer` (private key plus a CSR for developer.apple.com, Developer ID, G2 Sub-CA) and `macos/setup-signing-keychain.sh import <downloaded .cer>`. The older `Tagify-Developer-ID` keychain's password was lost in December 2026; its certificates were left valid, not revoked, so existing downloads keep working.
+
+The build signs the universal binary with hardened runtime, notarizes and staples the app, then builds the DMG, signs the disk image itself with the same Developer ID Application identity, and notarizes and staples the DMG and PKG. It stops on rejected submissions, and fails unless Gatekeeper accepts the app and the DMG's own signature as notarized Developer ID (`macos/verify-dmg-gatekeeper.sh`). Releases up to 1.0.16 shipped a signed, notarized app inside an unsigned DMG. The ZIP contains the stapled app. Signing and publishing are separate actions: upload the verified artifacts only through the approved release workflow. Configure the Keychain profile outside the repository; never commit signing secrets.
 
 Verify the packaged app before sharing:
 
@@ -39,6 +41,7 @@ pkgutil --check-signature scripts/install/Tagify.pkg
 # For a notarized distribution:
 spctl --assess --type execute --verbose 'scripts/install/.build/Tagify Manager.app'
 xcrun stapler validate scripts/install/TagifyInstaller-mac.dmg
+spctl -a -t open --context context:primary-signature -v scripts/install/TagifyInstaller-mac.dmg  # source=Notarized Developer ID
 xcrun stapler validate scripts/install/Tagify.pkg
 ```
 
@@ -185,4 +188,4 @@ Set `TAGIFY_REQUIRE_ANALYTICS=1` for an analytics-enabled release build so a mis
 
 Updated Tagify builds include `productAnalyticsBridge.js`. Manager can replace it before apply with a seven-day historical setup offer when Manager sharing is enabled. New unset Tagify accounts can link a version-two offer automatically; older offers retain their prior permission requirements; Manager opt-out does not change the independent app sharing choice or immediately update applied copies. Missing/invalid manifests, older clients and bridge-write failures skip linking without blocking setup.
 
-The current Mac release is 1.0.16. Mac and Windows Manager share version numbers from 1.0.13, and each release carries both platforms' files. `https://tagify.fm/download/mac` and `https://tagify.fm/download/windows` redirect to that release's files on GitHub. Manager 1.0.11 read updates from tagify.fm; its frozen tagify.fm feed points to 1.0.13 on GitHub. See [1.0.9 verification](RELEASE_1.0.9.md) for the last fully documented Sparkle replacement test.
+The current Mac release is 1.0.17. Mac and Windows Manager share version numbers from 1.0.13, and each release carries both platforms' files. `https://tagify.fm/download/mac` and `https://tagify.fm/download/windows` redirect to that release's files on GitHub. Manager 1.0.11 read updates from tagify.fm; its frozen tagify.fm feed points to 1.0.13 on GitHub. See [1.0.9 verification](RELEASE_1.0.9.md) for the last fully documented Sparkle replacement test.

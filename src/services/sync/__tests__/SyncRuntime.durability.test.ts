@@ -1,10 +1,13 @@
 import { IDBDatabase as FakeIDBDatabase } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnnotationSnapshotV1 } from "@tagify/sync-contracts";
+import type { SmartPlaylistCriteria } from "@/features/smart-playlists/model/smartPlaylist.types";
 import { indexedDBStorage } from "@/services/storage/IndexedDBStorageService";
 import { storageService } from "@/services/storage/StorageService";
+import { countIdb } from "@/services/storage/__tests__/idbCounters";
 import { smartPlaylistSyncService } from "@/services/SmartPlaylistSyncService";
 import type { TrackData } from "@/types/tagData";
+import { getTagifyDatabaseName } from "../SyncLocalState";
 import { syncRuntime, type BackupHealth } from "../SyncRuntime";
 import { FakeCommunity, FakeDevice, putStateRecord, readStore, resetDevices, runtime, useDevice } from "./fakeCommunity";
 
@@ -182,6 +185,44 @@ describe.each([
     expect(JSON.parse(localStorage.getItem("tagify:playlistSettings") || "null")).toEqual({ sort: "artist" });
     expect(community.appState.get("playlist-rules")?.value).toEqual({ sort: "artist" });
     expect(community.conflictCount).toBe(0);
+  });
+
+  it("puts back Smart Playlists this device lost, and otherwise reads the saved ones once per backup", async () => {
+    const device = new FakeDevice("smart-playlist-restore");
+    await useDevice(device);
+    runtime.supportsV2 = true;
+    const focus: SmartPlaylistCriteria = {
+      id: "focus", playlistId: "spotify:playlist:focus", playlistName: "Focus", isActive: true, createdAt: 10, lastSyncAt: 20,
+      smartPlaylistTrackUris: [SONG_URI],
+      criteria: { includeTagClauses: [], clauseConnectors: [], ratingFilters: [5], energyMinFilter: null, energyMaxFilter: null, bpmMinFilter: null, bpmMaxFilter: null },
+    };
+    expect(await indexedDBStorage.saveSmartPlaylists([focus])).toBe(true);
+    await sync(device);
+    expect(community.appState.get("smart-playlists")?.value).toEqual([expect.objectContaining({ id: "focus" })]);
+
+    const counter = countIdb({ measureBytes: false });
+    try { await sync(device); } finally { counter.stop(); }
+    // Only building the backup reads every saved Smart Playlist; checking that some exist counts them.
+    expect(counter.counts.smartPlaylists?.fullReads).toBe(1);
+
+    // Lost on this device without the user clearing them (not through a save).
+    const lose = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(getTagifyDatabaseName());
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const transaction = lose.transaction("smartPlaylists", "readwrite");
+        transaction.objectStore("smartPlaylists").clear();
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error);
+      });
+    } finally { lose.close(); }
+    expect(await indexedDBStorage.getAllSmartPlaylists()).toEqual([]);
+
+    await sync(device);
+    expect(await indexedDBStorage.getAllSmartPlaylists()).toEqual([expect.objectContaining({ id: "focus", playlistName: "Focus", playlistId: focus.playlistId })]);
   });
 
   it("keeps this device's settings when another device changed them too, and backs up the user's choice", async () => {
@@ -466,6 +507,46 @@ describe("reconnecting and restoring keep other devices' changes", () => {
 
     expect(await indexedDBStorage.getTrack(SONG_URI)).toMatchObject({ rating: 4.3, bpm: 450, camelotKey: "8a", dateModified: 5_000 });
     expect([...(await indexedDBStorage.getTrack(SONG_URI))!.tagIds].sort()).toEqual(["bad id!", "tag_house"]);
+  });
+
+  it("checks every Smart Playlist after the cloud copy replaces this device's library", async () => {
+    const community = new FakeCommunity();
+    vi.spyOn(globalThis, "fetch").mockImplementation(community.fetch);
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const reconciled = vi.spyOn(smartPlaylistSyncService, "reconcileAll").mockResolvedValue({} as Awaited<ReturnType<typeof smartPlaylistSyncService.reconcileAll>>);
+    const synced = vi.spyOn(smartPlaylistSyncService, "syncTracks").mockResolvedValue();
+    const device = new FakeDevice("replace-smart");
+    await useDevice(device);
+    const annotation = community.annotation(songEntity);
+    annotation.tagMemberships.tag_house = { value: true, revision: 1 };
+    community.headCursor = 40;
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => String(input).includes("/sync/pull")
+      ? new Response(JSON.stringify({ snapshotRequired: true, batches: [], headCursor: 40, conflicts: [] }), { status: 200 })
+      : community.fetch(input, init));
+
+    await runtime.pull(device.configuration);
+    await (runtime as unknown as { smartPlaylistUpdates: Promise<void> }).smartPlaylistUpdates;
+
+    expect(await indexedDBStorage.getTrack(SONG_URI)).toMatchObject({ tagIds: ["tag_house"] });
+    expect(reconciled).toHaveBeenCalledTimes(1);
+    expect(synced).not.toHaveBeenCalled();
+  });
+
+  it("confirms Smart Playlists taken from Community after each run of the shared list", async () => {
+    const community = new FakeCommunity();
+    vi.spyOn(globalThis, "fetch").mockImplementation(community.fetch);
+    const confirmed = vi.spyOn(smartPlaylistSyncService, "confirmMissingBaselines").mockResolvedValue();
+    const device = new FakeDevice("list-smart");
+    await useDevice(device);
+    const internals = runtime as unknown as { started: boolean; syncSmartPlaylistList(): Promise<void>; smartPlaylistUpdates: Promise<void> };
+    internals.started = true;
+    try {
+      await internals.syncSmartPlaylistList();
+      await internals.smartPlaylistUpdates;
+    } finally {
+      internals.started = false;
+    }
+    expect(confirmed).toHaveBeenCalledTimes(1);
   });
 
   it("keeps an edit saved while the cloud copy replaces this device's library", async () => {

@@ -17,7 +17,7 @@ const LOCAL = "spotify:local:My+Band:Demo:Track+One:215";
 
 type Runtime = {
   pull(configuration: DesktopSyncConfiguration): Promise<boolean>;
-  syncLocalFileBackup(configuration: DesktopSyncConfiguration): Promise<boolean>;
+  syncLocalFileBackup(configuration: DesktopSyncConfiguration, remoteRevision?: number): Promise<boolean>;
   capabilities: unknown;
   conditionalLocalFileReads: boolean;
 };
@@ -185,6 +185,86 @@ describe("dates and local files in the cloud backup", () => {
 
     expect(await runtime.syncLocalFileBackup(configuration)).toBe(false);
     expect(runtime.conditionalLocalFileReads).toBe(true);
+  });
+
+  /**
+   * Community's local-file backup as `put_local_file_backup` (migration 0114) keeps it: an entry
+   * replaces Community's copy only when its `updatedAt` is not older; the same values are unchanged.
+   */
+  function fakeLocalFileBackup() {
+    const backup = { revision: 0, entries: {} as Record<string, Record<string, unknown>> };
+    const puts: Array<Record<string, Record<string, unknown>>> = [];
+    const content = (entry: Record<string, unknown> | undefined) => entry && JSON.stringify(Object.entries(entry).filter(([key]) => key !== "updatedAt").sort());
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      if ((init?.method || "GET") === "GET") return json({ revision: backup.revision, nextAfter: null, entries: structuredClone(backup.entries) });
+      const { entries } = JSON.parse(String(init!.body)) as { entries: Record<string, Record<string, unknown>> };
+      puts.push(entries);
+      let changed = false;
+      for (const [uri, entry] of Object.entries(entries)) {
+        const current = backup.entries[uri];
+        if (current && content(current) === content(entry)) continue;
+        if (current && Number(entry.updatedAt) < Number(current.updatedAt)) continue;
+        backup.entries[uri] = entry;
+        changed = true;
+      }
+      if (changed) backup.revision += 1;
+      return json({ revision: backup.revision, changed });
+    });
+    return { backup, puts };
+  }
+
+  // Undo, and importing a backup file, put back a local file's older Last Updated date. Community
+  // keeps the newer copy, so the undone edit came back once another computer changed a local file.
+  it("an undone local-file edit stays undone in Community and on this computer", async () => {
+    const community = fakeLocalFileBackup();
+    expect(await indexedDBStorage.saveTrack(LOCAL, { rating: 3, energy: 0, bpm: null, tagIds: [], dateCreated: 100, dateModified: 1_000, name: "Track One" })).toBe(true);
+    expect(await runtime.syncLocalFileBackup(configuration)).toBe(true);
+    expect(await indexedDBStorage.saveTrackChanges(new Map([[LOCAL, { rating: 5, energy: 0, bpm: null, tagIds: [], dateCreated: 100, dateModified: 2_000, name: "Track One" }]]), { undoable: true })).toBe(true);
+    expect(await runtime.syncLocalFileBackup(configuration)).toBe(true);
+    expect(community.backup.entries[LOCAL]).toMatchObject({ rating: 5 });
+
+    await indexedDBStorage.undoBulkTagUpdate((await indexedDBStorage.getLatestBulkUndo())!.id);
+    expect(await indexedDBStorage.getTrack(LOCAL)).toMatchObject({ rating: 3, dateModified: 1_000 });
+    expect(await runtime.syncLocalFileBackup(configuration)).toBe(true);
+    expect(community.backup.entries[LOCAL]).toMatchObject({ rating: 3, dateModified: 1_000 });
+
+    // Another computer changes a different local file, so this one reads the whole backup again.
+    community.backup.entries["spotify:local:Other:Album:Song:100"] = { updatedAt: Date.now(), rating: 2, energy: 0, bpm: null, camelotKey: null, tagIds: [] };
+    community.backup.revision += 1;
+    expect(await runtime.syncLocalFileBackup(configuration, community.backup.revision)).toBe(true);
+
+    // The undone value stays, with its Last Updated date unchanged, and nothing is sent again.
+    expect(await indexedDBStorage.getTrack(LOCAL)).toMatchObject({ rating: 3, dateModified: 1_000 });
+    const sent = community.puts.length;
+    expect(await runtime.syncLocalFileBackup(configuration, community.backup.revision)).toBe(true);
+    expect(community.puts).toHaveLength(sent);
+  });
+
+  it("a local file restored from a backup file stays restored", async () => {
+    const community = fakeLocalFileBackup();
+    const older = { rating: 2, energy: 4, bpm: null, tagIds: [], dateCreated: 100, dateModified: 1_000, name: "Track One" };
+    expect(await indexedDBStorage.saveTrack(LOCAL, { ...older, rating: 5, dateModified: 3_000 })).toBe(true);
+    expect(await runtime.syncLocalFileBackup(configuration)).toBe(true);
+
+    expect(await indexedDBStorage.saveAll({ ...defaultTagData, tracks: { [LOCAL]: older } })).toBe(true);
+    expect(await runtime.syncLocalFileBackup(configuration)).toBe(true);
+
+    expect(community.backup.entries[LOCAL]).toMatchObject({ rating: 2, energy: 4, dateModified: 1_000 });
+    community.backup.revision += 1;
+    expect(await runtime.syncLocalFileBackup(configuration, community.backup.revision)).toBe(true);
+    expect(await indexedDBStorage.getTrack(LOCAL)).toMatchObject({ rating: 2, energy: 4, dateModified: 1_000 });
+  });
+
+  it("never lets an unchanged copy here replace a newer edit from another computer", async () => {
+    const community = fakeLocalFileBackup();
+    expect(await indexedDBStorage.saveTrack(LOCAL, { rating: 3, energy: 0, bpm: null, tagIds: [], dateCreated: 100, dateModified: 1_000 })).toBe(true);
+    expect(await runtime.syncLocalFileBackup(configuration)).toBe(true);
+    // Another computer rates it after this one last read the backup.
+    community.backup.entries[LOCAL] = { ...community.backup.entries[LOCAL], rating: 4, dateModified: 5_000, updatedAt: 5_000 };
+    community.backup.revision += 1;
+    expect(await runtime.syncLocalFileBackup(configuration, community.backup.revision)).toBe(true);
+    expect(await indexedDBStorage.getTrack(LOCAL)).toMatchObject({ rating: 4, dateModified: 5_000 });
+    expect(community.backup.entries[LOCAL]).toMatchObject({ rating: 4, updatedAt: 5_000 });
   });
 
   it("does nothing until Community supports the local-file backup", async () => {

@@ -24,54 +24,94 @@ import { openCommunityUrlSignedIn } from "@/features/community/communityWebsiteL
 // Sync, because Community fills these playlists and refuses those changes from Tagify).
 
 export function useCommunityOnlySmartPlaylists(): CommunityOnlySmartPlaylist[] {
-  const [playlists, setPlaylists] = useState<CommunityOnlySmartPlaylist[]>(readCommunityOnlySmartPlaylists);
+  const [playlists, setPlaylists] = useState<CommunityOnlySmartPlaylist[]>(
+    readCommunityOnlySmartPlaylists,
+  );
   useEffect(() => {
     const update = (event: Event) => {
-      const next = (event as CustomEvent<{ playlists?: CommunityOnlySmartPlaylist[] }>).detail?.playlists;
-      setPlaylists(Array.isArray(next) ? next : readCommunityOnlySmartPlaylists());
+      const next = (
+        event as CustomEvent<{ playlists?: CommunityOnlySmartPlaylist[] }>
+      ).detail?.playlists;
+      setPlaylists(
+        Array.isArray(next) ? next : readCommunityOnlySmartPlaylists(),
+      );
     };
     window.addEventListener(COMMUNITY_ONLY_SMART_PLAYLISTS_EVENT, update);
-    return () => window.removeEventListener(COMMUNITY_ONLY_SMART_PLAYLISTS_EVENT, update);
+    return () =>
+      window.removeEventListener(COMMUNITY_ONLY_SMART_PLAYLISTS_EVENT, update);
   }, []);
   return playlists;
 }
 
-/** Community's Smart playlists page (it has no page per playlist). */
+/** Community's Smart playlists page. */
 export const COMMUNITY_SMART_PLAYLISTS_URL = `${COMMUNITY_PAGES_ORIGIN}/library/playlists`;
 
-export function openSmartPlaylistsOnCommunity(): void {
-  void openCommunityUrlSignedIn(COMMUNITY_SMART_PLAYLISTS_URL);
+/**
+ * One playlist's editor on Community's Smart playlists page (Alex's pick smart-playlist-sync-playlist-link,
+ * 2026-11-17: "Yes, add a link that opens that playlist's editor"). A Community release without the
+ * link ignores `edit` and shows the list, as before.
+ */
+export function communitySmartPlaylistUrl(playlistId?: string | null): string {
+  return playlistId
+    ? `${COMMUNITY_SMART_PLAYLISTS_URL}?edit=${encodeURIComponent(playlistId)}`
+    : COMMUNITY_SMART_PLAYLISTS_URL;
+}
+
+export function openSmartPlaylistsOnCommunity(
+  playlistId?: string | null,
+): void {
+  void openCommunityUrlSignedIn(communitySmartPlaylistUrl(playlistId));
 }
 
 /** Where the songs come from, when it isn't your own tags (a rule like any other). */
-export function sourceLabel(playlist: Pick<CommunityOnlySmartPlaylist, "source">): string | null {
+export function sourceLabel(
+  playlist: Pick<CommunityOnlySmartPlaylist, "source">,
+): string | null {
   if (playlist.source === "community") return "Everyone’s tags";
   if (playlist.source === "member") return "One person’s tag";
   return null;
 }
 
-const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
-const whole = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
-const range = (value: unknown) => (record(value) ? { min: whole(value.min), max: whole(value.max) } : { min: null, max: null });
-const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
-const operator = (value: unknown) => (value === "OR" ? "OR" : "AND") as "AND" | "OR";
+const record = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === "object" && !Array.isArray(value);
+const whole = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+const range = (value: unknown) =>
+  record(value)
+    ? { min: whole(value.min), max: whole(value.max) }
+    : { min: null, max: null };
+const strings = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : [];
+const operator = (value: unknown) =>
+  (value === "OR" ? "OR" : "AND") as "AND" | "OR";
 
 /** Community's rules in Tagify's own shape, so the row describes them exactly as it does every other playlist's. */
-export function communityPlaylistCriteria(playlist: Pick<CommunityOnlySmartPlaylist, "rules">): SmartPlaylistFilterCriteria {
+export function communityPlaylistCriteria(
+  playlist: Pick<CommunityOnlySmartPlaylist, "rules">,
+): SmartPlaylistFilterCriteria {
   const rules = record(playlist.rules) ? playlist.rules : {};
-  const clauses = (Array.isArray(rules.clauses) ? rules.clauses : []).filter(record).map((clause) => ({
-    tagIds: strings(clause.tagIds),
-    excludedTagIds: strings(clause.excludedTagIds),
-    operator: operator(clause.operator),
-  }));
+  const clauses = (Array.isArray(rules.clauses) ? rules.clauses : [])
+    .filter(record)
+    .map((clause) => ({
+      tagIds: strings(clause.tagIds),
+      excludedTagIds: strings(clause.excludedTagIds),
+      operator: operator(clause.operator),
+    }));
   const energy = range(rules.energy);
   const bpm = range(rules.bpm);
   const length = range(rules.length);
   const released = range(rules.released);
   return {
     includeTagClauses: clauses,
-    clauseConnectors: (Array.isArray(rules.connectors) ? rules.connectors : []).map(operator),
-    ratingFilters: (Array.isArray(rules.ratings) ? rules.ratings : []).filter((value): value is number => typeof value === "number"),
+    clauseConnectors: (Array.isArray(rules.connectors)
+      ? rules.connectors
+      : []
+    ).map(operator),
+    ratingFilters: (Array.isArray(rules.ratings) ? rules.ratings : []).filter(
+      (value): value is number => typeof value === "number",
+    ),
     energyMinFilter: energy.min,
     energyMaxFilter: energy.max,
     bpmMinFilter: bpm.min,
@@ -85,8 +125,12 @@ export function communityPlaylistCriteria(playlist: Pick<CommunityOnlySmartPlayl
 }
 
 /** How many people must agree, for everyone's-tags playlists that ask for more than one. */
-export function minPeopleLabel(playlist: Pick<CommunityOnlySmartPlaylist, "rules">): string | null {
-  const people = whole((playlist.rules as { minPeople?: unknown } | null)?.minPeople);
+export function minPeopleLabel(
+  playlist: Pick<CommunityOnlySmartPlaylist, "rules">,
+): string | null {
+  const people = whole(
+    (playlist.rules as { minPeople?: unknown } | null)?.minPeople,
+  );
   return people && people > 1 ? `${people}+ people agree` : null;
 }
 
@@ -104,7 +148,11 @@ function seenKey(): string | null {
 function readSeen(key: string): Set<string> | null {
   try {
     const parsed = JSON.parse(localStorage.getItem(key) ?? "null");
-    return Array.isArray(parsed) ? new Set(parsed.filter((item): item is string => typeof item === "string")) : null;
+    return Array.isArray(parsed)
+      ? new Set(
+          parsed.filter((item): item is string => typeof item === "string"),
+        )
+      : null;
   } catch {
     return null;
   }
@@ -125,13 +173,25 @@ export function useNewFromCommunity(ids: string[]): Set<string> {
       if (ids.every((id) => seen.has(id))) return;
       ids.forEach((id) => seen.add(id));
       localStorage.setItem(key, JSON.stringify([...seen]));
-    } catch { /* best effort */ }
+    } catch {
+      /* best effort */
+    }
   }, [key, idsKey]);
-  return useMemo(() => new Set(key ? ids.filter((id) => !seenAtOpen?.has(id)) : []), [key, idsKey, seenAtOpen]);
+  return useMemo(
+    () => new Set(key ? ids.filter((id) => !seenAtOpen?.has(id)) : []),
+    [key, idsKey, seenAtOpen],
+  );
 }
 
 export function NewFromCommunityBadge() {
-  return <span className={styles.newFromCommunityLabel} title="Made on Tagify Community">+ New from Community</span>;
+  return (
+    <span
+      className={styles.newFromCommunityLabel}
+      title="Made on Tagify Community"
+    >
+      + New from Community
+    </span>
+  );
 }
 
 // --- The row -------------------------------------------------------------------------------------
@@ -147,7 +207,14 @@ export interface CommunitySmartPlaylistRowProps {
 }
 
 /** A Community-filled playlist as a normal row of the one list. */
-export function CommunitySmartPlaylistRow({ playlist, isNew, includeTagFormula, criteriaTokens, onOpenInSpotify, onRemove }: CommunitySmartPlaylistRowProps) {
+export function CommunitySmartPlaylistRow({
+  playlist,
+  isNew,
+  includeTagFormula,
+  criteriaTokens,
+  onOpenInSpotify,
+  onRemove,
+}: CommunitySmartPlaylistRowProps) {
   const created = Date.parse(playlist.createdAt);
   return (
     <div className={styles.playlistItem} data-community-playlist={playlist.id}>
@@ -155,7 +222,10 @@ export function CommunitySmartPlaylistRow({ playlist, isNew, includeTagFormula, 
         <div className={styles.playlistTitleSection}>
           <h3
             className={styles.playlistName}
-            onClick={() => playlist.spotifyPlaylistId && onOpenInSpotify(playlist.spotifyPlaylistId)}
+            onClick={() =>
+              playlist.spotifyPlaylistId &&
+              onOpenInSpotify(playlist.spotifyPlaylistId)
+            }
           >
             {playlist.name}
           </h3>
@@ -163,14 +233,18 @@ export function CommunitySmartPlaylistRow({ playlist, isNew, includeTagFormula, 
         </div>
         {Number.isFinite(created) ? (
           <div className={styles.playlistMetadata}>
-            <span className={styles.timeStamp}>Created {formatCondensedDate(created, "short")}</span>
+            <span className={styles.timeStamp}>
+              Created {formatCondensedDate(created, "short")}
+            </span>
           </div>
         ) : null}
       </div>
 
       <div className={styles.playlistStatsRow}>
         <div className={styles.trackRowItem}>
-          <div className={styles.trackCountNumber}>{playlist.trackCount.toLocaleString()}</div>
+          <div className={styles.trackCountNumber}>
+            {playlist.trackCount.toLocaleString()}
+          </div>
           <div className={styles.trackCountLabel}>In Playlist</div>
         </div>
         <span
@@ -187,28 +261,40 @@ export function CommunitySmartPlaylistRow({ playlist, isNew, includeTagFormula, 
             {includeTagFormula ? (
               <div className={styles.criteriaItem}>
                 <span className={styles.criteriaLabel}>Match</span>
-                <span className={styles.criteriaValue}>{includeTagFormula}</span>
+                <span className={styles.criteriaValue}>
+                  {includeTagFormula}
+                </span>
               </div>
             ) : null}
             {criteriaTokens.map((token, index) => (
-              <div key={`${playlist.id}-${index}`} className={styles.criteriaItem}>
+              <div
+                key={`${playlist.id}-${index}`}
+                className={styles.criteriaItem}
+              >
                 <span className={styles.criteriaValue}>{token}</span>
               </div>
             ))}
           </div>
         </div>
       ) : (
-        <div className={styles.noCriteria}><span>No filters set</span></div>
+        <div className={styles.noCriteria}>
+          <span>No filters set</span>
+        </div>
       )}
 
       <div className={styles.playlistActions}>
         <button
           type="button"
           className={styles.actionButton}
-          onClick={openSmartPlaylistsOnCommunity}
+          onClick={() => openSmartPlaylistsOnCommunity(playlist.id)}
           title="These rules are changed on Tagify Community"
         >
-          Edit Filters <FontAwesomeIcon icon={faArrowUpRightFromSquare} size="xs" style={{ marginLeft: 5 }} />
+          Edit Filters{" "}
+          <FontAwesomeIcon
+            icon={faArrowUpRightFromSquare}
+            size="xs"
+            style={{ marginLeft: 5 }}
+          />
         </button>
         <button
           type="button"

@@ -1,7 +1,5 @@
 import React from "react";
-import ReactStars from "react-rating-stars-component";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faStar, faStarHalf } from "@fortawesome/free-solid-svg-icons";
+import { RatingStars } from "@/components/ui";
 import { X } from "lucide-react";
 import type { CustomTagAccent } from "@/types/tagData";
 import type { ResolvedTagNode } from "@/utils/tagTaxonomy";
@@ -62,16 +60,13 @@ export function EntityOwnValues({
             {rating > 0 ? <span className={styles.ratingValue}>{rating}</span> : null}
           </span>
           <div className={styles.controlRow}>
-            <div className={styles.stars} key={`stars-${rating}`}>
-              <ReactStars
+            <div className={styles.stars}>
+              <RatingStars
                 count={5}
                 value={rating}
                 onChange={(nextRating: number) => onSetRating(nextRating)}
                 size={24}
                 isHalf={true}
-                emptyIcon={<FontAwesomeIcon icon={faStar} />}
-                halfIcon={<FontAwesomeIcon icon={faStarHalf} />}
-                fullIcon={<FontAwesomeIcon icon={faStar} />}
                 activeColor="#ffd700"
                 color="var(--tagify-rating-control-muted, var(--spice-button-disabled))"
               />

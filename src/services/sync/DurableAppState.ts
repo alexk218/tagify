@@ -18,6 +18,7 @@ const PREFERENCE_KEYS = [
   "tagify:tagCombinations",
   "tagify:automaticTagRules",
   "tagify:toTagList",
+  "tagify:toTagEnabled",
   "tagify:autoFileBackupFrequency",
   "tagify:trackListSortBy",
   "tagify:trackListSortOrder",

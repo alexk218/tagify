@@ -8,7 +8,7 @@ const origin = 'https://rateyourmusic.com';
 const tag = 'é / literal';
 const base = `${origin}/collection/test/stag/literal/`;
 const profile = (count, second = false) => `<div id="musictag"><a href="${base}">${tag}</a><span class="tagcount">(${count})</span>${second ? '<a href="/collection/test/stag/overlap/">overlap</a><span class="tagcount">(1)</span>' : ''}</div>`;
-const row = (id, second = false) => `<tr><td class="or_q_albumartist"><a class="artist">Queensrÿche</a><a class="artist">Voivod</a><a class="album" href="/release/ep/test/release-${id}/">Release ${id}</a><span class="smallgray">(1988)</span></td><td><div id="tagl${id}"><a href="${base}">${tag}</a>${second ? '<a href="/collection/test/stag/overlap/">overlap</a>' : ''}</div></td></tr>`;
+const row = (id, second = false) => `<tr><td class="or_q_albumartist"><a class="artist">Quillsbÿrne</a><a class="artist">Morvin</a><a class="album" href="/release/ep/test/release-${id}/">Release ${id}</a><span class="smallgray">(1988)</span></td><td><div id="tagl${id}"><a href="${base}">${tag}</a>${second ? '<a href="/collection/test/stag/overlap/">overlap</a>' : ''}</div></td></tr>`;
 const page = (ids, next = '', second = false) => `<table>${ids.map((id) => row(id, second)).join('')}</table>${next ? `<a href="${next}">&gt;&gt;</a>` : ''}`;
 const make = (read) => createRymExporter({ origin, parseDocument: (html) => new JSDOM(html).window.document, read });
 const ids25 = Array.from({ length: 25 }, (_, i) => i + 1);
@@ -22,7 +22,7 @@ test('reads 25+1, multiple artists, Unicode, type and literal tag names', async 
   const result = await exporter.run('test', [tag]);
   assert.equal(result.status, 'complete');
   assert.equal(result.releases.length, 26);
-  assert.deepEqual(result.releases[0].artists, ['Queensrÿche', 'Voivod']);
+  assert.deepEqual(result.releases[0].artists, ['Quillsbÿrne', 'Morvin']);
   assert.equal(result.releases[0].year, 1988);
   assert.equal(result.releases[0].releaseType, 'ep');
   assert.deepEqual(result.releases[0].tags, [tag]);

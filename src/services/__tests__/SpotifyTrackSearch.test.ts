@@ -17,7 +17,7 @@ class Definition { constructor(readonly name: string, readonly operation: string
 
 const track = (uri: string, name: string, artists: string[], extra: Record<string, unknown> = {}) => ({ item: { __typename: "TrackResponseWrapper", data: {
   __typename: "Track", uri, name, artists: { items: artists.map((artist) => ({ profile: { name: artist }, uri: "spotify:artist:x" })) },
-  albumOfTrack: { name: "Baby Love Cry", uri: "spotify:album:2zhHhFgcRNEJxjsshGNj4k" }, playability: { playable: true, reason: "PLAYABLE" }, ...extra,
+  albumOfTrack: { name: "Sweet Lullaby Days", uri: "spotify:album:2zhHhFgcRNEJxjsshGNj4k" }, playability: { playable: true, reason: "PLAYABLE" }, ...extra,
 } }, matchedFields: [] });
 
 afterEach(() => resetSpotifyTrackSearchForTests());
@@ -25,14 +25,14 @@ afterEach(() => resetSpotifyTrackSearchForTests());
 describe("Spotify song search", () => {
   it("reads songs from the live answer's shape and leaves out anything else", () => {
     expect(parseSpotifyTrackSearch({ data: { searchV2: { tracksV2: { totalCount: 301, pagingInfo: { limit: 10, nextOffset: 10 }, items: [
-      track("spotify:track:1ArFwgEU2iQMq9dU43sGZ9", "Baby - Tony Romera Remix", ["Four Tet", "Tony Romera"]),
-      track("spotify:track:1fLhGF1JfGQYj6EZLndD86", "Baby", ["Clean Bandit"], { albumOfTrack: null, playability: { playable: false } }),
+      track("spotify:track:1ArFwgEU2iQMq9dU43sGZ9", "Darling - Remy Castel Remix", ["Six Rooms", "Remy Castel"]),
+      track("spotify:track:1fLhGF1JfGQYj6EZLndD86", "Darling", ["Bright Ferry"], { albumOfTrack: null, playability: { playable: false } }),
       track("spotify:episode:1fLhGF1JfGQYj6EZLndD86", "Episode", ["Host"]),
       track("spotify:track:2fLhGF1JfGQYj6EZLndD86", "No artists", []),
       { item: { __typename: "NotFound" } },
     ] } } }, extensions: {} })).toEqual([
-      { id: "1ArFwgEU2iQMq9dU43sGZ9", name: "Baby - Tony Romera Remix", artists: ["Four Tet", "Tony Romera"], album: "Baby Love Cry", playable: true },
-      { id: "1fLhGF1JfGQYj6EZLndD86", name: "Baby", artists: ["Clean Bandit"], album: null, playable: false },
+      { id: "1ArFwgEU2iQMq9dU43sGZ9", name: "Darling - Remy Castel Remix", artists: ["Six Rooms", "Remy Castel"], album: "Sweet Lullaby Days", playable: true },
+      { id: "1fLhGF1JfGQYj6EZLndD86", name: "Darling", artists: ["Bright Ferry"], album: null, playable: false },
     ]);
   });
 
@@ -43,19 +43,19 @@ describe("Spotify song search", () => {
     ] };
     const artists = (...entries: Array<[string, string]>) => ({ items: entries.map(([name, uri]) => ({ profile: { name }, uri })) });
     const items = parseSpotifyTrackSearchItems({ data: { searchV2: { tracksV2: { items: [
-      track("spotify:track:1eyzqe2QqGZUmfcPZtrIyt", "Midnight City", [], {
-        artists: artists(["M83", "spotify:artist:63MQldklfxkjYDoUE4Tppz"], ["Unknown", "spotify:artist:short"]),
-        albumOfTrack: { name: "Hurry Up, We're Dreaming", coverArt: cover },
+      track("spotify:track:1eyzqe2QqGZUmfcPZtrIyt", "Lantern City", [], {
+        artists: artists(["Nova Nine", "spotify:artist:63MQldklfxkjYDoUE4Tppz"], ["Unknown", "spotify:artist:short"]),
+        albumOfTrack: { name: "Slow Down, We're Waking", coverArt: cover },
       }),
       track("spotify:track:2eyzqe2QqGZUmfcPZtrIyt", "No cover", [], {
-        artists: artists(["M83", "spotify:artist:63MQldklfxkjYDoUE4Tppz"]), albumOfTrack: { coverArt: { sources: [{ url: "http://insecure", width: 640 }] } },
+        artists: artists(["Nova Nine", "spotify:artist:63MQldklfxkjYDoUE4Tppz"]), albumOfTrack: { coverArt: { sources: [{ url: "http://insecure", width: 640 }] } },
       }),
-      track("spotify:track:3eyzqe2QqGZUmfcPZtrIyt", "No artist ids", [], { artists: artists(["M83", "spotify:artist:x"]) }),
+      track("spotify:track:3eyzqe2QqGZUmfcPZtrIyt", "No artist ids", [], { artists: artists(["Nova Nine", "spotify:artist:x"]) }),
       { item: { __typename: "NotFound" } },
     ] } } } });
     expect(items).toEqual([
-      { providerId: "1eyzqe2QqGZUmfcPZtrIyt", name: "Midnight City", imageUrl: "https://i.scdn.co/image/640", artists: [{ providerId: "63MQldklfxkjYDoUE4Tppz", name: "M83" }] },
-      { providerId: "2eyzqe2QqGZUmfcPZtrIyt", name: "No cover", imageUrl: null, artists: [{ providerId: "63MQldklfxkjYDoUE4Tppz", name: "M83" }] },
+      { providerId: "1eyzqe2QqGZUmfcPZtrIyt", name: "Lantern City", imageUrl: "https://i.scdn.co/image/640", artists: [{ providerId: "63MQldklfxkjYDoUE4Tppz", name: "Nova Nine" }] },
+      { providerId: "2eyzqe2QqGZUmfcPZtrIyt", name: "No cover", imageUrl: null, artists: [{ providerId: "63MQldklfxkjYDoUE4Tppz", name: "Nova Nine" }] },
     ]);
     expect(() => assertSpotifySearchLookupAnswers({ protocolVersion: 1, deviceId: "11111111-1111-4111-8111-111111111111", answers: [{ requestId: "r", items }] })).not.toThrow();
     expect(parseSpotifyTrackSearchItems({ errors: [{ message: "PersistedQueryNotFound" }] })).toBeNull();
@@ -101,36 +101,36 @@ describe("Spotify song search", () => {
 
 describe("Spotify album and artist search (Community handoff slice 2)", () => {
   const cover = (...widths: number[]) => ({ sources: widths.map((width) => ({ url: `https://i.scdn.co/image/${width}`, width, height: width })) });
-  const M83 = { profile: { name: "M83" }, uri: "spotify:artist:63MQldklfxkjYDoUE4Tppz" };
+  const NOVA_NINE = { profile: { name: "Nova Nine" }, uri: "spotify:artist:63MQldklfxkjYDoUE4Tppz" };
   const album = (uri: string, name: string, extra: Record<string, unknown> = {}) => ({ __typename: "AlbumResponseWrapper", data: {
-    __typename: "Album", uri, name, artists: { items: [M83] }, coverArt: cover(300, 64, 640), playability: { playable: true }, ...extra,
+    __typename: "Album", uri, name, artists: { items: [NOVA_NINE] }, coverArt: cover(300, 64, 640), playability: { playable: true }, ...extra,
   } });
 
   it("lists albums with ids, the largest cover and artists with ids, in Spotify's order", () => {
     const items = parseSpotifyAlbumSearchItems({ data: { searchV2: { albumsV2: { totalCount: 3, items: [
-      album("spotify:album:6R0ynY7RF20ofs9GJR5TXR", "Hurry Up, We're Dreaming"),
+      album("spotify:album:6R0ynY7RF20ofs9GJR5TXR", "Slow Down, We're Waking"),
       album("spotify:album:7R0ynY7RF20ofs9GJR5TXR", "No cover", { coverArt: null }),
-      album("spotify:album:8R0ynY7RF20ofs9GJR5TXR", "No artist ids", { artists: { items: [{ profile: { name: "M83" }, uri: "spotify:artist:x" }] } }),
+      album("spotify:album:8R0ynY7RF20ofs9GJR5TXR", "No artist ids", { artists: { items: [{ profile: { name: "Nova Nine" }, uri: "spotify:artist:x" }] } }),
       album("spotify:track:9R0ynY7RF20ofs9GJR5TXR", "A song"),
       { __typename: "PreReleaseResponseWrapper", data: { __typename: "PreRelease" } },
     ] } } } });
     expect(items).toEqual([
-      { providerId: "6R0ynY7RF20ofs9GJR5TXR", name: "Hurry Up, We're Dreaming", imageUrl: "https://i.scdn.co/image/640", artists: [{ providerId: "63MQldklfxkjYDoUE4Tppz", name: "M83" }] },
-      { providerId: "7R0ynY7RF20ofs9GJR5TXR", name: "No cover", imageUrl: null, artists: [{ providerId: "63MQldklfxkjYDoUE4Tppz", name: "M83" }] },
+      { providerId: "6R0ynY7RF20ofs9GJR5TXR", name: "Slow Down, We're Waking", imageUrl: "https://i.scdn.co/image/640", artists: [{ providerId: "63MQldklfxkjYDoUE4Tppz", name: "Nova Nine" }] },
+      { providerId: "7R0ynY7RF20ofs9GJR5TXR", name: "No cover", imageUrl: null, artists: [{ providerId: "63MQldklfxkjYDoUE4Tppz", name: "Nova Nine" }] },
     ]);
     expect(() => assertSpotifySearchLookupAnswers({ protocolVersion: 1, deviceId: "11111111-1111-4111-8111-111111111111", answers: [{ requestId: "r", items }] })).not.toThrow();
   });
 
   it("lists artists with ids, the largest picture and no artists list", () => {
     const items = parseSpotifyArtistSearchItems({ data: { searchV2: { artists: { totalCount: 2, items: [
-      { __typename: "ArtistResponseWrapper", data: { __typename: "Artist", uri: "spotify:artist:63MQldklfxkjYDoUE4Tppz", profile: { name: "M83" },
+      { __typename: "ArtistResponseWrapper", data: { __typename: "Artist", uri: "spotify:artist:63MQldklfxkjYDoUE4Tppz", profile: { name: "Nova Nine" },
         visuals: { avatarImage: cover(160, 640, 320) } } },
       { __typename: "ArtistResponseWrapper", data: { __typename: "Artist", uri: "spotify:artist:73MQldklfxkjYDoUE4Tppz", profile: { name: "No picture" }, visuals: { avatarImage: null } } },
       { __typename: "ArtistResponseWrapper", data: { __typename: "Artist", uri: "spotify:artist:short", profile: { name: "Bad id" } } },
       { __typename: "NotFound", data: { __typename: "NotFound" } },
     ] } } } });
     expect(items).toEqual([
-      { providerId: "63MQldklfxkjYDoUE4Tppz", name: "M83", imageUrl: "https://i.scdn.co/image/640", artists: [] },
+      { providerId: "63MQldklfxkjYDoUE4Tppz", name: "Nova Nine", imageUrl: "https://i.scdn.co/image/640", artists: [] },
       { providerId: "73MQldklfxkjYDoUE4Tppz", name: "No picture", imageUrl: null, artists: [] },
     ]);
     expect(() => assertSpotifySearchLookupAnswers({ protocolVersion: 1, deviceId: "11111111-1111-4111-8111-111111111111", answers: [{ requestId: "r", items }] })).not.toThrow();

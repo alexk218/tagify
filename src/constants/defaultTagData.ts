@@ -35,15 +35,20 @@ export function buildStarterTaxonomy(version: StarterTagVersion, categoryIds?: r
  * like a new member on the Community website and on iPhone (Community's starter set `moods`).
  */
 export const MOODS_STARTER_CATEGORY_IDS: readonly string[] = ["cat_4pcgqb", "cat_v7c060"];
-export const buildMoodsStarterTaxonomy = (): TagTaxonomy => buildStarterTaxonomy(CURRENT_STARTER_TAG_VERSION, MOODS_STARTER_CATEGORY_IDS);
+export const buildMoodsStarterTaxonomy = (version: StarterTagVersion = CURRENT_STARTER_TAG_VERSION): TagTaxonomy =>
+  buildStarterTaxonomy(version, MOODS_STARTER_CATEGORY_IDS);
+
+/** The versions a new library could get Moods and moments from: "What do you listen to?" arrived with version 3. */
+export const MOODS_STARTER_VERSIONS: readonly StarterTagVersion[] = STARTER_TAG_VERSIONS.filter((version) => version >= 3);
 
 /**
- * Every starter tag set Tagify has given new libraries, oldest first, and "Moods and moments". A
- * library that still holds one of these exactly has never been changed, whichever it started with.
+ * Every starter tag set Tagify has given new libraries, oldest first, then "Moods and moments" of
+ * each version that had it. A library that still holds one of these exactly has never been
+ * changed, whichever it started with.
  */
 export const KNOWN_STARTER_TAXONOMIES: readonly TagTaxonomy[] = [
   ...STARTER_TAG_VERSIONS.map((version) => buildStarterTaxonomy(version)),
-  buildMoodsStarterTaxonomy(),
+  ...MOODS_STARTER_VERSIONS.map((version) => buildMoodsStarterTaxonomy(version)),
 ];
 
 /** What a new library starts with: the current starter tags and nothing else. */

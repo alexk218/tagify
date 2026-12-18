@@ -37,7 +37,7 @@ function Harness(props: Partial<React.ComponentProps<typeof TrackList>>) {
   const filters = useFilterState("tracks");
   return (
     <TrackList
-      tracks={{ [SONG]: { name: "What A Wonderful World", artists: "Louis Armstrong", rating: 5, energy: 0, bpm: null, tagIds: [], dateModified: 1 } }}
+      tracks={{ [SONG]: { name: "What A Gentle Morning", artists: "Otis Marlowe", rating: 5, energy: 0, bpm: null, tagIds: [], dateModified: 1 } }}
       taxonomy={taxonomy}
       includeTagClauses={filters.includeTagClauses} clauseConnectors={filters.clauseConnectors} activeTagFilters={filters.activeTagFilters}
       excludedTagFilters={filters.excludedTagFilters} selectedClauseIndex={filters.selectedClauseIndex} activeTrackUri={null}
@@ -65,21 +65,30 @@ beforeEach(() => {
 
 describe("TrackList: the Tagged by others view", () => {
   it("shows only Tagged Tracks and To Tag when the view isn't offered", () => {
+    localStorage.setItem("tagify:toTagEnabled", "true");
     render(<Harness />);
-    // To Tag is always there, even with nothing on the list (Alex, 2026-11-23).
+    // While To Tag is on, it's always there, even with nothing on the list (Alex, 2026-11-23).
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent?.trim())).toEqual(["Tagged Tracks", "To Tag"]);
+  });
+
+  it("hides the To Tag tab, and opens Tagged Tracks, when To Tag is off in Settings", () => {
+    localStorage.setItem("tagify:toTagEnabled", "false");
+    localStorage.setItem("tagify:trackListView", JSON.stringify("toTag"));
+    render(<Harness />);
+    expect(screen.queryByRole("tab", { name: "To Tag" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/nothing to tag|To Tag list is empty/i)).not.toBeInTheDocument();
   });
 
   it("switches between Tagged Tracks and Tagged by others, and remembers the choice", async () => {
     const user = userEvent.setup();
     const { unmount } = render(<Harness taggedByOthersView={<p>Songs others tagged</p>} />);
     expect(screen.getByRole("tab", { name: "Tagged Tracks" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByText("What A Wonderful World")).toBeInTheDocument();
+    expect(screen.getByText("What A Gentle Morning")).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: /^Tagged by others/ }));
     expect(screen.getByRole("tabpanel")).toHaveTextContent("Songs others tagged");
     // The member's own songs, filters and playlist actions belong to Tagged Tracks.
-    expect(screen.queryByText("What A Wonderful World")).toBeNull();
+    expect(screen.queryByText("What A Gentle Morning")).toBeNull();
     expect(screen.queryByRole("button", { name: /Create Playlist/ })).toBeNull();
     expect(screen.queryByPlaceholderText("Search tracks...")).toBeNull();
 
@@ -116,7 +125,7 @@ describe("TrackList: the Tagged by others view", () => {
     localStorage.setItem("tagify:trackListView", "others");
     render(<Harness taggedByOthersView={<p>Songs others tagged</p>} statsTrackSet={{ id: 1, label: "Five stars", trackUris: [SONG] }} />);
     expect(screen.queryByRole("tab")).toBeNull();
-    expect(screen.getByText("What A Wonderful World")).toBeInTheDocument();
+    expect(screen.getByText("What A Gentle Morning")).toBeInTheDocument();
   });
 });
 
@@ -180,11 +189,11 @@ describe("TrackList: a song row", () => {
 
     expect(screen.queryByRole("button", { name: /^(Tag|Tagging)$/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Play$/ })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Play What A Wonderful World" }));
+    await user.click(screen.getByRole("button", { name: "Play What A Gentle Morning" }));
     expect(onPlayTrack).toHaveBeenCalledWith(SONG);
     expect(onTagTrack).not.toHaveBeenCalled();
 
-    await user.click(screen.getByText("Louis Armstrong").closest("[aria-label='Edit What A Wonderful World']")!.querySelector("[class*='trackItemMetaContainer']")!);
+    await user.click(screen.getByText("Otis Marlowe").closest("[aria-label='Edit What A Gentle Morning']")!.querySelector("[class*='trackItemMetaContainer']")!);
     expect(onTagTrack).toHaveBeenCalledWith(SONG);
   });
 
@@ -192,12 +201,12 @@ describe("TrackList: a song row", () => {
     const user = userEvent.setup();
     const onTagTrack = vi.fn();
     const { rerender } = render(<Harness onTagTrack={onTagTrack} />);
-    screen.getByLabelText("Edit What A Wonderful World").focus();
+    screen.getByLabelText("Edit What A Gentle Morning").focus();
     await user.keyboard("{Enter}");
     expect(onTagTrack).toHaveBeenCalledWith(SONG);
 
     rerender(<Harness onTagTrack={onTagTrack} activeTrackUri={SONG} />);
-    expect(screen.queryByLabelText("Edit What A Wonderful World")).toBeNull();
+    expect(screen.queryByLabelText("Edit What A Gentle Morning")).toBeNull();
     expect(document.getElementById(`track-item-${SONG}`)).toHaveAttribute("aria-current", "true");
   });
 });

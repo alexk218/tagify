@@ -6,7 +6,8 @@ import { syncClientHeaders } from "./SyncClientHeaders";
 // CommunitySpotifySearchLookups.ts): Community hands a filler (Alex's desktop, Community's
 // `catalog_fill_desktops`) requests over GET, the desktop searches Spotify's in-app search for each
 // (never the Web API) under an allowance of the lane's own, and POSTs the answers. Every other desktop
-// is told it isn't a filler and asks again only every few hours. A run stops at Spotify's first
+// is told it isn't a filler and asks again only every few hours, as does any desktop while Community
+// answers that the lane is off (`paused: true`; Spotify business tier, wave 0). A run stops at Spotify's first
 // refusal, while Spotify asks Tagify to wait, at the allowance, or when Community can't be asked,
 // and always sends what it found before the stop.
 
@@ -37,7 +38,7 @@ export interface LookupAllowance {
 }
 
 export type LookupStop =
-  | "unsupported" | "paused" | "signed_out" | "network" | "throttled"
+  | "unsupported" | "paused" | "off" | "signed_out" | "network" | "throttled"
   | "spotify" | "spotify_paused" | "budget" | "search_unavailable";
 
 export interface LookupRun {
@@ -151,8 +152,12 @@ export async function runLookupLane<Request extends { requestId: string }, Answe
   let halted: Stop | null = null;
   try {
     let parsed;
-    try { parsed = lane.parse(await call()); }
-    catch (error) { throw error instanceof Stop ? error : new Stop("network"); }
+    try {
+      const page = await call();
+      // Community turned this lane off: no request is searched, even one it still lists.
+      if ((page as { paused?: unknown } | null)?.paused === true) throw new Stop("off");
+      parsed = lane.parse(page);
+    } catch (error) { throw error instanceof Stop ? error : new Stop("network"); }
     run.filler = parsed.filler;
     run.lookups = parsed.requests.length;
     if (parsed.idlePollMaxMs !== undefined) run.idlePollMaxMs = parsed.idlePollMaxMs;
@@ -377,7 +382,7 @@ export class LookupScheduler<Memory> {
     if (run.stopped === undefined && run.filler) return this.fillerPoll(run);
     this.idleRuns = 0;
     switch (run.stopped) {
-      case undefined: return NOT_A_FILLER_RECHECK_MS;
+      case undefined: case "off": return NOT_A_FILLER_RECHECK_MS;
       case "unsupported": return this.growing("unsupported");
       case "network": case "throttled": return Math.max(this.growing("network"), asked);
       case "spotify": return this.growing("spotify");

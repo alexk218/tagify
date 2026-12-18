@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import styles from "./ToTagButton.module.css";
 import { ToTagIcon } from "./ToTagIcon";
 import { addToTag, removeFromToTag, useToTagList, type ToTagSongDetails } from "./toTagStore";
+import { useToTagEnabled } from "./toTagSetting";
 
 interface ToTagButtonProps {
   uri: string;
@@ -16,6 +17,8 @@ interface ToTagButtonProps {
 export function ToTagButton({ uri, details }: ToTagButtonProps) {
   const onList = useToTagList().some((entry) => entry.uri === uri);
   const [error, setError] = useState<string | null>(null);
+  const enabled = useToTagEnabled();
+  if (!enabled) return null;
   if (!uri.startsWith("spotify:track:") && !uri.startsWith("spotify:local:")) return null;
 
   const toggle = () => {

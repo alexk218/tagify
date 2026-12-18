@@ -1,4 +1,4 @@
-import type { SyncEntityRefV1, TagMembershipMethod } from "@tagify/sync-contracts";
+import type { AnnotationFieldSourcesV1, SyncEntityRefV1, TagMembershipMethod } from "@tagify/sync-contracts";
 import type { ArtistData, PlaylistData, TagTaxonomy, TrackData } from "@/types/tagData";
 import { normalizeCamelotKey } from "@/utils/camelotKey";
 import { withoutUntouchedTastePacks } from "@/utils/tastePackTaxonomy";
@@ -82,6 +82,46 @@ export function normalizeSyncKey(key: string | null | undefined): string | null 
   return normalizeCamelotKey(key);
 }
 
+type TrackAudio = Pick<TrackData, "bpm" | "camelotKey" | "memberAudio">;
+
+/**
+ * The BPM Tagify Community may receive for a song: only one the member entered
+ * themselves. A BPM read from Spotify (or saved before Tagify recorded where it
+ * came from) stays on this computer.
+ */
+export function memberEnteredBpm(track: Partial<TrackAudio> | null | undefined): number | null {
+  const bpm = normalizeSyncBpm(track?.bpm);
+  return bpm !== null && bpm === normalizeSyncBpm(track?.memberAudio?.bpm) ? bpm : null;
+}
+
+/** The key Tagify Community may receive for a song; see `memberEnteredBpm`. */
+export function memberEnteredKey(track: Partial<TrackAudio> | null | undefined): string | null {
+  const key = normalizeSyncKey(track?.camelotKey);
+  return key !== null && key === normalizeSyncKey(track?.memberAudio?.camelotKey) ? key : null;
+}
+
+/** The `fieldSources` flags for the BPM and key Community may receive, or undefined when neither. */
+export function syncFieldSources(bpm: number | null, key: string | null): AnnotationFieldSourcesV1 | undefined {
+  if (bpm === null && key === null) return undefined;
+  return { ...(bpm !== null ? { bpm: "member" as const } : {}), ...(key !== null ? { key: "member" as const } : {}) };
+}
+
+/**
+ * Records `memberAudio` for the BPM and key the track now holds, keeping only
+ * entries that still match: `entered` lists the fields the member just set.
+ */
+export function withMemberAudio<T extends TrackAudio>(track: T, entered: { bpm?: boolean; camelotKey?: boolean }, ...candidates: (TrackAudio["memberAudio"] | undefined)[]): T {
+  const sources = [track.memberAudio, ...candidates];
+  const bpm = normalizeSyncBpm(track.bpm);
+  const key = normalizeSyncKey(track.camelotKey);
+  const memberBpm = bpm !== null && (entered.bpm || sources.some((entry) => normalizeSyncBpm(entry?.bpm) === bpm)) ? track.bpm as number : undefined;
+  const memberKey = key !== null && (entered.camelotKey || sources.some((entry) => normalizeSyncKey(entry?.camelotKey) === key)) ? key : undefined;
+  const next = { ...track };
+  if (memberBpm === undefined && memberKey === undefined) delete next.memberAudio;
+  else next.memberAudio = { ...(memberBpm !== undefined ? { bpm: memberBpm } : {}), ...(memberKey !== undefined ? { camelotKey: memberKey } : {}) };
+  return next;
+}
+
 export function syncTimestamp(milliseconds: number | null | undefined): string | undefined {
   return typeof milliseconds === "number" && Number.isFinite(milliseconds) && milliseconds > 0
     ? new Date(milliseconds).toISOString()
@@ -158,6 +198,12 @@ export interface EntityReplaceIntent {
      * in backups. A tag without one is sent without a method (`unknown`).
      */
     tagMethods?: Record<string, TagMembershipMethod>;
+    /**
+     * Set by versions that queue only BPM and key the member entered. An edit
+     * queued before then may hold values read from Spotify, so only its
+     * cleared BPM or key is sent.
+     */
+    memberAudioOnly?: true;
   };
   /**
    * The annotation just before this edit. Only fields and tags that differ
@@ -339,8 +385,9 @@ export function syncAnnotationValues(data: SyncableEntityData | null | undefined
   return {
     rating: normalizeSyncRating(data.rating),
     energy: normalizeSyncEnergy(data.energy),
-    bpm: normalizeSyncBpm(track?.bpm),
-    key: normalizeSyncKey(track?.camelotKey),
+    // Only BPM and key the member entered leave this computer; see memberEnteredBpm.
+    bpm: memberEnteredBpm(track),
+    key: memberEnteredKey(track),
     tagIds: [...new Set(data.tagIds ?? [])].filter(isSyncSafeId).sort(),
   };
 }
@@ -362,8 +409,14 @@ export function preserveDeviceAnnotation<T extends SyncableEntityData>(incoming:
   if (storageKind === "track") {
     const deviceTrack = device as TrackData;
     const nextTrack = next as TrackData;
+    // Community never receives a BPM or key this device read from Spotify, so
+    // its empty value there keeps the device's.
+    if (normalizeSyncBpm(nextTrack.bpm) === null && memberEnteredBpm(deviceTrack) === null) nextTrack.bpm = deviceTrack.bpm;
+    if (normalizeSyncKey(nextTrack.camelotKey) === null && memberEnteredKey(deviceTrack) === null) nextTrack.camelotKey = deviceTrack.camelotKey;
     if (normalizeSyncBpm(deviceTrack.bpm) === normalizeSyncBpm(nextTrack.bpm)) nextTrack.bpm = deviceTrack.bpm;
     if (normalizeSyncKey(deviceTrack.camelotKey) === normalizeSyncKey(nextTrack.camelotKey)) nextTrack.camelotKey = deviceTrack.camelotKey;
+    const merged = withMemberAudio(nextTrack, {}, deviceTrack.memberAudio);
+    if (merged.memberAudio) nextTrack.memberAudio = merged.memberAudio; else delete nextTrack.memberAudio;
   }
   const deviceTags = device.tagIds ?? [];
   const cloudTags = new Set(next.tagIds ?? []);
@@ -387,7 +440,7 @@ export function createEntityReplaceIntent(uri: string, storageKind: "track" | "p
   const methods = Object.entries(tagMethods ?? {}).filter(([tagId]) => isSyncSafeId(tagId));
   return {
     id: crypto.randomUUID(), batchId, createdAt: Date.now(), type: "entity.replace", entity,
-    desired: { ...syncAnnotationValues(data, storageKind), ...syncTimestamps(data), ...(methods.length ? { tagMethods: Object.fromEntries(methods) } : {}) },
+    desired: { ...syncAnnotationValues(data, storageKind), ...syncTimestamps(data), ...(methods.length ? { tagMethods: Object.fromEntries(methods) } : {}), memberAudioOnly: true },
     ...(previous === undefined ? {} : { base: syncAnnotationValues(previous, storageKind) }),
   };
 }

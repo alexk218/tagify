@@ -1,12 +1,13 @@
 import { albumTrackListsStore } from "../services/albumTrackLists";
 import type { PlaylistTrackInsights } from "@/features/track-insights";
 import { useAlbumMembership, useAlbumTrackListLookups } from "../hooks/useAlbumTracks";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import ReactStars from "react-rating-stars-component";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faStar, faStarHalf } from "@fortawesome/free-solid-svg-icons";
 import {
   AlbumTrackSummary,
+  CustomTagAccent,
   PlaylistData,
   TagAccentId,
   TagTaxonomy,
@@ -30,6 +31,7 @@ import {
   type EntityRowTrackTag,
 } from "@/features/entity-views";
 import { useLocalStorage } from "@/hooks/shared/useLocalStorage";
+import { useVirtualRows, VirtualRowsSpacer } from "@/hooks/shared/useVirtualRows";
 import {
   BasicTagFilterBar,
   getBasicTagFilterOperatorStorageKey,
@@ -80,6 +82,8 @@ const SORT_OPTIONS: Record<PlaylistEntityType, Array<{ value: SortBy; label: str
   ],
 };
 const MAX_ROW_TRACK_TAGS = 3;
+/** An album or playlist row's height before any has been measured. */
+const ESTIMATED_ROW_HEIGHT = 80;
 
 interface TaggedPlaylistsListProps {
   playlists: Record<string, PlaylistData>;
@@ -113,6 +117,169 @@ function isTrackTotal(value: number | null | undefined): value is number {
 function pluralizeTracks(count: number): string {
   return `${count} ${count === 1 ? "track" : "tracks"}`;
 }
+
+interface PlaylistListRowProps {
+  playlistUri: string;
+  playlist: PlaylistData;
+  isAlbumList: boolean;
+  trackSummary: AlbumTrackSummary | undefined;
+  playlistInsights: PlaylistTrackInsights | undefined;
+  lastUpdated: number;
+  /** Albums only. */
+  trackTotal: number | null;
+  isActive: boolean;
+  resolvedLookup: ReturnType<typeof buildResolvedTagLookup>;
+  customAccentsById: Record<string, CustomTagAccent>;
+  activeTagFilters: string[];
+  excludedTagFilters: string[];
+  onSelect: (playlistUri: string) => void;
+  onOpen: (playlistUri: string) => void;
+  onToggleTag: (tagId: string) => void;
+}
+
+/**
+ * One album or playlist. Memoized: a tracklist loading or a row scrolling
+ * into view otherwise rendered every drawn row again.
+ */
+const PlaylistListRow = memo(function PlaylistListRow({
+  playlistUri,
+  playlist,
+  isAlbumList,
+  trackSummary,
+  playlistInsights,
+  lastUpdated,
+  trackTotal,
+  isActive,
+  resolvedLookup,
+  customAccentsById,
+  activeTagFilters,
+  excludedTagFilters,
+  onSelect,
+  onOpen,
+  onToggleTag,
+}: PlaylistListRowProps) {
+  const entityLabel = isAlbumList ? "Album" : "Playlist";
+  const entityLabelLower = entityLabel.toLowerCase();
+  const entityLabelPluralLower = isAlbumList ? "albums" : "playlists";
+  const getRowTagTitle = (tagName: string, tagId: string) =>
+    activeTagFilters.includes(tagId) || excludedTagFilters.includes(tagId)
+      ? `Remove "${tagName}" from ${entityLabelLower} filters`
+      : `Filter ${entityLabelPluralLower} by "${tagName}"`;
+  const ownTags = playlist.tagIds
+    .map((tagId) => resolvedLookup.get(tagId))
+    .filter((tag): tag is NonNullable<typeof tag> => Boolean(tag))
+    .sort(compareResolvedTagsByTaxonomyOrder)
+    .map((tag) => ({
+      id: tag.id,
+      name: tag.name,
+      accentId: tag.tag.accentId ?? null,
+      title: getRowTagTitle(tag.name, tag.id),
+    }));
+  const listedTrackCount = playlistInsights?.listedTrackCount ?? playlist.trackCount;
+  const meta: EntityMetaItem[] = [
+    ...(playlist.ownerName ? [{ key: "owner", content: playlist.ownerName }] : []),
+    ...(!isAlbumList && listedTrackCount !== null && listedTrackCount !== undefined
+      ? [{ key: "tracks", content: pluralizeTracks(listedTrackCount) }]
+      : []),
+    ...(lastUpdated > 0
+      ? [{
+          key: "updated",
+          content: `Updated ${formatCondensedDate(lastUpdated)}`,
+          title: `Last updated ${formatTimestamp(lastUpdated)}`,
+        }]
+      : []),
+  ];
+  const trackTags: EntityRowTrackTag[] = (trackSummary?.commonTags || [])
+    .filter((tag) => !playlist.tagIds.includes(tag.tagId))
+    .flatMap((tag) => {
+      const resolved = resolvedLookup.get(tag.tagId);
+      if (!resolved) return [];
+      const coverage = isAlbumList
+        ? `${resolved.name} is on ${tag.trackCount} of the ${pluralizeTracks(
+            trackSummary?.taggedTrackCount || 0,
+          )} you've rated or tagged from this album.`
+        : `${resolved.name} is on ${tag.trackCount} of the ${
+            trackSummary?.taggedTrackCount || 0
+          } tracks you've rated or tagged. Click to filter by this tag.`;
+      return [{ id: tag.tagId, name: resolved.name, trackCount: tag.trackCount, title: coverage }];
+    });
+  const average =
+    trackSummary && trackSummary.ratingAverage !== null
+      ? {
+          text: `Track average: ${formatTrackAverage(trackSummary.ratingAverage)} · ${trackSummary.ratedTrackCount} rated`,
+          title: `Average rating of ${pluralizeTracks(trackSummary.ratedTrackCount)} you've rated`,
+        }
+      : null;
+
+  let progress: AlbumProgress | null = null;
+  let progressText: string | null = null;
+  let progressTitle: string | undefined;
+  let status: string | null = null;
+  if (isAlbumList) {
+    progress = getAlbumProgress(trackSummary?.taggedTrackCount || 0, trackTotal);
+    // While an album's length is still unknown, say what was counted
+    // rather than "4 tracks", which reads like the album's length.
+    progressText =
+      progress.totalTrackCount !== null
+        ? `${progress.taggedTrackCount}/${pluralizeTracks(progress.totalTrackCount)}`
+        : progress.taggedTrackCount > 0
+          ? `${progress.taggedTrackCount} rated or tagged`
+          : null;
+    progressTitle = `${
+      progress.totalTrackCount === null
+        ? pluralizeTracks(progress.taggedTrackCount)
+        : `${progress.taggedTrackCount} of ${pluralizeTracks(progress.totalTrackCount)}`
+    } rated or tagged`;
+  } else if (trackSummary && playlistInsights?.totalTrackCount) {
+    const total = playlistInsights.totalTrackCount;
+    progress = getAlbumProgress(trackSummary.taggedTrackCount, total);
+    // Repeated songs count once, so say so when the totals differ.
+    progressText = `${progress.taggedTrackCount}/${total} ${
+      total === listedTrackCount ? "tracks" : "distinct tracks"
+    }`;
+    progressTitle = `${progress.taggedTrackCount} of ${total} distinct tracks rated or tagged`;
+  } else if (!trackSummary && playlistInsights?.status === "loading") {
+    status = "Checking tracks…";
+  } else if (!trackSummary && playlistInsights?.status === "failed") {
+    status = "Couldn't check tracks";
+  }
+
+  return (
+    <EntityListRow
+      entityUri={playlistUri}
+      kind={isAlbumList ? "album" : "playlist"}
+      entityLabel={entityLabel}
+      name={playlist.name || `Unknown ${entityLabel}`}
+      imageUrl={playlist.imageUrl}
+      isActive={isActive}
+      openTitle={`Open ${entityLabelLower} in Spotify`}
+      onSelect={() => onSelect(playlistUri)}
+      onOpen={() => onOpen(playlistUri)}
+      meta={meta}
+      rating={playlist.rating}
+      energy={playlist.energy}
+      tags={ownTags}
+      trackTags={trackTags.slice(0, MAX_ROW_TRACK_TAGS)}
+      hiddenTrackTagCount={Math.max(0, trackTags.length - MAX_ROW_TRACK_TAGS)}
+      canFilterByTrackTags={!isAlbumList}
+      customAccentsById={customAccentsById}
+      activeTagFilters={activeTagFilters}
+      excludedTagFilters={excludedTagFilters}
+      onToggleTag={onToggleTag}
+      progressBar={progress?.ratio != null ? (
+        <AlbumProgressBar
+          progress={progress}
+          label={`${playlist.name || entityLabel} progress`}
+        />
+      ) : null}
+      progressText={progressText}
+      progressTitle={progressTitle}
+      isProgressComplete={progress?.isComplete}
+      average={average}
+      status={status}
+    />
+  );
+});
 
 const TaggedPlaylistsList: React.FC<TaggedPlaylistsListProps> = ({
   playlists,
@@ -236,6 +403,7 @@ const TaggedPlaylistsList: React.FC<TaggedPlaylistsListProps> = ({
     : new Map(Object.entries(playlistTrackInsights ?? {}).flatMap(([uri, state]) => state.summary ? [[uri, state.summary]] : [])),
     [isAlbumList, resolvedAlbumTrackSummaries, playlistTrackInsights],
   );
+  const derivedAlbumEntries = useRef(new Map<string, { source: PlaylistData | null; album: PlaylistData }>());
   const allPlaylistEntries = useMemo(() => {
     const entries = Object.entries(playlists).filter(
       ([playlistUri, playlist]) =>
@@ -250,10 +418,32 @@ const TaggedPlaylistsList: React.FC<TaggedPlaylistsListProps> = ({
     }
 
     const annotatedAlbums = new Set(entries.map(([albumUri]) => albumUri));
+    // Rows skip rendering while their album is the same object, so an album
+    // built from its tracks is reused while what it shows is unchanged.
+    const previousEntries = derivedAlbumEntries.current;
+    const nextEntries = new Map<string, { source: PlaylistData | null; album: PlaylistData }>();
+    const derivedAlbum = (albumUri: string, source: PlaylistData | null, album: PlaylistData): PlaylistData => {
+      const previous = previousEntries.get(albumUri);
+      const reused = previous && previous.source === source &&
+        previous.album.name === album.name && previous.album.ownerName === album.ownerName &&
+        previous.album.imageUrl === album.imageUrl
+        ? previous.album
+        : album;
+      nextEntries.set(albumUri, { source, album: reused });
+      return reused;
+    };
     const entriesWithCovers = entries.map(([albumUri, album]): [string, PlaylistData] => {
-      const summaryImageUrl = resolvedAlbumTrackSummaries.get(albumUri)?.imageUrl;
-      return !album.imageUrl && summaryImageUrl
-        ? [albumUri, { ...album, imageUrl: summaryImageUrl }]
+      const summary = resolvedAlbumTrackSummaries.get(albumUri);
+      const imageUrl = !album.imageUrl && summary?.imageUrl ? summary.imageUrl : null;
+      // An album tagged elsewhere arrives without a name until Spotify is
+      // asked; its songs saved here may already know it (#1951).
+      const name = (!album.name || album.name === "Unknown Album") && summary?.albumName ? summary.albumName : null;
+      return imageUrl || name
+        ? [albumUri, derivedAlbum(albumUri, album, {
+            ...album,
+            ...(imageUrl ? { imageUrl } : {}),
+            ...(name ? { name, ownerName: album.ownerName || summary?.artistName || null } : {}),
+          })]
         : [albumUri, album];
     });
     // Albums are also listed when only some of their tracks are tagged.
@@ -261,15 +451,16 @@ const TaggedPlaylistsList: React.FC<TaggedPlaylistsListProps> = ({
       .filter(([albumUri]) => !annotatedAlbums.has(albumUri))
       .map(([albumUri, summary]): [string, PlaylistData] => [
         albumUri,
-        {
+        derivedAlbum(albumUri, null, {
           name: summary.albumName || "Unknown Album",
           ownerName: summary.artistName,
           imageUrl: summary.imageUrl,
           rating: 0,
           energy: 0,
           tagIds: [],
-        },
+        }),
       ]);
+    derivedAlbumEntries.current = nextEntries;
 
     return [...entriesWithCovers, ...albumsFromTracks];
   }, [isAlbumList, playlists, resolvedAlbumTrackSummaries]);
@@ -481,9 +672,21 @@ const TaggedPlaylistsList: React.FC<TaggedPlaylistsListProps> = ({
       sortOrder,
     ],
   );
-  const listRef = useRef<HTMLUListElement>(null);
+  // Only the rows near the screen are drawn; spacers keep the list's full height.
+  const rowKeys = useMemo(() => sortedPlaylists.map(([uri]) => uri), [sortedPlaylists]);
+  const virtualRows = useVirtualRows<HTMLUListElement>(rowKeys, ESTIMATED_ROW_HEIGHT);
+  const drawnPlaylists = useMemo(
+    () => sortedPlaylists.slice(virtualRows.start, virtualRows.end),
+    [sortedPlaylists, virtualRows.start, virtualRows.end],
+  );
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const virtualListRef = virtualRows.listRef;
+  const setListElement = useCallback((element: HTMLUListElement | null) => {
+    listRef.current = element;
+    virtualListRef(element);
+  }, [virtualListRef]);
   const [visibleUris, setVisibleUris] = useState<string[]>([]);
-  const displayedUrisKey = JSON.stringify(sortedPlaylists.map(([uri]) => uri));
+  const displayedUrisKey = useMemo(() => JSON.stringify(drawnPlaylists.map(([uri]) => uri)), [drawnPlaylists]);
   useEffect(() => {
     const rows = listRef.current?.querySelectorAll<HTMLElement>("[data-entity-uri]");
     if (!rows) return;
@@ -497,7 +700,10 @@ const TaggedPlaylistsList: React.FC<TaggedPlaylistsListProps> = ({
         const uri = (entry.target as HTMLElement).dataset.entityUri!;
         if (entry.isIntersecting) visible.add(uri); else visible.delete(uri);
       }
-      setVisibleUris([...visible]);
+      // Every list row re-renders on a change, so an unchanged set keeps the same array.
+      setVisibleUris((current) => current.length === visible.size && [...visible].every((uri, index) => uri === current[index])
+        ? current
+        : [...visible]);
     }, { rootMargin: "200px" });
     rows.forEach(row => observer.observe(row));
     return () => observer.disconnect();
@@ -506,9 +712,11 @@ const TaggedPlaylistsList: React.FC<TaggedPlaylistsListProps> = ({
     ? [...new Set([...(activePlaylistUri ? [activePlaylistUri] : []), ...visibleUris])]
     : [], [activePlaylistUri, visibleUris, isAlbumList]);
   useAlbumTrackListLookups(albumUrisToLoad);
+  // Membership changes only when a tracklist loads; failed lookups are read from the lists themselves.
+  const albumTrackLists = useSyncExternalStore(albumTrackListsStore.subscribe, albumTrackListsStore.getSnapshot);
   // A full tracklist also supplies its total; only failed lists need a separate lookup.
   const albumUrisToLookUp = useMemo(() => albumUrisToLoad.filter(uri =>
-    !membership[uri] && !isTrackTotal(playlists[uri]?.trackCount) && albumTrackListsStore.getSnapshot()[uri]?.status === "failed"), [albumUrisToLoad, membership]);
+    !membership[uri] && !isTrackTotal(playlists[uri]?.trackCount) && albumTrackLists[uri]?.status === "failed"), [albumUrisToLoad, membership, albumTrackLists]);
   useAlbumTrackTotalLookups(albumUrisToLookUp);
 
   const activeTagFilterCount = activeTagFilters.length + excludedTagFilters.length;
@@ -554,16 +762,25 @@ const TaggedPlaylistsList: React.FC<TaggedPlaylistsListProps> = ({
     onClearTagFilters();
   };
 
+  // Rows skip rendering while their props are unchanged, so they get handlers
+  // that stay the same and call the latest ones.
+  const latestHandlers = useRef({ onSelectPlaylist, onOpenPlaylist, onToggleTagFilter, tagFilterOperator });
+  useLayoutEffect(() => {
+    latestHandlers.current = { onSelectPlaylist, onOpenPlaylist, onToggleTagFilter, tagFilterOperator };
+  });
+  const selectRow = useCallback((playlistUri: string) => latestHandlers.current.onSelectPlaylist(playlistUri), []);
+  const openRow = useCallback((playlistUri: string) => latestHandlers.current.onOpenPlaylist(playlistUri), []);
+  const toggleRowTag = useCallback((tagId: string) => {
+    const { onToggleTagFilter: toggle, tagFilterOperator: operator } = latestHandlers.current;
+    toggle(tagId, operator);
+  }, []);
+
   const getTagFilterTitle = (tagName: string, tagId: string) =>
     activeTagFilters.includes(tagId)
       ? `Exclude "${tagName}" from ${entityLabelLower} results`
       : excludedTagFilters.includes(tagId)
         ? `Remove "${tagName}" from ${entityLabelLower} filters`
         : `Filter ${entityLabelPluralLower} by "${tagName}"`;
-  const getRowTagTitle = (tagName: string, tagId: string) =>
-    activeTagFilters.includes(tagId) || excludedTagFilters.includes(tagId)
-      ? `Remove "${tagName}" from ${entityLabelLower} filters`
-      : `Filter ${entityLabelPluralLower} by "${tagName}"`;
 
   return (
     <section className={styles.container}>
@@ -829,129 +1046,31 @@ const TaggedPlaylistsList: React.FC<TaggedPlaylistsListProps> = ({
           ) : null}
         </p>
       ) : (
-        <ul ref={listRef} className={styles.list}>
-          {sortedPlaylists.map(([playlistUri, playlist]) => {
-            const ownTags = playlist.tagIds
-              .map((tagId) => resolvedLookup.get(tagId))
-              .filter((tag): tag is NonNullable<typeof tag> => Boolean(tag))
-              .sort(compareResolvedTagsByTaxonomyOrder)
-              .map((tag) => ({
-                id: tag.id,
-                name: tag.name,
-                accentId: tag.tag.accentId ?? null,
-                title: getRowTagTitle(tag.name, tag.id),
-              }));
-            const lastUpdated = getLastUpdated(playlistUri, playlist);
-            const playlistInsights = !isAlbumList ? playlistTrackInsights?.[playlistUri] : undefined;
-            const listedTrackCount = playlistInsights?.listedTrackCount ?? playlist.trackCount;
-            const meta: EntityMetaItem[] = [
-              ...(playlist.ownerName ? [{ key: "owner", content: playlist.ownerName }] : []),
-              ...(!isAlbumList && listedTrackCount !== null && listedTrackCount !== undefined
-                ? [{ key: "tracks", content: pluralizeTracks(listedTrackCount) }]
-                : []),
-              ...(lastUpdated > 0
-                ? [{
-                    key: "updated",
-                    content: `Updated ${formatCondensedDate(lastUpdated)}`,
-                    title: `Last updated ${formatTimestamp(lastUpdated)}`,
-                  }]
-                : []),
-            ];
-            const trackSummary = isAlbumList
-              ? resolvedAlbumTrackSummaries.get(playlistUri)
-              : playlistInsights?.summary;
-            const trackTags: EntityRowTrackTag[] = (trackSummary?.commonTags || [])
-              .filter((tag) => !playlist.tagIds.includes(tag.tagId))
-              .flatMap((tag) => {
-                const resolved = resolvedLookup.get(tag.tagId);
-                if (!resolved) return [];
-                const coverage = isAlbumList
-                  ? `${resolved.name} is on ${tag.trackCount} of the ${pluralizeTracks(
-                      trackSummary?.taggedTrackCount || 0,
-                    )} you've rated or tagged from this album.`
-                  : `${resolved.name} is on ${tag.trackCount} of the ${
-                      trackSummary?.taggedTrackCount || 0
-                    } tracks you've rated or tagged. Click to filter by this tag.`;
-                return [{ id: tag.tagId, name: resolved.name, trackCount: tag.trackCount, title: coverage }];
-              });
-            const average =
-              trackSummary && trackSummary.ratingAverage !== null
-                ? {
-                    text: `Track average: ${formatTrackAverage(trackSummary.ratingAverage)} · ${trackSummary.ratedTrackCount} rated`,
-                    title: `Average rating of ${pluralizeTracks(trackSummary.ratedTrackCount)} you've rated`,
-                  }
-                : null;
-
-            let progress: AlbumProgress | null = null;
-            let progressText: string | null = null;
-            let progressTitle: string | undefined;
-            let status: string | null = null;
-            if (isAlbumList) {
-              progress = getAlbumProgress(trackSummary?.taggedTrackCount || 0, getTrackTotal(playlistUri, playlist));
-              // While an album's length is still unknown, say what was counted
-              // rather than "4 tracks", which reads like the album's length.
-              progressText =
-                progress.totalTrackCount !== null
-                  ? `${progress.taggedTrackCount}/${pluralizeTracks(progress.totalTrackCount)}`
-                  : progress.taggedTrackCount > 0
-                    ? `${progress.taggedTrackCount} rated or tagged`
-                    : null;
-              progressTitle = `${
-                progress.totalTrackCount === null
-                  ? pluralizeTracks(progress.taggedTrackCount)
-                  : `${progress.taggedTrackCount} of ${pluralizeTracks(progress.totalTrackCount)}`
-              } rated or tagged`;
-            } else if (trackSummary && playlistInsights?.totalTrackCount) {
-              const total = playlistInsights.totalTrackCount;
-              progress = getAlbumProgress(trackSummary.taggedTrackCount, total);
-              // Repeated songs count once, so say so when the totals differ.
-              progressText = `${progress.taggedTrackCount}/${total} ${
-                total === listedTrackCount ? "tracks" : "distinct tracks"
-              }`;
-              progressTitle = `${progress.taggedTrackCount} of ${total} distinct tracks rated or tagged`;
-            } else if (!trackSummary && playlistInsights?.status === "loading") {
-              status = "Checking tracks…";
-            } else if (!trackSummary && playlistInsights?.status === "failed") {
-              status = "Couldn't check tracks";
-            }
-
-            return (
-              <EntityListRow
-                key={playlistUri}
-                entityUri={playlistUri}
-                kind={isAlbumList ? "album" : "playlist"}
-                entityLabel={entityLabel}
-                name={playlist.name || `Unknown ${entityLabel}`}
-                imageUrl={playlist.imageUrl}
-                isActive={activePlaylistUri === playlistUri}
-                openTitle={`Open ${entityLabelLower} in Spotify`}
-                onSelect={() => onSelectPlaylist(playlistUri)}
-                onOpen={() => onOpenPlaylist(playlistUri)}
-                meta={meta}
-                rating={playlist.rating}
-                energy={playlist.energy}
-                tags={ownTags}
-                trackTags={trackTags.slice(0, MAX_ROW_TRACK_TAGS)}
-                hiddenTrackTagCount={Math.max(0, trackTags.length - MAX_ROW_TRACK_TAGS)}
-                canFilterByTrackTags={!isAlbumList}
-                customAccentsById={customAccentsById}
-                activeTagFilters={activeTagFilters}
-                excludedTagFilters={excludedTagFilters}
-                onToggleTag={(tagId) => onToggleTagFilter(tagId, tagFilterOperator)}
-                progressBar={progress?.ratio != null ? (
-                  <AlbumProgressBar
-                    progress={progress}
-                    label={`${playlist.name || entityLabel} progress`}
-                  />
-                ) : null}
-                progressText={progressText}
-                progressTitle={progressTitle}
-                isProgressComplete={progress?.isComplete}
-                average={average}
-                status={status}
-              />
-            );
-          })}
+        <ul ref={setListElement} className={styles.list}>
+          {virtualRows.spaceBefore !== null && <VirtualRowsSpacer as="li" height={virtualRows.spaceBefore} />}
+          {drawnPlaylists.map(([playlistUri, playlist]) => (
+            <PlaylistListRow
+              key={playlistUri}
+              playlistUri={playlistUri}
+              playlist={playlist}
+              isAlbumList={isAlbumList}
+              trackSummary={isAlbumList
+                ? resolvedAlbumTrackSummaries.get(playlistUri)
+                : playlistTrackInsights?.[playlistUri]?.summary}
+              playlistInsights={isAlbumList ? undefined : playlistTrackInsights?.[playlistUri]}
+              lastUpdated={getLastUpdated(playlistUri, playlist)}
+              trackTotal={isAlbumList ? getTrackTotal(playlistUri, playlist) : null}
+              isActive={activePlaylistUri === playlistUri}
+              resolvedLookup={resolvedLookup}
+              customAccentsById={customAccentsById}
+              activeTagFilters={activeTagFilters}
+              excludedTagFilters={excludedTagFilters}
+              onSelect={selectRow}
+              onOpen={openRow}
+              onToggleTag={toggleRowTag}
+            />
+          ))}
+          {virtualRows.spaceAfter !== null && <VirtualRowsSpacer as="li" height={virtualRows.spaceAfter} />}
         </ul>
       )}
     </section>

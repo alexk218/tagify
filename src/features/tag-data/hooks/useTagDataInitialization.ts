@@ -91,7 +91,10 @@ export function useTagDataInitialization({
     setIsLoading(false);
 
     if (showsSavedLibrary(result)) {
-      void runMetadataBackfillOnce()
+      // A library read straight from storage, with no migration applied, is
+      // what the backfill would read again; give it that copy instead.
+      const readAsSaved = result.dataSource === "indexedDB" && result.migrationsRun.length === 0;
+      void runMetadataBackfillOnce(readAsSaved ? { library: result.data } : {})
         .then(async (updatedCount) => {
           if (updatedCount === 0) {
             return;

@@ -312,10 +312,13 @@ describe("desktop sync protocol invariants", () => {
     const source = readFileSync("src/services/sync/SyncRuntime.ts", "utf8");
     const settleBody = source.match(/private async settleLocalAndPublicSync[\s\S]+?private async push/)?.[0] || "";
     expect(settleBody).toContain("await flushLocalPersistence()");
-    expect(settleBody).toContain("const firstIntent = (await readOutbox())[0]");
+    // The oldest queued edit and whether any are left (read one / counted, not all of them).
+    expect(settleBody).toContain("const firstIntent = await readFirstOutboxIntent()");
     expect(settleBody).toContain("await this.push(configuration)");
     expect(settleBody).not.toContain("confirmProjection");
-    expect(settleBody).toMatch(/if \(!\(await readOutbox\(\)\)\.length\) \{\s+this\.settledEditCount = [^;]+;\s+return;/);
+    expect(settleBody).toMatch(/if \(!\(await hasOutboxIntents\(\)\)\) \{\s+this\.settledEditCount = [^;]+;\s+return;/);
+    expect(source).toContain('index("by-created-at").getAll(null, 1)');
+    expect(source).toContain('index("by-created-at").count()');
   });
 
   it("does not treat track audio metadata patches as tagging edits", () => {

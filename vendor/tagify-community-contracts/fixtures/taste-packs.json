@@ -1,6 +1,6 @@
 {
-  "about": "Taste packs: folders of tags a member adds by what they listen to (docs/STARTER_TAGS_2026-11.md). Names come from the Genre directory (supabase/seed-data/directory/genre.json; directorySlug is the value, or null for the few names it doesn't have), in Title Case like the starter tags, ranked by how many members use them. IDs are fixed so the same pack is the same folder and tags everywhere: the folder is sub_ + Tagify's hash of taste-pack:folder:<key> and each tag tag_ + the hash of taste-pack:tag:<tag page slug>, except that a tag version 1 of the starter tags had (Lo-fi, Blues, Country, Reggae) keeps that ID. A tag in two packs is one tag. Community's rows are generated from this file (scripts/directory/taste-packs-to-sql.mjs).",
-  "version": 1,
+  "about": "Taste packs: folders of tags a member adds by what they listen to (docs/STARTER_TAGS_2026-11.md). Names come from the Genre directory (supabase/seed-data/directory/genre.json; directorySlug is the value, or null for the few names it doesn't have), in Title Case like the starter tags, ranked by how many members use them. IDs are fixed so the same pack is the same folder and tags everywhere: the folder is sub_ + Tagify's hash of taste-pack:folder:<key> and each tag tag_ + the hash of taste-pack:tag:<tag page slug>, except that a tag version 1 of the starter tags had (Lo-fi, Blues, Country, Reggae) keeps that ID. A tag in two packs is one tag. Each release of the packs is a version: packs is the current one, and earlierVersions keeps every earlier version frozen (key, name, folder and tags, in order) so desktop and Community still recognise a pack folder a member added from it and never changed. A pack keeps its key, so its folder, across versions, even when renamed. Community's rows are generated from this file (scripts/directory/taste-packs-to-sql.mjs).",
+  "version": 2,
   "home": { "id": "cat_ntsvi4", "name": "Genre & Style" },
   "packs": [
     {
@@ -8,17 +8,22 @@
       "name": "Metal & Heavy",
       "folderId": "sub_svf6di",
       "tags": [
-        { "id": "tag_1iy4qy4", "name": "Nu Metal", "directorySlug": "nu-metal" },
         { "id": "tag_14xtmkc", "name": "Hard Rock", "directorySlug": "hard-rock" },
+        { "id": "tag_1iy4qy4", "name": "Nu Metal", "directorySlug": "nu-metal" },
         { "id": "tag_1ktdgcu", "name": "Doom Metal", "directorySlug": "doom-metal" },
         { "id": "tag_znsl23", "name": "Metalcore", "directorySlug": "metalcore" },
-        { "id": "tag_ecd", "name": "Thrash Metal", "directorySlug": "thrash-metal" },
-        { "id": "tag_snc052", "name": "Heavy Metal", "directorySlug": "heavy-metal" },
         { "id": "tag_14x2xlq", "name": "Industrial Metal", "directorySlug": "industrial-metal" },
+        { "id": "tag_t3vvq4", "name": "Alternative Metal", "directorySlug": "alternative-metal" },
+        { "id": "tag_37g42", "name": "Stoner Metal", "directorySlug": "stoner-metal" },
+        { "id": "tag_ecd", "name": "Thrash Metal", "directorySlug": "thrash-metal" },
+        { "id": "tag_1c2sc6y", "name": "Progressive Metal", "directorySlug": "progressive-metal" },
+        { "id": "tag_snc052", "name": "Heavy Metal", "directorySlug": "heavy-metal" },
         { "id": "tag_10a1tp6", "name": "Djent", "directorySlug": "djent" },
         { "id": "tag_1ybtc2v", "name": "Symphonic Metal", "directorySlug": "symphonic-metal" },
-        { "id": "tag_1yd36cu", "name": "Black Metal", "directorySlug": "black-metal" },
-        { "id": "tag_1hg40bn", "name": "Death Metal", "directorySlug": "death-metal" }
+        { "id": "tag_1hg40bn", "name": "Death Metal", "directorySlug": "death-metal" },
+        { "id": "tag_j2l3a7", "name": "Groove Metal", "directorySlug": "groove-metal" },
+        { "id": "tag_mrbkqt", "name": "Post-Metal", "directorySlug": "post-metal" },
+        { "id": "tag_1yd36cu", "name": "Black Metal", "directorySlug": "black-metal" }
       ]
     },
     {
@@ -29,34 +34,64 @@
         { "id": "tag_4d1psy", "name": "Indie Rock", "directorySlug": "indie-rock" },
         { "id": "tag_13dp13v", "name": "Shoegaze", "directorySlug": "shoegaze" },
         { "id": "tag_x0voqk", "name": "Dream Pop", "directorySlug": "dream-pop" },
+        { "id": "tag_15du8ms", "name": "Indie Pop", "directorySlug": "indie-pop" },
         { "id": "tag_ehg5pj", "name": "Post-Rock", "directorySlug": "post-rock" },
         { "id": "tag_ehf0g4", "name": "Post-Punk", "directorySlug": "post-punk" },
-        { "id": "tag_15du8ms", "name": "Indie Pop", "directorySlug": "indie-pop" },
         { "id": "tag_o0mjju", "name": "Art Rock", "directorySlug": "art-rock" },
-        { "id": "tag_rc04y3", "name": "Slowcore", "directorySlug": "slowcore" },
-        { "id": "tag_1ssgolb", "name": "Math Rock", "directorySlug": "math-rock" },
-        { "id": "tag_1736rza", "name": "Midwest Emo", "directorySlug": "midwest-emo" },
         { "id": "tag_8bdn98", "name": "Emo", "directorySlug": "emo" },
+        { "id": "tag_1d5z13u", "name": "Indietronica", "directorySlug": "indietronica" },
+        { "id": "tag_rc04y3", "name": "Slowcore", "directorySlug": "slowcore" },
+        { "id": "tag_xnebor", "name": "Britpop", "directorySlug": "britpop" },
+        { "id": "tag_hqb9nd", "name": "Neo-Psychedelia", "directorySlug": "neo-psychedelia" },
+        { "id": "tag_1uvbrzm", "name": "Post-Punk Revival", "directorySlug": "post-punk-revival" },
+        { "id": "tag_1736rza", "name": "Midwest Emo", "directorySlug": "midwest-emo" },
+        { "id": "tag_1ssgolb", "name": "Math Rock", "directorySlug": "math-rock" },
         { "id": "tag_1lq4g9s", "name": "Slacker Rock", "directorySlug": "slacker-rock" }
       ]
     },
     {
       "key": "rock",
-      "name": "Rock & Punk",
+      "name": "Rock",
       "folderId": "sub_gz1b46",
       "tags": [
-        { "id": "tag_14kxt7v", "name": "Classic Rock", "directorySlug": null },
-        { "id": "tag_14xtmkc", "name": "Hard Rock", "directorySlug": "hard-rock" },
         { "id": "tag_1ja21cc", "name": "Pop Rock", "directorySlug": "pop-rock" },
-        { "id": "tag_12qoxfp", "name": "Punk Rock", "directorySlug": "punk-rock" },
-        { "id": "tag_1ja0w2x", "name": "Pop Punk", "directorySlug": "pop-punk" },
-        { "id": "tag_upnez0", "name": "Post-Hardcore", "directorySlug": "post-hardcore" },
+        { "id": "tag_nursds", "name": "Alternative Rock", "directorySlug": "alt-rock" },
+        { "id": "tag_14xtmkc", "name": "Hard Rock", "directorySlug": "hard-rock" },
         { "id": "tag_1oqp6j1", "name": "Grunge", "directorySlug": "grunge" },
+        { "id": "tag_k8ity", "name": "Glam Rock", "directorySlug": "glam-rock" },
+        { "id": "tag_i4emcd", "name": "Soft Rock", "directorySlug": "soft-rock" },
+        { "id": "tag_1rluv8k", "name": "Post-Grunge", "directorySlug": "post-grunge" },
         { "id": "tag_1eua342", "name": "Psychedelic Rock", "directorySlug": "psychedelic-rock" },
         { "id": "tag_xmr1aq", "name": "Progressive Rock", "directorySlug": "prog-rock" },
-        { "id": "tag_nursds", "name": "Alternative Rock", "directorySlug": "alt-rock" },
         { "id": "tag_1wuqkxs", "name": "Garage Rock", "directorySlug": "garage-rock" },
-        { "id": "tag_k8ity", "name": "Glam Rock", "directorySlug": "glam-rock" }
+        { "id": "tag_1msxnbn", "name": "Krautrock", "directorySlug": "krautrock" },
+        { "id": "tag_kml29m", "name": "Stoner Rock", "directorySlug": "stoner-rock" },
+        { "id": "tag_14kxt7v", "name": "Classic Rock", "directorySlug": null },
+        { "id": "tag_1m5phxv", "name": "Southern Rock", "directorySlug": "southern-rock" },
+        { "id": "tag_fp0y8x", "name": "Rockabilly", "directorySlug": "rockabilly" },
+        { "id": "tag_lo13p3", "name": "Space Rock", "directorySlug": "space-rock" }
+      ]
+    },
+    {
+      "key": "punk",
+      "name": "Punk & Hardcore",
+      "folderId": "sub_gz05ur",
+      "tags": [
+        { "id": "tag_1ja0w2x", "name": "Pop Punk", "directorySlug": "pop-punk" },
+        { "id": "tag_upnez0", "name": "Post-Hardcore", "directorySlug": "post-hardcore" },
+        { "id": "tag_12qoxfp", "name": "Punk Rock", "directorySlug": "punk-rock" },
+        { "id": "tag_gy7pei", "name": "Hardcore Punk", "directorySlug": "hardcore-punk" },
+        { "id": "tag_154fa87", "name": "Dance-Punk", "directorySlug": "dance-punk" },
+        { "id": "tag_4cafwg", "name": "Emo-Pop", "directorySlug": "emo-pop" },
+        { "id": "tag_97bbvf", "name": "Riot Grrrl", "directorySlug": "riot-grrrl" },
+        { "id": "tag_o0leaf", "name": "Art Punk", "directorySlug": "art-punk" },
+        { "id": "tag_1r3sx05", "name": "Screamo", "directorySlug": "screamo" },
+        { "id": "tag_1wupfod", "name": "Garage Punk", "directorySlug": "garage-punk" },
+        { "id": "tag_114smin", "name": "Melodic Hardcore", "directorySlug": "melodic-hardcore" },
+        { "id": "tag_1thqmao", "name": "Skate Punk", "directorySlug": "skate-punk" },
+        { "id": "tag_4wishd", "name": "Ska Punk", "directorySlug": "ska-punk" },
+        { "id": "tag_16q94xh", "name": "Egg Punk", "directorySlug": "egg-punk" },
+        { "id": "tag_1ey14hf", "name": "Crust Punk", "directorySlug": "crust-punk" }
       ]
     },
     {
@@ -64,16 +99,22 @@
       "name": "Pop",
       "folderId": "sub_l63i1c",
       "tags": [
-        { "id": "tag_v43cmk", "name": "Dance-Pop", "directorySlug": "dance-pop" },
+        { "id": "tag_1ja21cc", "name": "Pop Rock", "directorySlug": "pop-rock" },
         { "id": "tag_q22n74", "name": "Electropop", "directorySlug": "electropop" },
         { "id": "tag_4j7vcw", "name": "Synthpop", "directorySlug": "synthpop" },
+        { "id": "tag_v43cmk", "name": "Dance-Pop", "directorySlug": "dance-pop" },
         { "id": "tag_15du8ms", "name": "Indie Pop", "directorySlug": "indie-pop" },
-        { "id": "tag_j3sfx8", "name": "Art Pop", "directorySlug": "art-pop" },
-        { "id": "tag_shvymt", "name": "Bedroom Pop", "directorySlug": "bedroom-pop" },
-        { "id": "tag_1ja21cc", "name": "Pop Rock", "directorySlug": "pop-rock" },
         { "id": "tag_17cxnbk", "name": "Hyperpop", "directorySlug": "hyperpop" },
-        { "id": "tag_jjluix", "name": "Teen Pop", "directorySlug": "teen-pop" },
-        { "id": "tag_g9ipk2", "name": "Alt-Pop", "directorySlug": "alt-pop" }
+        { "id": "tag_j3sfx8", "name": "Art Pop", "directorySlug": "art-pop" },
+        { "id": "tag_g9ipk2", "name": "Alt-Pop", "directorySlug": "alt-pop" },
+        { "id": "tag_1v42qke", "name": "Power Pop", "directorySlug": "power-pop" },
+        { "id": "tag_1ttwfge", "name": "Baroque Pop", "directorySlug": "baroque-pop" },
+        { "id": "tag_shvymt", "name": "Bedroom Pop", "directorySlug": "bedroom-pop" },
+        { "id": "tag_14lraa9", "name": "Ambient Pop", "directorySlug": "ambient-pop" },
+        { "id": "tag_1q3e542", "name": "Sophisti-Pop", "directorySlug": "sophisti-pop" },
+        { "id": "tag_n8u4t3", "name": "Chamber Pop", "directorySlug": "chamber-pop" },
+        { "id": "tag_1866gq9", "name": "Digicore", "directorySlug": "digicore" },
+        { "id": "tag_jjluix", "name": "Teen Pop", "directorySlug": "teen-pop" }
       ]
     },
     {
@@ -82,15 +123,19 @@
       "folderId": "sub_186eiiy",
       "tags": [
         { "id": "tag_18poja0", "name": "Trap", "directorySlug": "trap" },
+        { "id": "tag_7dsk62", "name": "Boom Bap", "directorySlug": "boom-bap" },
         { "id": "tag_op2ixm", "name": "Pop Rap", "directorySlug": "pop-rap" },
         { "id": "tag_1a36132", "name": "Cloud Rap", "directorySlug": "cloud-rap" },
-        { "id": "tag_7dsk62", "name": "Boom Bap", "directorySlug": "boom-bap" },
-        { "id": "tag_10gma95", "name": "Phonk", "directorySlug": "phonk" },
+        { "id": "tag_11vvvg6", "name": "Jazz Rap", "directorySlug": "jazz-rap" },
+        { "id": "tag_4rsnyj", "name": "Abstract Hip-hop", "directorySlug": "abstract-hip-hop" },
+        { "id": "tag_gygmij", "name": "Instrumental Hip-hop", "directorySlug": "instrumental-hip-hop" },
+        { "id": "tag_tbh0z7", "name": "Hardcore Hip-hop", "directorySlug": "hardcore-hip-hop" },
         { "id": "tag_10a70i8", "name": "Drill", "directorySlug": "drill" },
         { "id": "tag_10bueaz", "name": "Grime", "directorySlug": "grime" },
-        { "id": "tag_11vvvg6", "name": "Jazz Rap", "directorySlug": "jazz-rap" },
         { "id": "tag_1c4y65y", "name": "Gangsta Rap", "directorySlug": "gangsta-rap" },
         { "id": "tag_6fmhxl", "name": "Conscious Hip-hop", "directorySlug": "conscious-hip-hop" },
+        { "id": "tag_18pmwu0", "name": "Rage", "directorySlug": null },
+        { "id": "tag_10gma95", "name": "Phonk", "directorySlug": "phonk" },
         { "id": "tag_10goyha", "name": "Plugg", "directorySlug": "plugg" },
         { "id": "tag_knxjwf", "name": "UK Hip-hop", "directorySlug": "uk-hip-hop" }
       ]
@@ -100,18 +145,41 @@
       "name": "Electronic & Dance",
       "folderId": "sub_hc4iql",
       "tags": [
-        { "id": "tag_1xis4ve", "name": "Synthwave", "directorySlug": "synthwave" },
         { "id": "tag_10cciz9", "name": "House", "directorySlug": "house" },
+        { "id": "tag_1xis4ve", "name": "Synthwave", "directorySlug": "synthwave" },
+        { "id": "tag_4j7vcw", "name": "Synthpop", "directorySlug": "synthpop" },
         { "id": "tag_1uotbwi", "name": "Techno", "directorySlug": "techno" },
-        { "id": "tag_1sbgmwi", "name": "Dubstep", "directorySlug": "dubstep" },
-        { "id": "tag_1a58zok", "name": "Industrial", "directorySlug": "industrial" },
-        { "id": "tag_1it94v3", "name": "Nu-Disco", "directorySlug": "nu-disco" },
         { "id": "tag_17cxnbk", "name": "Hyperpop", "directorySlug": "hyperpop" },
         { "id": "tag_10a1gtr", "name": "Disco", "directorySlug": "disco" },
-        { "id": "tag_4j7vcw", "name": "Synthpop", "directorySlug": "synthpop" },
-        { "id": "tag_148l8i9", "name": "Drum & Bass", "directorySlug": "drum-and-bass" },
+        { "id": "tag_1it94v3", "name": "Nu-Disco", "directorySlug": "nu-disco" },
+        { "id": "tag_1sbgmwi", "name": "Dubstep", "directorySlug": "dubstep" },
+        { "id": "tag_1a58zok", "name": "Industrial", "directorySlug": "industrial" },
+        { "id": "tag_8bdn1f", "name": "EDM", "directorySlug": "edm" },
         { "id": "tag_1uvxhtk", "name": "Trance", "directorySlug": "trance" },
-        { "id": "tag_14fr6ei", "name": "Deep House", "directorySlug": "deep-house" }
+        { "id": "tag_lrtoyy", "name": "Breakbeat", "directorySlug": "breakbeat" },
+        { "id": "tag_o9llhw", "name": "Electro House", "directorySlug": "electro-house" },
+        { "id": "tag_148l8i9", "name": "Drum & Bass", "directorySlug": "drum-and-bass" },
+        { "id": "tag_14fr6ei", "name": "Deep House", "directorySlug": "deep-house" },
+        { "id": "tag_3qpfwh", "name": "Electro", "directorySlug": "electro" }
+      ]
+    },
+    {
+      "key": "new-wave-goth",
+      "name": "New Wave & Goth",
+      "folderId": "sub_12sa4si",
+      "tags": [
+        { "id": "tag_1v9kooh", "name": "New Wave", "directorySlug": "new-wave" },
+        { "id": "tag_ehf0g4", "name": "Post-Punk", "directorySlug": "post-punk" },
+        { "id": "tag_3125wa", "name": "Darkwave", "directorySlug": "darkwave" },
+        { "id": "tag_mgtump", "name": "Ethereal Wave", "directorySlug": "ethereal-wave" },
+        { "id": "tag_1fodjf5", "name": "Gothic Rock", "directorySlug": "gothic-rock" },
+        { "id": "tag_8bdmzp", "name": "EBM", "directorySlug": "ebm" },
+        { "id": "tag_1fi37bj", "name": "Witch House", "directorySlug": "witch-house" },
+        { "id": "tag_yon9hk", "name": "Coldwave", "directorySlug": "coldwave" },
+        { "id": "tag_yr6lhq", "name": "Deathrock", "directorySlug": "deathrock" },
+        { "id": "tag_6r25fp", "name": "Minimal Synth", "directorySlug": "minimal-synth" },
+        { "id": "tag_eanche", "name": "Neue Deutsche Welle", "directorySlug": "neue-deutsche-welle" },
+        { "id": "tag_ds6i5l", "name": "New Romantic", "directorySlug": "new-romantic" }
       ]
     },
     {
@@ -119,32 +187,91 @@
       "name": "Chill & Lo-fi",
       "folderId": "sub_spyxib",
       "tags": [
-        { "id": "tag_16ncgn9", "name": "Lo-fi", "directorySlug": null },
         { "id": "tag_3y8jzi", "name": "Downtempo", "directorySlug": "downtempo" },
         { "id": "tag_1y7tcb0", "name": "Trip Hop", "directorySlug": "trip-hop" },
+        { "id": "tag_16ncgn9", "name": "Lo-fi", "directorySlug": null },
         { "id": "tag_1fpx9jm", "name": "Chillwave", "directorySlug": "chillwave" },
+        { "id": "tag_1o22z9", "name": "Chillout", "directorySlug": "chillout" },
+        { "id": "tag_1pq3z9z", "name": "Ambient Techno", "directorySlug": "ambient-techno" },
+        { "id": "tag_1w7w59u", "name": "Nu Jazz", "directorySlug": "nu-jazz" },
+        { "id": "tag_1pqs07b", "name": "New Age", "directorySlug": "new-age" },
+        { "id": "tag_1r29wpx", "name": "Lounge", "directorySlug": "lounge" },
         { "id": "tag_pjnn7a", "name": "Vaporwave", "directorySlug": "vaporwave" },
-        { "id": "tag_1n0yt1c", "name": "Lo-fi Hip-hop", "directorySlug": "lo-fi-hip-hop" },
         { "id": "tag_1lqadnw", "name": "Dark Ambient", "directorySlug": "dark-ambient" },
-        { "id": "tag_10a74zx", "name": "Drone", "directorySlug": "drone" }
+        { "id": "tag_10a74zx", "name": "Drone", "directorySlug": "drone" },
+        { "id": "tag_14lr1ip", "name": "Ambient Dub", "directorySlug": "ambient-dub" },
+        { "id": "tag_l8b96d", "name": "Balearic Beat", "directorySlug": "balearic-beat" },
+        { "id": "tag_1n0yt1c", "name": "Lo-fi Hip-hop", "directorySlug": "lo-fi-hip-hop" },
+        { "id": "tag_14le08z", "name": "Chillsynth", "directorySlug": "chillsynth" }
+      ]
+    },
+    {
+      "key": "experimental",
+      "name": "Experimental & Noise",
+      "folderId": "sub_zr222x",
+      "tags": [
+        { "id": "tag_yqgxg3", "name": "Experimental", "directorySlug": "experimental" },
+        { "id": "tag_1cyxen", "name": "Experimental Rock", "directorySlug": "experimental-rock" },
+        { "id": "tag_t7r4wh", "name": "Experimental Hip-hop", "directorySlug": "experimental-hip-hop" },
+        { "id": "tag_8bdq07", "name": "IDM", "directorySlug": "idm" },
+        { "id": "tag_100owo3", "name": "Noise Rock", "directorySlug": "noise-rock" },
+        { "id": "tag_lrujrn", "name": "Breakcore", "directorySlug": "breakcore" },
+        { "id": "tag_1on6vhc", "name": "Glitch", "directorySlug": "glitch" },
+        { "id": "tag_10a74zx", "name": "Drone", "directorySlug": "drone" },
+        { "id": "tag_1s3fvvd", "name": "Deconstructed Club", "directorySlug": "deconstructed-club" },
+        { "id": "tag_10fn1n3", "name": "Noise", "directorySlug": "noise" },
+        { "id": "tag_jf8fwz", "name": "Avant-Garde", "directorySlug": "avant-garde" },
+        { "id": "tag_18ahnl9", "name": "Hauntology", "directorySlug": "hauntology" },
+        { "id": "tag_1x5ig22", "name": "Sound Collage", "directorySlug": "sound-collage" },
+        { "id": "tag_v7o2sx", "name": "Plunderphonics", "directorySlug": "plunderphonics" },
+        { "id": "tag_1npha0q", "name": "Musique Concrète", "directorySlug": "musique-concrete" },
+        { "id": "tag_zo08qo", "name": "Field Recordings", "directorySlug": "field-recordings" }
+      ]
+    },
+    {
+      "key": "rnb-soul",
+      "name": "R&B, Soul & Funk",
+      "folderId": "sub_jrl463",
+      "tags": [
+        { "id": "tag_1rh5fxv", "name": "Neo-Soul", "directorySlug": "neo-soul" },
+        { "id": "tag_1w5nmny", "name": "Contemporary R&B", "directorySlug": "contemporary-r-and-b" },
+        { "id": "tag_x4wxk6", "name": "Alternative R&B", "directorySlug": "alternative-r-and-b" },
+        { "id": "tag_1hjcxff", "name": "Funk Rock", "directorySlug": "funk-rock" },
+        { "id": "tag_3i9rs7", "name": "Smooth Soul", "directorySlug": "smooth-soul" },
+        { "id": "tag_n48yco", "name": "Synth-Funk", "directorySlug": "synth-funk" },
+        { "id": "tag_1yg4tfs", "name": "Trap Soul", "directorySlug": "trap-soul" },
+        { "id": "tag_le49v1", "name": "Philly Soul", "directorySlug": "philly-soul" },
+        { "id": "tag_1ja2ore", "name": "Pop Soul", "directorySlug": "pop-soul" },
+        { "id": "tag_lna9hk", "name": "New Jack Swing", "directorySlug": "new-jack-swing" },
+        { "id": "tag_1op0k7r", "name": "Gospel", "directorySlug": "gospel" },
+        { "id": "tag_1gpm5r5", "name": "Motown Sound", "directorySlug": "motown-sound" },
+        { "id": "tag_1rxwjp0", "name": "P-Funk", "directorySlug": "p-funk" },
+        { "id": "tag_1m5q5cx", "name": "Southern Soul", "directorySlug": "southern-soul" },
+        { "id": "tag_tihz2x", "name": "Northern Soul", "directorySlug": "northern-soul" },
+        { "id": "tag_179hvt1", "name": "Quiet Storm", "directorySlug": "quiet-storm" }
       ]
     },
     {
       "key": "jazz-soul",
-      "name": "Jazz, Soul & Blues",
+      "name": "Jazz & Blues",
       "folderId": "sub_ch6i14",
       "tags": [
         { "id": "tag_ert03k", "name": "Blues", "directorySlug": "blues" },
-        { "id": "tag_1rh5fxv", "name": "Neo-Soul", "directorySlug": "neo-soul" },
         { "id": "tag_11l6qdr", "name": "Jazz Fusion", "directorySlug": "jazz-fusion" },
         { "id": "tag_rl4rr8", "name": "Blues Rock", "directorySlug": "blues-rock" },
-        { "id": "tag_10ij4dv", "name": "Swing", "directorySlug": "swing" },
-        { "id": "tag_1w5nmny", "name": "Contemporary R&B", "directorySlug": "contemporary-r-and-b" },
-        { "id": "tag_x4wxk6", "name": "Alternative R&B", "directorySlug": "alternative-r-and-b" },
+        { "id": "tag_11yfyc7", "name": "Jazz-Funk", "directorySlug": "jazz-funk" },
         { "id": "tag_xnwojg", "name": "Acid Jazz", "directorySlug": "acid-jazz" },
-        { "id": "tag_3i9rs7", "name": "Smooth Soul", "directorySlug": "smooth-soul" },
-        { "id": "tag_1op0k7r", "name": "Gospel", "directorySlug": "gospel" },
-        { "id": "tag_3i3qnf", "name": "Smooth Jazz", "directorySlug": "smooth-jazz" }
+        { "id": "tag_11ynhgw", "name": "Jazz Rock", "directorySlug": "jazz-rock" },
+        { "id": "tag_10ij4dv", "name": "Swing", "directorySlug": "swing" },
+        { "id": "tag_3i3qnf", "name": "Smooth Jazz", "directorySlug": "smooth-jazz" },
+        { "id": "tag_2dniuy", "name": "Vocal Jazz", "directorySlug": "vocal-jazz" },
+        { "id": "tag_1kgcqb4", "name": "Cool Jazz", "directorySlug": "cool-jazz" },
+        { "id": "tag_1lqzz7l", "name": "Post-Bop", "directorySlug": "post-bop" },
+        { "id": "tag_leicw6", "name": "Soul Jazz", "directorySlug": "soul-jazz" },
+        { "id": "tag_1kn0zil", "name": "Big Band", "directorySlug": "big-band" },
+        { "id": "tag_108uzdh", "name": "Bebop", "directorySlug": "bebop" },
+        { "id": "tag_q4kxpc", "name": "Spiritual Jazz", "directorySlug": "spiritual-jazz" },
+        { "id": "tag_1t8aa8k", "name": "Electric Blues", "directorySlug": "electric-blues" }
       ]
     },
     {
@@ -153,17 +280,21 @@
       "folderId": "sub_1u69yio",
       "tags": [
         { "id": "tag_1dtuibf", "name": "Country", "directorySlug": "country" },
-        { "id": "tag_1lmq08m", "name": "Americana", "directorySlug": "americana" },
         { "id": "tag_328mcu", "name": "Singer-Songwriter", "directorySlug": "singer-songwriter" },
+        { "id": "tag_1lmq08m", "name": "Americana", "directorySlug": "americana" },
+        { "id": "tag_4cu26d", "name": "Indie Folk", "directorySlug": "indie-folk" },
+        { "id": "tag_z0nibf", "name": "Contemporary Folk", "directorySlug": "contemporary-folk" },
         { "id": "tag_1sc5ojj", "name": "Folk Rock", "directorySlug": "folk-rock" },
         { "id": "tag_1t5whif", "name": "Country Rock", "directorySlug": "country-rock" },
-        { "id": "tag_4cu26d", "name": "Indie Folk", "directorySlug": "indie-folk" },
-        { "id": "tag_kkum5j", "name": "Alt-Country", "directorySlug": "alt-country" },
         { "id": "tag_1sc4ja4", "name": "Folk Punk", "directorySlug": "folk-punk" },
+        { "id": "tag_kkum5j", "name": "Alt-Country", "directorySlug": "alt-country" },
         { "id": "tag_aan7eq", "name": "Chamber Folk", "directorySlug": "chamber-folk" },
+        { "id": "tag_1l3dfpr", "name": "Country Pop", "directorySlug": "country-pop" },
+        { "id": "tag_1eu2fhh", "name": "Psychedelic Folk", "directorySlug": "psychedelic-folk" },
+        { "id": "tag_1e6y8s7", "name": "Folk Pop", "directorySlug": "folk-pop" },
         { "id": "tag_ehksnl", "name": "Bluegrass", "directorySlug": "bluegrass" },
-        { "id": "tag_1bw0tmw", "name": "Outlaw Country", "directorySlug": "outlaw-country" },
-        { "id": "tag_1l3dfpr", "name": "Country Pop", "directorySlug": "country-pop" }
+        { "id": "tag_lcl3cx", "name": "Nashville Sound", "directorySlug": "nashville-sound" },
+        { "id": "tag_1bw0tmw", "name": "Outlaw Country", "directorySlug": "outlaw-country" }
       ]
     },
     {
@@ -172,16 +303,21 @@
       "folderId": "sub_ipr4i7",
       "tags": [
         { "id": "tag_137x8og", "name": "Reggae", "directorySlug": "reggae" },
-        { "id": "tag_v54pnl", "name": "Dancehall", "directorySlug": "dancehall" },
-        { "id": "tag_8bdmp2", "name": "Dub", "directorySlug": "dub" },
-        { "id": "tag_12ki67o", "name": "Lovers Rock", "directorySlug": "lovers-rock" },
-        { "id": "tag_ts399a", "name": "Roots Reggae", "directorySlug": "roots-reggae" },
-        { "id": "tag_8bdxku", "name": "Ska", "directorySlug": "ska" },
-        { "id": "tag_1h7wfjl", "name": "Reggaeton", "directorySlug": "reggaeton" },
-        { "id": "tag_195k8i8", "name": "Afrobeats", "directorySlug": "afrobeats" },
-        { "id": "tag_10eaqk9", "name": "Latin", "directorySlug": "latin" },
         { "id": "tag_673xtc", "name": "Bossa Nova", "directorySlug": "bossa-nova" },
-        { "id": "tag_10i550h", "name": "Salsa", "directorySlug": "salsa" }
+        { "id": "tag_v54pnl", "name": "Dancehall", "directorySlug": "dancehall" },
+        { "id": "tag_1h7wfjl", "name": "Reggaeton", "directorySlug": "reggaeton" },
+        { "id": "tag_10eaqk9", "name": "Latin", "directorySlug": "latin" },
+        { "id": "tag_8bdmp2", "name": "Dub", "directorySlug": "dub" },
+        { "id": "tag_10i55cj", "name": "Samba", "directorySlug": "samba" },
+        { "id": "tag_8bdxku", "name": "Ska", "directorySlug": "ska" },
+        { "id": "tag_1p141xf", "name": "Afrobeat", "directorySlug": "afrobeat" },
+        { "id": "tag_12ki67o", "name": "Lovers Rock", "directorySlug": "lovers-rock" },
+        { "id": "tag_10i550h", "name": "Salsa", "directorySlug": "salsa" },
+        { "id": "tag_10cugi", "name": "Flamenco", "directorySlug": "flamenco" },
+        { "id": "tag_p30vb1", "name": "Latin Pop", "directorySlug": "latin-pop" },
+        { "id": "tag_ts399a", "name": "Roots Reggae", "directorySlug": "roots-reggae" },
+        { "id": "tag_195k8i8", "name": "Afrobeats", "directorySlug": "afrobeats" },
+        { "id": "tag_1mw0pze", "name": "Cumbia", "directorySlug": "cumbia" }
       ]
     },
     {
@@ -189,16 +325,247 @@
       "name": "K-pop, J-pop & Anime",
       "folderId": "sub_1r9oc0f",
       "tags": [
-        { "id": "tag_10ctntw", "name": "K-Pop", "directorySlug": "k-pop" },
         { "id": "tag_lpzboa", "name": "City Pop", "directorySlug": "city-pop" },
+        { "id": "tag_8qqls7", "name": "Soundtrack", "directorySlug": "soundtrack" },
+        { "id": "tag_10ctntw", "name": "K-Pop", "directorySlug": "k-pop" },
         { "id": "tag_10c9v8j", "name": "J-pop", "directorySlug": "j-pop" },
-        { "id": "tag_1p3ucgj", "name": "J-rock", "directorySlug": "j-rock" },
         { "id": "tag_108h2sp", "name": "Anime", "directorySlug": null },
-        { "id": "tag_9rd3q8", "name": "Vocaloid", "directorySlug": null },
-        { "id": "tag_1o5z3zo", "name": "Kayokyoku", "directorySlug": "kayokyoku" },
         { "id": "tag_1ozo3ye", "name": "Shibuya-kei", "directorySlug": "shibuya-kei" },
+        { "id": "tag_9rd3q8", "name": "Vocaloid", "directorySlug": null },
+        { "id": "tag_18oq520", "name": "Shimokita-kei", "directorySlug": "shimokita-kei" },
+        { "id": "tag_1p3ucgj", "name": "J-rock", "directorySlug": "j-rock" },
+        { "id": "tag_1o5z3zo", "name": "Kayokyoku", "directorySlug": "kayokyoku" },
         { "id": "tag_hj9d6v", "name": "Video Game Music", "directorySlug": null },
-        { "id": "tag_8qqls7", "name": "Soundtrack", "directorySlug": "soundtrack" }
+        { "id": "tag_8run3h", "name": "Visual Kei", "directorySlug": "visual-kei" },
+        { "id": "tag_1bc6euv", "name": "Mandopop", "directorySlug": "mandopop" },
+        { "id": "tag_h2sw4m", "name": "Anisong", "directorySlug": "anisong" },
+        { "id": "tag_17h6ln5", "name": "Cantopop", "directorySlug": "cantopop" }
+      ]
+    },
+    {
+      "key": "classical",
+      "name": "Classical",
+      "folderId": "sub_rio98c",
+      "tags": [
+        { "id": "tag_zyg68a", "name": "Orchestral", "directorySlug": "orchestral" },
+        { "id": "tag_uk2s3d", "name": "Classical Crossover", "directorySlug": "classical-crossover" },
+        { "id": "tag_1hph3gv", "name": "Impressionism", "directorySlug": "impressionism" },
+        { "id": "tag_7g0pd9", "name": "Minimalism", "directorySlug": "minimalism" },
+        { "id": "tag_pybqbe", "name": "Modern Classical", "directorySlug": "modern-classical" },
+        { "id": "tag_h0lwv6", "name": "Cinematic Classical", "directorySlug": "cinematic-classical" },
+        { "id": "tag_z5hp2j", "name": "Chamber Music", "directorySlug": "chamber-music" },
+        { "id": "tag_2cvane", "name": "Contemporary Classical", "directorySlug": "contemporary-classical" },
+        { "id": "tag_1362900", "name": "Neoclassical", "directorySlug": "neoclassical" },
+        { "id": "tag_pqhq9m", "name": "Baroque", "directorySlug": "baroque" },
+        { "id": "tag_18804e4", "name": "Classical Period", "directorySlug": "classical-period" },
+        { "id": "tag_69cztv", "name": "Romantic Era", "directorySlug": "romantic-era" },
+        { "id": "tag_10g7e88", "name": "Opera", "directorySlug": "opera" },
+        { "id": "tag_187ino", "name": "Film Score", "directorySlug": "film-score" }
+      ]
+    }
+  ],
+  "earlierVersions": [
+    {
+      "version": 1,
+      "packs": [
+        {
+          "key": "metal",
+          "name": "Metal & Heavy",
+          "folderId": "sub_svf6di",
+          "tags": [
+            { "id": "tag_1iy4qy4", "name": "Nu Metal" },
+            { "id": "tag_14xtmkc", "name": "Hard Rock" },
+            { "id": "tag_1ktdgcu", "name": "Doom Metal" },
+            { "id": "tag_znsl23", "name": "Metalcore" },
+            { "id": "tag_ecd", "name": "Thrash Metal" },
+            { "id": "tag_snc052", "name": "Heavy Metal" },
+            { "id": "tag_14x2xlq", "name": "Industrial Metal" },
+            { "id": "tag_10a1tp6", "name": "Djent" },
+            { "id": "tag_1ybtc2v", "name": "Symphonic Metal" },
+            { "id": "tag_1yd36cu", "name": "Black Metal" },
+            { "id": "tag_1hg40bn", "name": "Death Metal" }
+          ]
+        },
+        {
+          "key": "indie",
+          "name": "Indie & Alternative",
+          "folderId": "sub_stdf7e",
+          "tags": [
+            { "id": "tag_4d1psy", "name": "Indie Rock" },
+            { "id": "tag_13dp13v", "name": "Shoegaze" },
+            { "id": "tag_x0voqk", "name": "Dream Pop" },
+            { "id": "tag_ehg5pj", "name": "Post-Rock" },
+            { "id": "tag_ehf0g4", "name": "Post-Punk" },
+            { "id": "tag_15du8ms", "name": "Indie Pop" },
+            { "id": "tag_o0mjju", "name": "Art Rock" },
+            { "id": "tag_rc04y3", "name": "Slowcore" },
+            { "id": "tag_1ssgolb", "name": "Math Rock" },
+            { "id": "tag_1736rza", "name": "Midwest Emo" },
+            { "id": "tag_8bdn98", "name": "Emo" },
+            { "id": "tag_1lq4g9s", "name": "Slacker Rock" }
+          ]
+        },
+        {
+          "key": "rock",
+          "name": "Rock & Punk",
+          "folderId": "sub_gz1b46",
+          "tags": [
+            { "id": "tag_14kxt7v", "name": "Classic Rock" },
+            { "id": "tag_14xtmkc", "name": "Hard Rock" },
+            { "id": "tag_1ja21cc", "name": "Pop Rock" },
+            { "id": "tag_12qoxfp", "name": "Punk Rock" },
+            { "id": "tag_1ja0w2x", "name": "Pop Punk" },
+            { "id": "tag_upnez0", "name": "Post-Hardcore" },
+            { "id": "tag_1oqp6j1", "name": "Grunge" },
+            { "id": "tag_1eua342", "name": "Psychedelic Rock" },
+            { "id": "tag_xmr1aq", "name": "Progressive Rock" },
+            { "id": "tag_nursds", "name": "Alternative Rock" },
+            { "id": "tag_1wuqkxs", "name": "Garage Rock" },
+            { "id": "tag_k8ity", "name": "Glam Rock" }
+          ]
+        },
+        {
+          "key": "pop",
+          "name": "Pop",
+          "folderId": "sub_l63i1c",
+          "tags": [
+            { "id": "tag_v43cmk", "name": "Dance-Pop" },
+            { "id": "tag_q22n74", "name": "Electropop" },
+            { "id": "tag_4j7vcw", "name": "Synthpop" },
+            { "id": "tag_15du8ms", "name": "Indie Pop" },
+            { "id": "tag_j3sfx8", "name": "Art Pop" },
+            { "id": "tag_shvymt", "name": "Bedroom Pop" },
+            { "id": "tag_1ja21cc", "name": "Pop Rock" },
+            { "id": "tag_17cxnbk", "name": "Hyperpop" },
+            { "id": "tag_jjluix", "name": "Teen Pop" },
+            { "id": "tag_g9ipk2", "name": "Alt-Pop" }
+          ]
+        },
+        {
+          "key": "hip-hop",
+          "name": "Hip-hop & Rap",
+          "folderId": "sub_186eiiy",
+          "tags": [
+            { "id": "tag_18poja0", "name": "Trap" },
+            { "id": "tag_op2ixm", "name": "Pop Rap" },
+            { "id": "tag_1a36132", "name": "Cloud Rap" },
+            { "id": "tag_7dsk62", "name": "Boom Bap" },
+            { "id": "tag_10gma95", "name": "Phonk" },
+            { "id": "tag_10a70i8", "name": "Drill" },
+            { "id": "tag_10bueaz", "name": "Grime" },
+            { "id": "tag_11vvvg6", "name": "Jazz Rap" },
+            { "id": "tag_1c4y65y", "name": "Gangsta Rap" },
+            { "id": "tag_6fmhxl", "name": "Conscious Hip-hop" },
+            { "id": "tag_10goyha", "name": "Plugg" },
+            { "id": "tag_knxjwf", "name": "UK Hip-hop" }
+          ]
+        },
+        {
+          "key": "electronic",
+          "name": "Electronic & Dance",
+          "folderId": "sub_hc4iql",
+          "tags": [
+            { "id": "tag_1xis4ve", "name": "Synthwave" },
+            { "id": "tag_10cciz9", "name": "House" },
+            { "id": "tag_1uotbwi", "name": "Techno" },
+            { "id": "tag_1sbgmwi", "name": "Dubstep" },
+            { "id": "tag_1a58zok", "name": "Industrial" },
+            { "id": "tag_1it94v3", "name": "Nu-Disco" },
+            { "id": "tag_17cxnbk", "name": "Hyperpop" },
+            { "id": "tag_10a1gtr", "name": "Disco" },
+            { "id": "tag_4j7vcw", "name": "Synthpop" },
+            { "id": "tag_148l8i9", "name": "Drum & Bass" },
+            { "id": "tag_1uvxhtk", "name": "Trance" },
+            { "id": "tag_14fr6ei", "name": "Deep House" }
+          ]
+        },
+        {
+          "key": "chill",
+          "name": "Chill & Lo-fi",
+          "folderId": "sub_spyxib",
+          "tags": [
+            { "id": "tag_16ncgn9", "name": "Lo-fi" },
+            { "id": "tag_3y8jzi", "name": "Downtempo" },
+            { "id": "tag_1y7tcb0", "name": "Trip Hop" },
+            { "id": "tag_1fpx9jm", "name": "Chillwave" },
+            { "id": "tag_pjnn7a", "name": "Vaporwave" },
+            { "id": "tag_1n0yt1c", "name": "Lo-fi Hip-hop" },
+            { "id": "tag_1lqadnw", "name": "Dark Ambient" },
+            { "id": "tag_10a74zx", "name": "Drone" }
+          ]
+        },
+        {
+          "key": "jazz-soul",
+          "name": "Jazz, Soul & Blues",
+          "folderId": "sub_ch6i14",
+          "tags": [
+            { "id": "tag_ert03k", "name": "Blues" },
+            { "id": "tag_1rh5fxv", "name": "Neo-Soul" },
+            { "id": "tag_11l6qdr", "name": "Jazz Fusion" },
+            { "id": "tag_rl4rr8", "name": "Blues Rock" },
+            { "id": "tag_10ij4dv", "name": "Swing" },
+            { "id": "tag_1w5nmny", "name": "Contemporary R&B" },
+            { "id": "tag_x4wxk6", "name": "Alternative R&B" },
+            { "id": "tag_xnwojg", "name": "Acid Jazz" },
+            { "id": "tag_3i9rs7", "name": "Smooth Soul" },
+            { "id": "tag_1op0k7r", "name": "Gospel" },
+            { "id": "tag_3i3qnf", "name": "Smooth Jazz" }
+          ]
+        },
+        {
+          "key": "country-folk",
+          "name": "Country & Folk",
+          "folderId": "sub_1u69yio",
+          "tags": [
+            { "id": "tag_1dtuibf", "name": "Country" },
+            { "id": "tag_1lmq08m", "name": "Americana" },
+            { "id": "tag_328mcu", "name": "Singer-Songwriter" },
+            { "id": "tag_1sc5ojj", "name": "Folk Rock" },
+            { "id": "tag_1t5whif", "name": "Country Rock" },
+            { "id": "tag_4cu26d", "name": "Indie Folk" },
+            { "id": "tag_kkum5j", "name": "Alt-Country" },
+            { "id": "tag_1sc4ja4", "name": "Folk Punk" },
+            { "id": "tag_aan7eq", "name": "Chamber Folk" },
+            { "id": "tag_ehksnl", "name": "Bluegrass" },
+            { "id": "tag_1bw0tmw", "name": "Outlaw Country" },
+            { "id": "tag_1l3dfpr", "name": "Country Pop" }
+          ]
+        },
+        {
+          "key": "reggae-latin",
+          "name": "Reggae, Latin & Afro",
+          "folderId": "sub_ipr4i7",
+          "tags": [
+            { "id": "tag_137x8og", "name": "Reggae" },
+            { "id": "tag_v54pnl", "name": "Dancehall" },
+            { "id": "tag_8bdmp2", "name": "Dub" },
+            { "id": "tag_12ki67o", "name": "Lovers Rock" },
+            { "id": "tag_ts399a", "name": "Roots Reggae" },
+            { "id": "tag_8bdxku", "name": "Ska" },
+            { "id": "tag_1h7wfjl", "name": "Reggaeton" },
+            { "id": "tag_195k8i8", "name": "Afrobeats" },
+            { "id": "tag_10eaqk9", "name": "Latin" },
+            { "id": "tag_673xtc", "name": "Bossa Nova" },
+            { "id": "tag_10i550h", "name": "Salsa" }
+          ]
+        },
+        {
+          "key": "k-pop-j-pop",
+          "name": "K-pop, J-pop & Anime",
+          "folderId": "sub_1r9oc0f",
+          "tags": [
+            { "id": "tag_10ctntw", "name": "K-Pop" },
+            { "id": "tag_lpzboa", "name": "City Pop" },
+            { "id": "tag_10c9v8j", "name": "J-pop" },
+            { "id": "tag_1p3ucgj", "name": "J-rock" },
+            { "id": "tag_108h2sp", "name": "Anime" },
+            { "id": "tag_9rd3q8", "name": "Vocaloid" },
+            { "id": "tag_1o5z3zo", "name": "Kayokyoku" },
+            { "id": "tag_1ozo3ye", "name": "Shibuya-kei" },
+            { "id": "tag_hj9d6v", "name": "Video Game Music" },
+            { "id": "tag_8qqls7", "name": "Soundtrack" }
+          ]
+        }
       ]
     }
   ]

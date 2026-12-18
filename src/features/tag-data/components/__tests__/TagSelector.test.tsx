@@ -175,6 +175,72 @@ describe("TagSelector", () => {
     expect(screen.queryByRole("button", { name: "Tribal" })).not.toBeInTheDocument();
   });
 
+  it("lets groups be closed in search results and keeps them closed while the search is refined", async () => {
+    const user = userEvent.setup();
+    renderTagSelector();
+    const search = screen.getByPlaceholderText("Search tags...");
+
+    await user.type(search, "a");
+    const electronic = screen.getByRole("button", { name: "Electronic" });
+    expect(electronic).toHaveAttribute("aria-expanded", "true");
+
+    await user.click(electronic);
+    expect(screen.getByRole("button", { name: "Electronic 1 matching tag" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "Alpha" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tribal" })).toBeInTheDocument();
+
+    await user.type(search, "l");
+    expect(screen.getByRole("button", { name: "Electronic 1 matching tag" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: "Tribal" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Genre" }));
+    expect(screen.getByRole("button", { name: "Genre 2 matching tags" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "Tribal" })).not.toBeInTheDocument();
+  });
+
+  it("expands and collapses only the search results while searching", async () => {
+    const user = userEvent.setup();
+    renderTagSelector();
+
+    await user.type(screen.getByPlaceholderText("Search tags..."), "a");
+    await user.click(screen.getByRole("button", { name: "Collapse all categories" }));
+    expect(screen.getByRole("button", { name: "Genre 2 matching tags" })).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(screen.getByRole("button", { name: "Expand all categories" }));
+    expect(screen.getByRole("button", { name: "Alpha" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tribal" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Collapse all categories" })).toBeInTheDocument();
+  });
+
+  it("puts back the groups that were open before searching when the search is cleared", async () => {
+    window.localStorage.setItem("tagify:expandedSubcategories", JSON.stringify(["genre:electronic"]));
+    const user = userEvent.setup();
+    renderTagSelector();
+    expect(screen.queryByRole("button", { name: "Tribal" })).not.toBeInTheDocument();
+
+    await user.type(screen.getByPlaceholderText("Search tags..."), "trib");
+    expect(screen.getByRole("button", { name: "Tribal" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Clear tag search" }));
+    expect(screen.queryByRole("button", { name: "Tribal" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Percussion" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: "Alpha" })).toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem("tagify:expandedSubcategories") ?? "[]")).toEqual(["genre:electronic"]);
+  });
+
+  it("opens and closes groups from the keyboard", async () => {
+    const user = userEvent.setup();
+    renderTagSelector();
+    const percussion = screen.getByRole("button", { name: "Percussion" });
+
+    percussion.focus();
+    await user.keyboard("{Enter}");
+    expect(percussion).toHaveAttribute("aria-expanded", "false");
+    await user.keyboard(" ");
+    expect(percussion).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("heading", { name: "Percussion" })).toBeInTheDocument();
+  });
+
   it("restores the saved sort mode from localStorage", () => {
     window.localStorage.setItem("tagify:tagSelectorSortMode", "alphabetical-desc");
 

@@ -4,6 +4,7 @@ import { spotifyService } from "@/services/SpotifyService";
 import { trackEditHistory } from "@/services/TrackEditHistory";
 import { indexedDBStorage } from "@/services/storage/IndexedDBStorageService";
 import { flushLocalPersistence, getTagifyDatabaseName, isLocalPersistencePaused } from "@/services/sync/SyncLocalState";
+import { changedUris } from "../utils/recordingLibrary";
 import { baseRecordingName, nearRecording, notSameRecording, recordingAnnotations, recordingConflict, sameRecording, similarRecording } from "../utils/recordingReuse";
 
 export type RecordingReuseStatus = "idle" | "checking" | "unavailable";
@@ -222,20 +223,50 @@ async function samePlayCount(a: string, b: string, isCurrent: () => boolean) {
   return second === first && isCurrent();
 }
 
-const candidateIndexes = new WeakMap<Record<string, TrackData>, { titles: Map<string, [string, TrackData][]>; isrcs: Map<string, [string, TrackData][]> }>();
+type CandidateIndex = { titles: Map<string, [string, TrackData][]>; isrcs: Map<string, [string, TrackData][]> };
+const candidateIndexes = new WeakMap<Record<string, TrackData>, CandidateIndex>();
+let lastCandidateIndex: { tracks: Record<string, TrackData>; uris: string[]; index: CandidateIndex } | undefined;
+const indexKeys = (uri: string, data: TrackData) => !/^spotify:track:[A-Za-z0-9]{22}$/.test(uri) || data.recordingReuseDisabled ? undefined
+  : { title: baseRecordingName(data.recordingIdentity?.name || data.name || ""), isrc: data.recordingIdentity?.isrc };
 function candidateIndex(tracks: Record<string, TrackData>) {
   let index = candidateIndexes.get(tracks);
   if (!index) {
-    index = { titles: new Map(), isrcs: new Map() };
-    for (const [otherUri, data] of Object.entries(tracks)) {
-      if (!/^spotify:track:[A-Za-z0-9]{22}$/.test(otherUri) || data.recordingReuseDisabled) continue;
-      const title = baseRecordingName(data.recordingIdentity?.name || data.name || "");
-      for (const [map, key] of [[index.titles, title], [index.isrcs, data.recordingIdentity?.isrc]] as const) {
-        if (!key) continue;
-        const members = map.get(key) || []; members.push([otherUri, data]); map.set(key, members);
-      }
-    }
+    const uris = Object.keys(tracks);
+    const previous = lastCandidateIndex;
+    const changed = previous && changedUris(previous.tracks, previous.uris, tracks, uris);
+    index = changed && changed.every(uri => { const [a, b] = [indexKeys(uri, previous.tracks[uri]), indexKeys(uri, tracks[uri])]; return a?.title === b?.title && a?.isrc === b?.isrc; })
+      ? updatedCandidateIndex(previous.index, changed, tracks) : builtCandidateIndex(tracks);
     candidateIndexes.set(tracks, index);
+    lastCandidateIndex = { tracks, uris, index };
+  }
+  return index;
+}
+function builtCandidateIndex(tracks: Record<string, TrackData>): CandidateIndex {
+  const index: CandidateIndex = { titles: new Map(), isrcs: new Map() };
+  for (const [otherUri, data] of Object.entries(tracks)) {
+    const keys = indexKeys(otherUri, data);
+    if (!keys) continue;
+    for (const [map, key] of [[index.titles, keys.title], [index.isrcs, keys.isrc]] as const) {
+      if (!key) continue;
+      const members = map.get(key) || []; members.push([otherUri, data]); map.set(key, members);
+    }
+  }
+  return index;
+}
+/**
+ * The previous library's index with the edited songs' records swapped in, for an edit that
+ * keeps every song under the same title and ISRC (tags, ratings, energy). The previous index
+ * is left as it was, since a check that started before the edit may still be reading it.
+ */
+function updatedCandidateIndex(previous: CandidateIndex, changed: string[], tracks: Record<string, TrackData>): CandidateIndex {
+  const index: CandidateIndex = { titles: new Map(previous.titles), isrcs: new Map(previous.isrcs) };
+  for (const uri of changed) {
+    const keys = indexKeys(uri, tracks[uri]);
+    if (!keys) continue;
+    for (const [map, key] of [[index.titles, keys.title], [index.isrcs, keys.isrc]] as const) {
+      const members = key && map.get(key);
+      if (members) map.set(key, members.map(entry => entry[0] === uri ? [uri, tracks[uri]] : entry));
+    }
   }
   return index;
 }
@@ -254,7 +285,6 @@ export function automaticRecordingCandidates(track: RecordingReuseTrack, tracks:
   found.delete(uri);
   return [...found];
 }
-const baseTitleIndexes = new WeakMap<Record<string, TrackData>, Map<string, [string, TrackData][]>>();
 const MAX_NEAR_CANDIDATES = 4;
 /**
  * Saved songs whose title matches once credits and "[From …]" are removed. Like the
@@ -263,17 +293,7 @@ const MAX_NEAR_CANDIDATES = 4;
 export function nearRecordingCandidates(track: RecordingReuseTrack, tracks: Record<string, TrackData>) {
   const { uri, name } = track;
   if (!/^spotify:track:[A-Za-z0-9]{22}$/.test(uri) || !name || tracks[uri]?.recordingReuseDisabled) return [];
-  let titles = baseTitleIndexes.get(tracks);
-  if (!titles) {
-    titles = new Map();
-    for (const [otherUri, data] of Object.entries(tracks)) {
-      if (!/^spotify:track:[A-Za-z0-9]{22}$/.test(otherUri) || data.recordingReuseDisabled) continue;
-      const title = baseRecordingName(data.recordingIdentity?.name || data.name || "");
-      if (!title) continue;
-      const members = titles.get(title) || []; members.push([otherUri, data]); titles.set(title, members);
-    }
-    baseTitleIndexes.set(tracks, titles);
-  }
+  const { titles } = candidateIndex(tracks);
   const group = tracks[uri]?.recordingGroupId;
   return (titles.get(baseRecordingName(name)) || []).filter(([otherUri, data]) => otherUri !== uri &&
     (!group || data.recordingGroupId !== group) && !notSameRecording(uri, tracks[uri], otherUri, data)).slice(0, MAX_NEAR_CANDIDATES);

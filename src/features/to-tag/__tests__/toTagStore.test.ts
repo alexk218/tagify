@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readLocalDurableAppState, restoreLocalDurableAppState } from "@/services/sync/DurableAppState";
+import "fake-indexeddb/auto";
+import { readDurableAppState, readLocalDurableAppState, restoreLocalDurableAppState } from "@/services/sync/DurableAppState";
 import {
   TO_TAG_KEY,
   ToTagFullError,
@@ -70,7 +71,7 @@ describe("To Tag list", () => {
     expect(readToTagList()).toEqual([]);
   });
 
-  it("syncs and backs up with saved settings and comes back on restore", async () => {
+  it("is saved with the settings in backups and comes back on restore", async () => {
     addToTag([{ uri: "spotify:track:a", name: "A" }], 1);
     const saved = readLocalDurableAppState();
     expect((saved.preferences as Record<string, unknown>)[TO_TAG_KEY]).toEqual(readToTagList());
@@ -78,6 +79,14 @@ describe("To Tag list", () => {
     expect(readToTagList()).toEqual([]);
     await restoreLocalDurableAppState({ preferences: saved.preferences });
     expect(readToTagList().map((entry) => entry.name)).toEqual(["A"]);
+  });
+
+  it("stays on this computer: what Community sync sends never carries it", async () => {
+    // Alex, 2026-12-07 ("1B"): the list stays on the computer it was made on and goes into backups.
+    addToTag([{ uri: "spotify:track:a", name: "A" }], 1);
+    const sent = await readDurableAppState();
+    expect(sent).not.toHaveProperty("preferences");
+    expect(JSON.stringify(sent)).not.toContain("spotify:track:a");
   });
 
   it("refuses to grow past its share of saved settings", () => {

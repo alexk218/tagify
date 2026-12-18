@@ -166,3 +166,28 @@ describe("opening a library saved by a newer Tagify", () => {
     expect(JSON.parse(localStorage.getItem("tagify:tagData")!)).toEqual(olderCopy);
   });
 });
+
+describe("removing blank songs at startup", () => {
+  it("keeps a blank song tagged in Spotify's views while Tagify was starting", async () => {
+    const blank = `spotify:track:${"b".repeat(22)}`;
+    expect(await indexedDBStorage.init()).toBe(true);
+    expect(await indexedDBStorage.saveTrack(blank, { ...track(0, 1_500), bpm: null, camelotKey: null }, { captureSync: false })).toBe(true);
+    expect(await indexedDBStorage.saveTrack(older, track(0, 1_000), { captureSync: false })).toBe(true);
+    localStorage.removeItem("tagify:tagData");
+    localStorage.setItem("tagify:migrations", JSON.stringify({ version: "3.0.0", migrations: allMigrationsDone }));
+    const read = indexedDBStorage.loadAllStrict.bind(indexedDBStorage);
+    vi.spyOn(indexedDBStorage, "loadAllStrict").mockImplementationOnce(async () => {
+      const startupCopy = await read();
+      // A tag added from Spotify's views after Tagify read the library, before the cleanup.
+      await indexedDBStorage.patchTracks({ [blank]: (current) => current && { ...current, tagIds: ["rock"], dateModified: 3_000 } });
+      return startupCopy;
+    });
+
+    expect((await migrationOrchestrator.initialize()).fallbackMode).toBe(false);
+
+    const tracks = (await read()).tracks;
+    expect(tracks[blank]).toMatchObject({ tagIds: ["rock"], dateModified: 3_000 });
+    expect(tracks[older]).toBeUndefined();
+    expect(tracks[saved]).toMatchObject({ rating: 5 });
+  });
+});

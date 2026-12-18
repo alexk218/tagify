@@ -2,7 +2,7 @@ import React from "react";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { useFilterState } from "@/features/filter-state";
+import { setAdvancedFilters, useFilterState } from "@/features/filter-state";
 import { usePlaylistState } from "@/features/playlist-state";
 import type { SmartPlaylistCriteria } from "@/features/smart-playlists";
 import { TagTaxonomy } from "@/types/tagData";
@@ -10,7 +10,6 @@ import TrackList from "../TrackList";
 import type { TrackListTrackData } from "@/features/track-session/model/trackList.types";
 import { indexedDBStorage } from "@/services/storage/IndexedDBStorageService";
 import { emptyPrivateNote } from "@/services/sync/PrivateNotes";
-import { setAdvancedFilters } from "@/features/filter-state/advancedFiltersSetting";
 
 const taxonomy: TagTaxonomy = {
   categoryOrder: ["genre"],
@@ -168,6 +167,8 @@ describe("TrackList tag filtering", () => {
     await user.click(screen.getByRole("button", { name: "Show all tracks" }));
     expect(onClearStatsTrackSet).toHaveBeenCalledTimes(1);
 
+    // With To Tag on, the view tabs show; Tagged Tracks is the one selected.
+    localStorage.setItem("tagify:toTagEnabled", "true");
     rerender(<TrackListHarness />);
     expect(screen.getByRole("tab", { name: "Tagged Tracks" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByPlaceholderText("Search tracks...")).toHaveValue("");

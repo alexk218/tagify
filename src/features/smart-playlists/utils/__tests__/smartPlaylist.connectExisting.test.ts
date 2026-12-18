@@ -35,9 +35,10 @@ describe("connecting shared rules to an existing playlist", () => {
     const create = vi.spyOn(spotifyApiService, "createPrivatePlaylist");
     const update = vi.spyOn(spotifyApiService, "updatePlaylistTracks").mockImplementation(async (_id, additions, removals) => {
       const added = additions.filter(uri => !members.includes(uri));
+      const alreadyPresent = additions.filter(uri => members.includes(uri));
       const removed = removals.filter(uri => members.includes(uri));
       members = [...members.filter(uri => !removed.includes(uri)), ...added];
-      return { added, removed, success: true };
+      return { added, removed, alreadyPresent, success: true };
     });
     await Promise.all([connectExistingSmartPlaylist(setup.id!, selected), connectExistingSmartPlaylist(setup.id!, selected)]);
     expect(create).not.toHaveBeenCalled();

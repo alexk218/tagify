@@ -29,12 +29,14 @@ import { spotifyApiService } from "@/services/SpotifyApiService";
 import { spotifyService } from "@/services/SpotifyService";
 import { indexedDBStorage } from "@/services/storage/IndexedDBStorageService";
 import { storageService } from "@/services/storage/StorageService";
-import { recordingDisplayKeys } from "@/features/recording-reuse/utils/recordingLibrary";
+import { recordingCopyRank, recordingDisplayKeys } from "@/features/recording-reuse/utils/recordingLibrary";
 import {
   flushLocalPersistence,
   getTagifyDatabaseName,
   isLocalPersistencePaused,
 } from "@/services/sync/SyncLocalState";
+// SyncLocalState dispatches this whenever local saves pause or resume.
+const LOCAL_PERSISTENCE_EVENT = "tagify:localPersistence";
 import { smartPlaylistTagChoices, applyTagChoice, type TagChoice } from "@/features/smart-playlists/utils/smartPlaylist.tagChoices";
 import { evaluateTagFilterFormula, tagFilterFormulaUsesGroups } from "@/utils/tagFilterGroups";
 import type { TagTaxonomy, TrackData } from "@/types/tagData";
@@ -202,6 +204,21 @@ export class SmartPlaylistSyncService {
   private backgroundStarted = false;
   private reconciliationTimer: ReturnType<typeof setTimeout> | null = null;
   private backgroundTask: Promise<void> | null = null;
+  /** Songs whose changes arrived while local saves were paused, replayed when they resume. */
+  private pausedUpdates: { account: string; uris: Set<string> } | null = null;
+  /** Songs that left a playlist before its membership was confirmed, by account. */
+  private readonly awaitingBaseline = new Map<string, Set<string>>();
+  private readonly handleLocalPersistence = (event: Event) => {
+    if ((event as CustomEvent<{ paused?: boolean }>).detail?.paused) return;
+    window.removeEventListener(LOCAL_PERSISTENCE_EVENT, this.handleLocalPersistence);
+    const deferred = this.pausedUpdates;
+    this.pausedUpdates = null;
+    if (!deferred) return;
+    void this.enqueue(async () => {
+      if (getTagifyDatabaseName() !== deferred.account) return;
+      await this.syncTracksNow(await this.savedTracks([...deferred.uris]));
+    }).catch((error) => console.error("Tagify: Smart Playlists could not catch up after local saves resumed", error));
+  };
   private readonly handleWindowFocus = () => this.queueBackgroundReconciliation();
   private readonly handleWindowBlur = () => this.clearReconciliationTimer();
   private readonly handleVisibilityChange = () => {
@@ -900,10 +917,30 @@ export class SmartPlaylistSyncService {
     };
   }
 
+  /** The songs as saved now; a song with no saved details counts as removed. */
+  private async savedTracks(uris: string[]): Promise<Record<string, TrackData | null>> {
+    const saved = await storageService.getTracks(uris);
+    this.assertAccount();
+    return Object.fromEntries(uris.map((uri) => [uri, saved.get(uri) ?? null]));
+  }
+
+  /** Keeps changes that arrive while a restore pauses local saves, to apply them once it ends. */
+  private deferUntilLocalSavesResume(uris: string[]): void {
+    const account = getTagifyDatabaseName();
+    if (this.pausedUpdates?.account !== account) this.pausedUpdates = { account, uris: new Set() };
+    uris.forEach((uri) => this.pausedUpdates!.uris.add(uri));
+    window.removeEventListener(LOCAL_PERSISTENCE_EVENT, this.handleLocalPersistence);
+    window.addEventListener(LOCAL_PERSISTENCE_EVENT, this.handleLocalPersistence);
+  }
+
   private async syncTracksNow(
     trackUpdates: Record<string, TrackData | null>,
   ): Promise<void> {
-    if (!storageService.isReady() || isLocalPersistencePaused()) {
+    if (!storageService.isReady()) {
+      return;
+    }
+    if (isLocalPersistencePaused()) {
+      this.deferUntilLocalSavesResume(Object.keys(trackUpdates));
       return;
     }
     await flushLocalPersistence();
@@ -943,7 +980,8 @@ export class SmartPlaylistSyncService {
     this.assertAccount();
     Object.entries(trackUpdates).forEach(([uri, data]) => { if (data) recordingTracks[uri] = data; else delete recordingTracks[uri]; });
     const recordingKeys = recordingDisplayKeys(recordingTracks, tagsById && new Set(Object.keys(tagsById)));
-    const updates = Object.entries(trackUpdates);
+    // When several copies of one song change together, add the copy the person tagged.
+    const updates = Object.entries(trackUpdates).sort(([, a], [, b]) => recordingCopyRank(a) - recordingCopyRank(b));
     const addedByPlaylistId = new Map<string, Set<string>>();
     const removedByPlaylistId = new Map<string, Set<string>>();
     const recordChange = (changes: Map<string, Set<string>>, playlistId: string, trackUri: string) => {
@@ -966,9 +1004,13 @@ export class SmartPlaylistSyncService {
       for (const [trackUri, data] of updates) {
         const matches = data !== null && matchesCriteria(data);
         if (membership.has(trackUri)) {
-          if (!matches && !pendingChoices.has(trackUri) && confirmedMembership) removals.push(trackUri);
+          if (matches || pendingChoices.has(trackUri)) continue;
+          if (confirmedMembership) removals.push(trackUri);
+          else this.waitForBaseline(trackUri);
           continue;
         }
+        // Membership not yet confirmed: the song may already be in the Spotify playlist.
+        if (!matches && !confirmedMembership) this.waitForBaseline(trackUri);
         if (!matches) continue;
         const recording = recordingKeys.get(trackUri);
         if (recording && matchingRecordings.has(recording)) continue;
@@ -978,9 +1020,12 @@ export class SmartPlaylistSyncService {
       }
       if (!additions.length && !removals.length) continue;
       this.assertAccount();
-      const result = await spotifyApiService.updatePlaylistTracks(playlist.playlistId, additions, removals, undefined, { feature: "smart-playlists", assertCurrent: this.assertAccount, beforeWrite: this.validatePlaylistWrite(playlist) });
+      const result = await spotifyApiService.updatePlaylistTracks(playlist.playlistId, additions, removals, undefined, { feature: "smart-playlists", assertCurrent: this.assertAccount, beforeWrite: this.validatePlaylistWrite(playlist), knownSize: membershipByPlaylistId.get(playlist.playlistId)?.length ?? 0 });
       this.assertAccount();
       result.added.forEach(uri => recordChange(addedByPlaylistId, playlist.playlistId, uri));
+      // A matching song already in the playlist (added in Spotify itself) is tracked as if Tagify
+      // had added it, the way the next full check would record it.
+      result.alreadyPresent.forEach(uri => recordChange(addedByPlaylistId, playlist.playlistId, uri));
       result.removed.forEach(uri => recordChange(removedByPlaylistId, playlist.playlistId, uri));
       if (!result.success) { playlistUpdateFailed = true; break; }
     }
@@ -1016,6 +1061,38 @@ export class SmartPlaylistSyncService {
         }
       }
     }
+  }
+
+  private waitForBaseline(trackUri: string): void {
+    const account = getTagifyDatabaseName();
+    this.awaitingBaseline.set(account, (this.awaitingBaseline.get(account) ?? new Set()).add(trackUri));
+  }
+
+  /**
+   * Confirms which songs are in each active Smart Playlist that has no confirmed membership yet
+   * (one taken from Community's list, say), whether or not Spotify's window has focus, then
+   * removes the songs that stopped matching while it waited. Until then a song tagged elsewhere
+   * could join such a playlist but never leave it.
+   */
+  async confirmMissingBaselines(): Promise<void> {
+    return this.enqueue(async () => {
+      if (!storageService.isReady() || isLocalPersistencePaused() || spotifyBackgroundPolicy.retryAt() > Date.now()) return;
+      const missing = (await this.getOrderedActivePlaylists()).filter((playlist) => !hasConfirmedMembershipBaseline(playlist));
+      for (const playlist of missing) {
+        try {
+          await this.reconcileNow(playlist.playlistId);
+        } catch (error) {
+          this.assertAccount();
+          console.warn(`Tagify: could not check new Smart Playlist ${playlist.playlistName} yet`, error);
+        }
+      }
+      const account = getTagifyDatabaseName();
+      const waiting = this.awaitingBaseline.get(account);
+      if (!waiting?.size) return;
+      this.awaitingBaseline.delete(account);
+      // Songs whose playlists are still unconfirmed are kept waiting again.
+      await this.syncTracksNow(await this.savedTracks([...waiting]));
+    }, true);
   }
 
   async syncTrack(trackUri: string, trackData: TrackData | null): Promise<void> {

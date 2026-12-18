@@ -1,5 +1,6 @@
 import { TagDataStructure, TrackData, TrackTag } from "@/types/tagData";
 import { normalizeCamelotKey } from "@/utils/camelotKey";
+import { withMemberAudio } from "@/services/sync/SyncLocalState";
 import type { TrackMetadata } from "../model/useTagData.types";
 import { isSameTrackTag, isTrackEmpty } from "./tagData.helpers";
 
@@ -47,17 +48,23 @@ export function withTrackMetadata(
   };
 }
 
+/**
+ * Sets a song's BPM. `source` says where the value came from: only a BPM the
+ * member entered ("member") may be sent to Tagify Community; one Tagify read
+ * from Spotify ("spotify") stays on this computer.
+ */
 export function withBpm(
   trackData: TrackData,
   bpm: number | null,
   now: number,
+  source: "member" | "spotify" = "member",
 ): TrackData {
-  return {
+  return withMemberAudio({
     ...trackData,
     bpm,
     dateCreated: trackData.dateCreated || now,
     dateModified: now,
-  };
+  }, { bpm: source === "member" });
 }
 
 export function withCamelotKey(
@@ -78,7 +85,8 @@ export function withCamelotKey(
     delete nextTrackData.camelotKey;
   }
 
-  return nextTrackData;
+  // Only the person sets a key this way, so Tagify Community may receive it.
+  return withMemberAudio(nextTrackData, { camelotKey: true });
 }
 
 /**
@@ -94,11 +102,12 @@ export function withMissingAudioFeatures(
   const camelotKey = normalizeCamelotKey(features.camelotKey);
   const fillKey = normalizeCamelotKey(trackData.camelotKey) === null && camelotKey !== null;
   if (!fillBpm && !fillKey) return trackData;
-  return {
+  // Values read from Spotify stay on this computer: drop any stale member entry.
+  return withMemberAudio({
     ...trackData,
     ...(fillBpm ? { bpm: features.bpm } : {}),
     ...(fillKey ? { camelotKey } : {}),
-  } as TrackData;
+  } as TrackData, {});
 }
 
 export function withRating(
@@ -147,6 +156,19 @@ export function withToggledTrackTag(
   return {
     ...trackData,
     tagIds: updatedTags,
+    dateCreated: trackData.dateCreated || now,
+    dateModified: now,
+  };
+}
+
+/** Removes every tag from the song; rating, energy, BPM, key and notes stay. */
+export function withClearedTrackTags(
+  trackData: TrackData,
+  now: number,
+): TrackData {
+  return {
+    ...trackData,
+    tagIds: [],
     dateCreated: trackData.dateCreated || now,
     dateModified: now,
   };

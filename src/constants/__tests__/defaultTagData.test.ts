@@ -8,7 +8,8 @@ import {
 import { normalizeColorLibrary } from "@/features/tag-data/utils/tagColorThemes";
 import type { TagCategory, TagTaxonomy } from "@/types/tagData";
 import { buildTaxonomyFromCategoryTree } from "@/utils/tagTaxonomy";
-import { buildStarterTaxonomy, defaultTagData, KNOWN_STARTER_TAXONOMIES } from "../defaultTagData";
+import { hasCustomTaxonomy } from "@/features/tag-data/utils/tagData.schema";
+import { buildMoodsStarterTaxonomy, buildStarterTaxonomy, defaultTagData, KNOWN_STARTER_TAXONOMIES } from "../defaultTagData";
 
 /** A version's tree under the readable IDs Tagify's own starter list used before the shared seed. */
 function readableIdTree(version: StarterTagVersion): TagCategory[] {
@@ -41,7 +42,7 @@ describe("starter tags", () => {
     const rows = STARTER_TAG_SEEDS[CURRENT_STARTER_TAG_VERSION];
     const { taxonomy } = defaultTagData;
 
-    expect(CURRENT_STARTER_TAG_VERSION).toBe(3);
+    expect(CURRENT_STARTER_TAG_VERSION).toBe(4);
     expect(taxonomy.categoryOrder).toEqual(rows.filter((row) => row.kind === "category").map((row) => row.id));
     expect([
       ...Object.keys(taxonomy.categoriesById),
@@ -57,7 +58,7 @@ describe("starter tags", () => {
       expect(node).toMatchObject({ name: row.name, parentId: row.parentId });
       expect(taxonomy.childrenByParentId?.[row.parentId!]?.[row.position]).toBe(row.id);
     }
-    expect(Object.keys(taxonomy.tagsById)).toHaveLength(78);
+    expect(Object.keys(taxonomy.tagsById)).toHaveLength(86);
   });
 
   it("keep the IDs Tagify has always given each starter tag", () => {
@@ -66,12 +67,14 @@ describe("starter tags", () => {
     }
   });
 
-  it("recognise every version: the 73 tags new libraries got until 3.3.3, the refreshed 82, and Era & Feel's 78", () => {
-    // The fourth is Moods and moments, what "What do you listen to?" starts a new library from.
-    expect(KNOWN_STARTER_TAXONOMIES).toHaveLength(4);
-    const [version1, version2, version3, moods] = KNOWN_STARTER_TAXONOMIES;
-    expect(Object.keys(moods.tagsById)).toHaveLength(40);
-    expect(version3).toEqual(defaultTagData.taxonomy);
+  it("recognise every version: the 73 tags new libraries got until 3.3.3, the refreshed 82, Era & Feel's 78 and the mood words' 86", () => {
+    // Then Moods and moments, what "What do you listen to?" starts a new library from, as each version since 3 gave it.
+    expect(KNOWN_STARTER_TAXONOMIES).toHaveLength(6);
+    const [version1, version2, version3, version4, moods3, moods4] = KNOWN_STARTER_TAXONOMIES;
+    expect(Object.keys(moods3.tagsById)).toHaveLength(40);
+    expect(Object.keys(moods4.tagsById)).toHaveLength(48);
+    expect(version4).toEqual(defaultTagData.taxonomy);
+    expect(Object.keys(version3.tagsById)).toHaveLength(78);
     expect(Object.keys(version1.tagsById)).toHaveLength(73);
     expect(Object.keys(version2.tagsById)).toHaveLength(82);
     expect(JSON.stringify(version1)).toBe(JSON.stringify(builtFromReadableIds(1)));
@@ -92,5 +95,23 @@ describe("starter tags", () => {
     expect(folders(version3)).not.toContain("Era & Decade");
     expect(tagNames(version2).filter((name) => !tagNames(version3).includes(name)).sort()).toEqual(["2000s", "2010s", "2020s", "80s", "90s"]);
     expect(tagNames(version3).filter((name) => !tagNames(version2).includes(name))).toEqual(["Retro"]);
+
+    // Version 4: eight mood words, nothing removed.
+    expect(tagNames(version3).filter((name) => !tagNames(version4).includes(name))).toEqual([]);
+    expect(tagNames(version4).filter((name) => !tagNames(version3).includes(name)).sort()).toEqual([
+      "Aggressive", "Ethereal", "Hypnotic", "Introspective", "Lonely", "Longing", "Uplifting", "Warm",
+    ]);
+  });
+
+  it("still count a library that started from version 3's Moods and moments as untouched", () => {
+    const untouched = (taxonomy: TagTaxonomy) => !hasCustomTaxonomy(taxonomy);
+    expect(untouched(buildMoodsStarterTaxonomy(3))).toBe(true);
+    expect(untouched(buildMoodsStarterTaxonomy())).toBe(true);
+    expect(untouched(buildStarterTaxonomy(3))).toBe(true);
+    expect(untouched(buildStarterTaxonomy(4))).toBe(true);
+    // Version 4's Moods and moments without one of its new words is the member's own.
+    const moods4 = buildMoodsStarterTaxonomy(4);
+    const lonely = Object.values(moods4.tagsById).find((tag) => tag.name === "Lonely")!;
+    expect(untouched({ ...moods4, tagsById: { ...moods4.tagsById, [lonely.id]: { ...lonely, name: "Alone" } } })).toBe(false);
   });
 });

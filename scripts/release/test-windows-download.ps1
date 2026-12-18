@@ -3,17 +3,19 @@ $scriptPath=Join-Path $PSScriptRoot '../install/Install-Tagify-Full.ps1'
 $tokens=$null; $errors=$null
 $ast=[System.Management.Automation.Language.Parser]::ParseFile($scriptPath,[ref]$tokens,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
-foreach($name in @('Get-LatestTagifyVersion','Download-TagifyRelease')) {
+foreach($name in @('Invoke-GitHubApi','Get-LatestTagifyVersion','Download-TagifyRelease')) {
  $function=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
  Invoke-Expression $function.Extent.Text
 }
 function Write-Log {param($Message,$ForegroundColor)}
 function Write-UserProgress {param($Message)}
 function Show-Notification {param($Title,$Message)}
-function Write-ErrorAndExit {param($Message) throw $Message}
+function Write-ErrorAndExit {param($Message,$Step) throw $Message}
+function Set-SetupStep {param($Step)}
 $env:TEMP=[System.IO.Path]::GetTempPath()
 $script:SETUP_TEMP=$env:TEMP
 $REPO_OWNER='alexk218'; $REPO_NAME='tagify'
+$script:GITHUB_API_CACHE=@{}; $script:TAGIFY_RELEASE_URL="https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest"
 $payload=[System.Text.Encoding]::UTF8.GetBytes('archive fixture')
 $sha=[Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($payload)).ToLower()
 $script:manifest=@{tag_name='v3.2.0';body='notes';assets=@(@{name='tagify-v3.2.0.zip';browser_download_url='https://github.com/alexk218/tagify/releases/download/v3.2.0/tagify-v3.2.0.zip';digest="sha256:$sha";size=$payload.Length})}

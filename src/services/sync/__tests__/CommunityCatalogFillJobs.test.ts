@@ -72,6 +72,16 @@ describe("catalog fill jobs", () => {
     expect(spotify.savePace).toHaveBeenCalledWith(null);
   });
 
+  it("reads nothing while Community has catalog fill paused, even jobs it still lists, and treats it as no failure", async () => {
+    const server = community([{ paused: true, filler: true, pace: conservative, items: [{ jobId: "j1", kind: "album", uri: `spotify:album:${id("a", 1)}` }], hasMore: false }]);
+    const spotify = sources();
+    const run = await runCatalogFillJobs(session, spotify.value, { request: server.request });
+    expect(run).toMatchObject({ sent: 0, reads: 0, stopped: "paused" });
+    expect(run).not.toHaveProperty("cause");
+    expect(spotify.log).toEqual([]);
+    expect(server.posts).toEqual([]);
+  });
+
   it("reads each job once, at the pace, keeps the advertised pace and sends what Spotify said", async () => {
     const server = community([{ filler: true, pace: conservative, hasMore: false, items: [
       { kind: "artistDiscography", providerId: id("r", 1) }, { kind: "albumTracks", providerId: id("a", 9) },

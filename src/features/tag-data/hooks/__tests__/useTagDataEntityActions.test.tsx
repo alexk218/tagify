@@ -44,7 +44,7 @@ it("keeps edits made while a new playlist's details load", async () => {
 });
 
 it("keeps edits made while a new artist's details load", async () => {
-  const { lookup, finish } = slowLookup({ name: "Low", imageUrl: null, followerCount: 1, genres: [] });
+  const { lookup, finish } = slowLookup({ name: "Tidewell", imageUrl: null, followerCount: 1, genres: [] });
   vi.spyOn(spotifyApiService, "getArtistMetadata").mockImplementation(lookup as never);
   const { result, latestTagDataRef } = setup(useTagDataArtistActions);
   const artist = "spotify:artist:0Mz5XE0kb1GBnbLQm2VbcO";

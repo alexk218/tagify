@@ -19,8 +19,8 @@ function library(): TagDataStructure {
       ] }] },
     ]),
     tracks: {
-      "spotify:track:a": { tagIds: ["tag_calm", "tag_night"], rating: 4, energy: 5, bpm: 120, dateCreated: day(1), name: "Alpha", artists: "M83" },
-      "spotify:track:b": { tagIds: ["tag_calm"], rating: 0, energy: 0, bpm: null, dateCreated: day(40), name: "Beta", artists: "Slowdive" },
+      "spotify:track:a": { tagIds: ["tag_calm", "tag_night"], rating: 4, energy: 5, bpm: 120, dateCreated: day(1), name: "Alpha", artists: "Nova Nine" },
+      "spotify:track:b": { tagIds: ["tag_calm"], rating: 0, energy: 0, bpm: null, dateCreated: day(40), name: "Beta", artists: "Dimwater" },
       "spotify:track:c": { tagIds: [], rating: 3, energy: 0, bpm: null, dateCreated: day(200) },
       "spotify:track:old": { tagIds: ["tag_night"], rating: 5, energy: 7, bpm: null },
     },
@@ -76,8 +76,8 @@ describe("StatsWorkspace", () => {
     expect(handlers.onOpenTrack).toHaveBeenCalledWith("spotify:track:a", { label: "Tagged Calm", trackUris: ["spotify:track:a", "spotify:track:b"] });
     fireEvent.click(screen.getByRole("button", { name: "Play Alpha" }));
     expect(handlers.onPlayTracks).toHaveBeenCalledWith(["spotify:track:a"]);
-    fireEvent.click(within(screen.getByRole("list", { name: "Top artists tagged Calm" })).getByRole("button", { name: /Slowdive/ }));
-    expect(handlers.onShowTracks).toHaveBeenLastCalledWith({ label: "Tagged Calm, by Slowdive", trackUris: ["spotify:track:b"] });
+    fireEvent.click(within(screen.getByRole("list", { name: "Top artists tagged Calm" })).getByRole("button", { name: /Dimwater/ }));
+    expect(handlers.onShowTracks).toHaveBeenLastCalledWith({ label: "Tagged Calm, by Dimwater", trackUris: ["spotify:track:b"] });
     fireEvent.click(screen.getByRole("button", { name: "Rated 4★: 1. Show these tracks" }));
     expect(handlers.onShowTracks).toHaveBeenLastCalledWith({ label: "Tagged Calm, rated 4★", trackUris: ["spotify:track:a"] });
     fireEvent.click(screen.getByRole("button", { name: "October 2026: 1. Show these tracks" }));
@@ -94,7 +94,7 @@ describe("StatsWorkspace", () => {
     expect(screen.getByText("1 track was tagged before Tagify kept dates, so it isn't in these charts.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "October 2026: 1. Show these tracks" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Music" }));
-    expect(within(screen.getByRole("list", { name: "Most-tagged artists" })).getByText("M83")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Most-tagged artists" })).getByText("Nova Nine")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "120–125 BPM: 1. Show these tracks" })).toBeInTheDocument();
   });
 
@@ -108,8 +108,8 @@ describe("StatsWorkspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "Rated 4★: 1. Show these tracks" }));
     expect(handlers.onShowTracks).toHaveBeenLastCalledWith({ label: "Rated 4★ · Last 12 months", trackUris: ["spotify:track:a"] });
     fireEvent.click(screen.getByRole("tab", { name: "Music" }));
-    fireEvent.click(within(screen.getByRole("list", { name: "Most-tagged artists" })).getByRole("button", { name: /M83/ }));
-    expect(handlers.onShowTracks).toHaveBeenLastCalledWith({ label: "Tagged tracks by M83 · Last 12 months", trackUris: ["spotify:track:a"] });
+    fireEvent.click(within(screen.getByRole("list", { name: "Most-tagged artists" })).getByRole("button", { name: /Nova Nine/ }));
+    expect(handlers.onShowTracks).toHaveBeenLastCalledWith({ label: "Tagged tracks by Nova Nine · Last 12 months", trackUris: ["spotify:track:a"] });
   });
 
   it("takes you to the unused tags from the overview", () => {

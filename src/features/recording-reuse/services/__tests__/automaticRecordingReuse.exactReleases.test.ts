@@ -9,7 +9,7 @@ import { checkAutomaticRecordingReuse } from "../automaticRecordingReuse";
 
 const uris = ["0FM31M7JGTYVgwcXJRZyTi", "7vuklW2wWZysUHbQigchbX", "39vBNPpuGv5U6MlNMa346j"].map(id => `spotify:track:${id}`);
 const codes = ["US2641219402", "US2641005202", "US2641299902"];
-const identities = uris.map((_, i) => ({ isrc: codes[i], artistIds: ["4f5V3PQ66nIrBCqugJtaGn"], durationMs: 334440, name: i === 1 ? "Altering The Future" : "Altering the Future" }));
+const identities = uris.map((_, i) => ({ isrc: codes[i], artistIds: ["4f5V3PQ66nIrBCqugJtaGn"], durationMs: 334440, name: i === 1 ? "Bending The Present" : "Bending the Present" }));
 const tags = Object.keys(defaultTagData.taxonomy.tagsById).slice(0, 2);
 
 beforeEach(async () => {
@@ -26,7 +26,7 @@ afterEach(() => { indexedDBStorage.resetConnection(); localStorage.clear(); vi.r
 it("shares tags both ways across Heavynissen's exact three releases automatically, restores safely and shows one row", async () => {
   const lookup = vi.spyOn(spotifyApiService, "getRecordingIdentity").mockImplementation(async uri => identities[uris.indexOf(uri)]);
   for (const uri of uris.slice(1)) {
-    await checkAutomaticRecordingReuse({ uri, name: "Altering the Future" }, (await indexedDBStorage.loadAllStrict()).tracks, async () => undefined);
+    await checkAutomaticRecordingReuse({ uri, name: "Bending the Present" }, (await indexedDBStorage.loadAllStrict()).tracks, async () => undefined);
     expect(await indexedDBStorage.getTrack(uri)).toMatchObject({ rating: 3, energy: 4, tagIds: [tags[0]] });
   }
   const linked = (await indexedDBStorage.loadAllStrict()).tracks;
@@ -38,7 +38,7 @@ it("shares tags both ways across Heavynissen's exact three releases automaticall
   await indexedDBStorage.saveAll(backup);
   delete window.__tagifyRecordingChecks; indexedDBStorage.resetConnection();
   for (const uri of uris) {
-    await checkAutomaticRecordingReuse({ uri, name: "Altering the Future" }, backup.tracks, async () => undefined);
+    await checkAutomaticRecordingReuse({ uri, name: "Bending the Present" }, backup.tracks, async () => undefined);
     expect(await indexedDBStorage.getTrack(uri)).toMatchObject({ rating: 5, energy: 8, tagIds: tags });
   }
   expect(lookup).toHaveBeenCalledTimes(2);

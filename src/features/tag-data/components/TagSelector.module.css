@@ -71,6 +71,14 @@
   width: 100%;
 }
 
+/* Group headers are buttons inside headings, so they work from the keyboard and read as headings. */
+.headerHeading {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+
 .categoryHeader {
   background: rgb(0 0 0 / 20%);
   padding: 10px 12px;
@@ -78,6 +86,20 @@
   display: flex;
   align-items: center;
   transition: background 0.2s ease;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  appearance: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+
+.categoryHeader:focus-visible,
+.subcategoryHeader:focus-visible {
+  outline: 2px solid var(--spice-text);
+  outline-offset: -2px;
 }
 
 .categoryHeader:hover {
@@ -134,6 +156,14 @@
   align-items: center;
   background: rgb(0 0 0 / 20%);
   transition: background 0.2s ease;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  appearance: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
 }
 
 .subcategoryHeader:hover {
@@ -154,6 +184,26 @@
   font-size: 14px;
   font-weight: 500;
   color: var(--spice-text);
+}
+
+/* How many tags a closed group holds in search results. */
+.matchCount {
+  margin-left: 8px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--spice-subtext);
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .tagGrid {

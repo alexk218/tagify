@@ -22,7 +22,7 @@ it("a fresh install is asked What do you listen to? first, and the tips start ri
     ...Spicetify,
     Player: {
       ...Spicetify.Player,
-      data: { item: { uri: "spotify:track:playing", name: "Housewife", artists: [{ name: "Tate McRae" }], album: { name: "So Close" } } },
+      data: { item: { uri: "spotify:track:playing", name: "Homemaker", artists: [{ name: "Lena Marsh" }], album: { name: "So Close" } } },
     },
     Platform: {
       ...Spicetify.Platform,
@@ -38,12 +38,12 @@ it("a fresh install is asked What do you listen to? first, and the tips start ri
   render(<App />);
   const question = await screen.findByRole("dialog", { name: "What do you listen to?" }, { timeout: 8000 });
   // No tip competes with the question.
-  expect(screen.queryByRole("dialog", { name: "Rate it here" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("dialog", { name: "Tag the song that's playing" })).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("checkbox", { name: "Metal & Heavy" }));
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   await waitFor(() => expect(question).not.toBeInTheDocument(), { timeout: 8000 });
-  await screen.findByRole("dialog", { name: "Rate it here" }, { timeout: 8000 });
+  await screen.findByRole("dialog", { name: "Tag the song that's playing" }, { timeout: 8000 });
 
   const taxonomy = (await indexedDBStorage.loadAll())!.taxonomy;
   expect(taxonomy.categoryOrder.map((id) => taxonomy.categoriesById[id].name)).toEqual(["Mood & Energy", "Usage & Context", "Genre & Style"]);

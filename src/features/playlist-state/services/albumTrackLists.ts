@@ -12,10 +12,15 @@ export interface AlbumTracksState {
 }
 const EMPTY: AlbumTracksState = { status: "loading", tracks: [] };
 type Snapshot = Readonly<Record<string, AlbumTracksState>>;
+/** Song URIs of each loaded album, in the order the albums were first requested. */
+export type AlbumMembership = Readonly<Record<string, readonly string[]>>;
 
 /** Session tracklists are shared by details, progress, and list statistics. */
 export class AlbumTrackListsStore {
   private snapshot: Snapshot = {};
+  private membership: AlbumMembership = {};
+  private membershipSnapshot: Snapshot = this.snapshot;
+  private trackUris = new WeakMap<AlbumTracksState, readonly string[]>();
   private listeners = new Set<() => void>();
   private pending = new Map<string, Promise<void>>();
   private pendingOptions = new Map<string, RequestOptions>();
@@ -46,6 +51,29 @@ export class AlbumTrackListsStore {
   }
   constructor(private lookup = (uri: string, options?: RequestOptions) => spotifyApiService.getAlbumTracks(uri, options)) { }
   getSnapshot = (): Snapshot => this.snapshot;
+  /**
+   * The same object until an album's tracklist is loaded or replaced. Albums
+   * starting to load or failing don't change it, so the album summaries built
+   * from it aren't rebuilt for them.
+   */
+  getMembership = (): AlbumMembership => {
+    if (this.membershipSnapshot === this.snapshot) return this.membership;
+    this.membershipSnapshot = this.snapshot;
+    const entries = Object.entries(this.snapshot).flatMap(([uri, state]) => {
+      if (state.status !== "loaded") return [];
+      let uris = this.trackUris.get(state);
+      if (!uris) {
+        uris = state.tracks.map((track) => track.uri);
+        this.trackUris.set(state, uris);
+      }
+      return [[uri, uris] as const];
+    });
+    const previous = Object.entries(this.membership);
+    if (entries.length !== previous.length || entries.some(([uri, uris], index) => previous[index][0] !== uri || previous[index][1] !== uris)) {
+      this.membership = Object.fromEntries(entries);
+    }
+    return this.membership;
+  };
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };

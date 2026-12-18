@@ -103,23 +103,23 @@ if (serveOnly) {
     assert.ok(sent.communityBodies.every((body) => body.authorization === "Bearer fixture-token" && body.deviceId));
     assert.equal(await card(results.page).getByRole("listitem").count(), 50);
     // The member already has Chill on the first song.
-    await assert.doesNotReject(card(results.page).getByRole("button", { name: "Chill added to Midnight City" }).waitFor());
+    await assert.doesNotReject(card(results.page).getByRole("button", { name: "Chill added to Lantern City" }).waitFor());
     await card(results.page).screenshot({ path: resolve(evidence, "results.png") });
-    await results.page.getByRole("button", { name: "Add Late night to Open Eye Signal" }).click();
-    await results.page.getByRole("button", { name: "Late night added to Open Eye Signal" }).waitFor();
+    await results.page.getByRole("button", { name: "Add Late night to Wide Eye Beacon" }).click();
+    await results.page.getByRole("button", { name: "Late night added to Wide Eye Beacon" }).waitFor();
     await results.page.getByRole("button", { name: "Show more" }).click();
     assert.equal(await card(results.page).getByRole("listitem").count(), 100);
-    assert.equal(await results.page.getByLabel("Fixture log").textContent(), JSON.stringify(["Open Eye Signal: Late night"]));
+    assert.equal(await results.page.getByLabel("Fixture log").textContent(), JSON.stringify(["Wide Eye Beacon: Late night"]));
     await card(results.page).screenshot({ path: resolve(evidence, "results-tag-added.png") });
     // Search, sort and opening a song.
     await results.page.getByRole("combobox", { name: "Sort songs" }).selectOption("recent");
-    assert.match(await card(results.page).getByRole("listitem").first().textContent(), /Midnight City/);
+    assert.match(await card(results.page).getByRole("listitem").first().textContent(), /Lantern City/);
     await results.page.getByRole("searchbox", { name: "Search songs or artists" }).fill("only in a playlist");
     await results.page.getByText(/No songs match/).waitFor();
     await results.page.getByRole("searchbox", { name: "Search songs or artists" }).fill("jon hopkins");
     await shot(results.page, "search");
-    await results.page.getByRole("button", { name: "Open Open Eye Signal" }).click();
-    assert.match(await results.page.getByLabel("Fixture log").textContent(), /open Open Eye Signal/);
+    await results.page.getByRole("button", { name: "Open Wide Eye Beacon" }).click();
+    assert.match(await results.page.getByLabel("Fixture log").textContent(), /open Wide Eye Beacon/);
     await results.page.getByRole("searchbox", { name: "Search songs or artists" }).fill("no such song anywhere");
     await results.page.getByText(/No songs match/).waitFor();
     assert.equal(await card(results.page).getByRole("listitem").count(), 0);

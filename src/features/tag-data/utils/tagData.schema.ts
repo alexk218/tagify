@@ -73,17 +73,18 @@ function normalizeLegacyTrackTags(trackData: Partial<LegacyTrackData>): string[]
  * replaced by a known field are listed so they are not kept.
  */
 const TRACK_FIELDS = [
-  "uri", "tags", "recordingIdentity", "recordingGroupId", "recordingGroupConfirmed", "recordingReuseDisabled", "recordingNotSameAs", "rating", "energy", "bpm",
-  "camelotKey", "tagIds", "dateCreated", "dateModified", "name", "artists", "albumName", "albumUri",
+  "uri", "tags", "recordingIdentity", "recordingGroupId", "recordingGroupConfirmed", "recordingReuseDisabled", "recordingNotSameAs", "recordingCopySource", "rating", "energy", "bpm",
+  "camelotKey", "memberAudio", "tagIds", "dateCreated", "dateModified", "name", "artists", "albumName", "albumUri",
   "albumImageUrl", "backfillAttempts", "audioFeaturesBackfillRevision", "albumBackfillAttempts",
   "durationMs", "releaseDate", "originalReleaseDate", "songDetailsAttempts", "songDetailsCheckedAt",
 ] as const;
 const PLAYLIST_FIELDS = [
   "uri", "rating", "energy", "tagIds", "dateCreated", "dateModified", "name", "ownerName", "imageUrl",
-  "description", "trackCount", "snapshotId",
+  "description", "trackCount", "snapshotId", "backfillAttempts",
 ] as const;
 const ARTIST_FIELDS = [
   "uri", "rating", "energy", "tagIds", "dateCreated", "dateModified", "name", "imageUrl", "followerCount", "genres",
+  "backfillAttempts",
 ] as const;
 const SMART_PLAYLIST_FIELDS = [
   "id", "playlistId", "playlistName", "description", "isActive", "createdAt", "updatedAt", "lastSyncAt",
@@ -100,6 +101,15 @@ function unknownFields(value: unknown, knownFields: readonly string[]): Record<s
   if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
   return Object.fromEntries(Object.entries(value).filter(([field, fieldValue]) =>
     !knownFields.includes(field) && fieldValue !== undefined));
+}
+
+function normalizeMemberAudio(value: unknown): TrackData["memberAudio"] | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return;
+  const candidate = value as { bpm?: unknown; camelotKey?: unknown };
+  const bpm = typeof candidate.bpm === "number" && Number.isFinite(candidate.bpm) ? candidate.bpm : undefined;
+  const camelotKey = typeof candidate.camelotKey === "string" && candidate.camelotKey ? candidate.camelotKey : undefined;
+  if (bpm === undefined && camelotKey === undefined) return;
+  return { ...(bpm !== undefined ? { bpm } : {}), ...(camelotKey !== undefined ? { camelotKey } : {}) };
 }
 
 function normalizeNotSameAs(value: unknown): string[] | undefined {
@@ -122,6 +132,7 @@ function normalizeTrackData(trackData: unknown): TrackData {
     ...(candidate.recordingGroupConfirmed === true && normalizeRecordingIdentity(candidate.recordingIdentity) && typeof candidate.recordingGroupId === "string" && candidate.recordingGroupId && !candidate.recordingReuseDisabled ? { recordingGroupConfirmed: true } : {}),
     ...(candidate.recordingReuseDisabled === true ? { recordingReuseDisabled: true } : {}),
     ...(normalizeNotSameAs(candidate.recordingNotSameAs) ? { recordingNotSameAs: normalizeNotSameAs(candidate.recordingNotSameAs) } : {}),
+    ...(candidate.recordingCopySource === "linked" || candidate.recordingCopySource === "tagged" ? { recordingCopySource: candidate.recordingCopySource } : {}),
     rating: typeof candidate.rating === "number" ? candidate.rating : 0,
     energy: typeof candidate.energy === "number" ? candidate.energy : 0,
     bpm:
@@ -131,6 +142,7 @@ function normalizeTrackData(trackData: unknown): TrackData {
     ...(candidate.camelotKey !== undefined
       ? { camelotKey: candidate.camelotKey ?? null }
       : {}),
+    ...(normalizeMemberAudio(candidate.memberAudio) ? { memberAudio: normalizeMemberAudio(candidate.memberAudio) } : {}),
     tagIds: nextTagIds,
     ...(typeof candidate.dateCreated === "number"
       ? { dateCreated: candidate.dateCreated }
@@ -205,6 +217,9 @@ function normalizePlaylistData(playlistData: unknown): PlaylistData {
     ...(candidate.snapshotId !== undefined
       ? { snapshotId: candidate.snapshotId ?? null }
       : {}),
+    ...(typeof candidate.backfillAttempts === "number"
+      ? { backfillAttempts: candidate.backfillAttempts }
+      : {}),
   };
 }
 
@@ -234,6 +249,9 @@ function normalizeArtistData(artistData: unknown): ArtistData {
       : {}),
     ...(Array.isArray(candidate.genres)
       ? { genres: candidate.genres.filter((genre): genre is string => typeof genre === "string") }
+      : {}),
+    ...(typeof candidate.backfillAttempts === "number"
+      ? { backfillAttempts: candidate.backfillAttempts }
       : {}),
   };
 }

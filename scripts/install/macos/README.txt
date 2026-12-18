@@ -34,6 +34,11 @@ Managers 1.0.5 and 1.0.6 still need one manual upgrade to gain this update flow.
 If your Spotify copy needs permission to allow changes, macOS asks for your
 administrator password. The rest of setup runs using your own Mac account.
 
+Remove Tagify takes Tagify out of Spotify and turns Spotify updates back on.
+When Tagify Manager added Spicetify and nothing else uses it, Spotify goes back
+to its original files and that Spicetify copy is removed; otherwise Spicetify
+and your other themes and apps stay. Your tags aren't deleted.
+
 If setup fails, read the message and choose Try again. If the manager was
 interrupted, reopen it and choose Restore previous setup first. Keep its saved
 copy until recovery finishes. View details and Copy

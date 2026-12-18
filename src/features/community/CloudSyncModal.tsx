@@ -7,7 +7,6 @@ import { syncRuntime } from "@/services/sync/SyncRuntime";
 import { currentSpotifyLibrarySend, SPOTIFY_LIBRARY_SEND_EVENT, type SpotifySendProgress, type SpotifySendSnapshot } from "@/services/sync/SpotifyLibrarySender";
 import { Portal } from "@/components/ui";
 import { InitialLibraryMergeReview } from "./InitialLibraryMergeReview";
-import { ReconnectionPanel, useReconnectionState } from "./ReconnectionApproval";
 import { backupNotices, communityErrorMessage, communitySyncStatusLabel, savedSettingsLabel } from "./communitySyncCopy";
 import { SHARING_STATE_LABELS } from "./communityPublication";
 import type { CommunitySharing } from "./useCommunitySharing";
@@ -27,14 +26,6 @@ export function CloudSyncModal({ sharing, onOpenSharing, onConnect, onClose }: {
   const [backupHealth, setBackupHealth] = useState(() => activeSyncRuntime().getBackupHealth());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const reconnection = useReconnectionState();
-  useEffect(() => {
-    // An approved reconnection connected this computer while the dialog was open.
-    if (!reconnection && !configuration) {
-      const stored = getDesktopSyncConfiguration();
-      if (stored) setConfiguration(stored);
-    }
-  }, [reconnection, configuration]);
   const syncing = status === "syncing";
   const settingsChoices = backupHealth?.needsChoice ?? [];
   const smartPlaylistsDeviceOnly = backupHealth?.notBackedUp?.includes("smart-playlists") ?? false;
@@ -98,8 +89,7 @@ export function CloudSyncModal({ sharing, onOpenSharing, onConnect, onClose }: {
     <section className={styles.modal}>
       <header><div><h2 id="cloud-sync-title"><Cloud size={20} /> Cloud Sync</h2></div><button type="button" aria-label="Close cloud sync" onClick={close}><X /></button></header>
       <div className={styles.body}>
-        {!configuration && reconnection ? <ReconnectionPanel state={reconnection} busy={busy} onLinkWithNewCode={onConnect} />
-        : configuration && status === "reauthorize" ? <>
+        {configuration && status === "reauthorize" ? <>
           <div className={styles.reconnectRequired}><ShieldAlert /><div><strong>Device revoked</strong><span>Reconnect required</span></div></div>
           <div className={styles.accountCard}>
             <UserCircle2 size={18} />

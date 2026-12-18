@@ -34,6 +34,7 @@ export interface TastePackHome {
 }
 
 export const TASTE_PACK_HOME: TastePackHome = data.home;
+/** The current version's packs, in the order Tagify offers them. */
 export const TASTE_PACKS: readonly TastePack[] = data.packs;
 /** How many tags a pack shows before it's added. */
 export const TASTE_PACK_SAMPLE_TAGS = 4;
@@ -56,6 +57,103 @@ export function tastePackFolderId(key: string): string {
  */
 export function tastePackTagId(name: string): string {
   return tagifyNodeId("tag", `taste-pack:tag:${tagSlug(name)}`);
+}
+
+/** A pack as one version of the packs had it. Frozen once released. */
+export interface TastePackVersionPack {
+  key: string;
+  name: string;
+  folderId: string;
+  tags: readonly Pick<TastePackTag, "id" | "name">[];
+}
+
+export interface TastePackVersion {
+  version: number;
+  packs: readonly TastePackVersionPack[];
+}
+
+export const CURRENT_TASTE_PACK_VERSION: number = data.version;
+/**
+ * Every version of the packs, oldest first, the current one last. Like the starter tags, a version
+ * is frozen once released: members keep folders they added from it, and desktop and Community
+ * still recognise those folders as packs they haven't changed.
+ */
+export const TASTE_PACK_VERSIONS: readonly TastePackVersion[] = [...data.earlierVersions, { version: data.version, packs: data.packs }];
+
+/**
+ * A name and list of tags an untouched pack folder can have: what adding the pack in some of its
+ * versions, oldest first, leaves. Adding a later version keeps the folder's name and appends that
+ * version's tags the folder doesn't have yet, so a member who added the pack in versions 1 and 2
+ * has version 1's name and tags followed by version 2's new ones. Tags the library holds somewhere
+ * else (another pack's folder, the member's own) are left out when comparing, as when adding.
+ */
+export interface TastePackShape {
+  key: string;
+  folderId: string;
+  name: string;
+  tags: readonly Pick<TastePackTag, "id" | "name">[];
+  /** The versions added, oldest first. */
+  versions: readonly number[];
+}
+
+function buildShapes(): TastePackShape[] {
+  const shapes: TastePackShape[] = [];
+  const seen = new Set<string>();
+  const keys = [...new Set(TASTE_PACK_VERSIONS.flatMap((version) => version.packs.map((pack) => pack.key)))];
+  for (const key of keys) {
+    const history = TASTE_PACK_VERSIONS.flatMap((version) => {
+      const pack = version.packs.find((candidate) => candidate.key === key);
+      return pack ? [{ version: version.version, pack }] : [];
+    });
+    if (new Set(history.map((entry) => entry.pack.folderId)).size !== 1) throw new Error(`Taste pack ${key} changed its folder`);
+    // Every non-empty set of versions the member could have added, each in version order.
+    for (let mask = 1; mask < 1 << history.length; mask += 1) {
+      const added = history.filter((_, index) => mask & (1 << index));
+      const tags: Array<Pick<TastePackTag, "id" | "name">> = [];
+      const ids = new Set<string>();
+      const names = new Set<string>();
+      for (const { pack } of added) {
+        for (const tag of pack.tags) {
+          if (ids.has(tag.id) || names.has(sameTagNameKey(tag.name))) continue;
+          ids.add(tag.id);
+          names.add(sameTagNameKey(tag.name));
+          tags.push({ id: tag.id, name: tag.name });
+        }
+      }
+      const shape = { key, folderId: added[0].pack.folderId, name: added[0].pack.name, tags, versions: added.map((entry) => entry.version) };
+      const signature = JSON.stringify([shape.folderId, shape.name, shape.tags]);
+      if (seen.has(signature)) continue;
+      seen.add(signature);
+      shapes.push(shape);
+    }
+  }
+  return shapes;
+}
+
+/** Every shape an untouched pack folder can have, across all versions. Community's rows come from these too. */
+export const TASTE_PACK_SHAPES: readonly TastePackShape[] = buildShapes();
+
+/** Every folder ID a pack has had in any version. */
+export const TASTE_PACK_FOLDER_IDS: ReadonlySet<string> = new Set(TASTE_PACK_SHAPES.map((shape) => shape.folderId));
+
+/**
+ * Whether a pack folder is exactly as adding its pack, in some of its versions, left it: `name` is
+ * the folder's name and `tags` its children in order (all tags without colors, else it's changed),
+ * and `heldElsewhere` says whether the library holds a pack tag outside this folder.
+ */
+export function isUntouchedTastePackFolder(
+  folderId: string,
+  name: string,
+  tags: readonly Pick<TastePackTag, "id" | "name">[],
+  heldElsewhere: (tag: Pick<TastePackTag, "id" | "name">) => boolean,
+): boolean {
+  if (tags.length === 0) return false;
+  const actual = tags.map((tag) => `${tag.id}:${tag.name}`);
+  return TASTE_PACK_SHAPES.some((shape) => {
+    if (shape.folderId !== folderId || shape.name !== name) return false;
+    const expected = shape.tags.filter((tag) => !heldElsewhere(tag)).map((tag) => `${tag.id}:${tag.name}`);
+    return expected.length === actual.length && expected.every((entry, index) => entry === actual[index]);
+  });
 }
 
 export function findTastePack(key: string): TastePack | undefined {

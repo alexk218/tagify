@@ -4,22 +4,19 @@ import React, {
   useCallback,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import styles from "./TrackList.module.css";
-import { parseLocalFileUri } from "@/utils/LocalFileParser";
 import type { SmartPlaylistCriteria } from "@/features/smart-playlists";
 import type { SmartPlaylistImportSummary } from "@/features/smart-playlists";
 import { createSharedSmartPlaylist, type SmartPlaylistRecipeSelection } from "@/features/smart-playlists";
 import { TagTaxonomy } from "@/types/tagData";
 import { CreatePlaylistModal } from "@/features/playlist-state";
 import { trackService } from "@/services/TrackService";
-import { spotifyService } from "@/services/SpotifyService";
-import { openSpotifyArtist } from "@/services/spotifyNavigation";
 import {
-  PAGINATION_BATCH_SIZE,
   SORT_OPTIONS,
   SORT_ORDERS,
   SortOption,
@@ -32,15 +29,12 @@ import { revealElement } from "@/utils/revealElement";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faArrowLeft,
-  faCheck,
   faBoltLightning,
   faFloppyDisk,
   faXmark,
   faStar,
   faStarHalf,
-  faUserGroup,
 } from "@fortawesome/free-solid-svg-icons";
-import { normalizeCamelotKey } from "@/utils/camelotKey";
 import {
   formatLength,
   LENGTH_FILTER_OPTIONS,
@@ -78,18 +72,12 @@ import {
 } from "@/utils/tagFilterGroups";
 import { useTrackListControls } from "@/features/track-session/hooks/useTrackListControls";
 import { useTrackListCommunity } from "@/features/track-session/hooks/useTrackListCommunity";
-import { COMMUNITY_ROW_TAGS, formatCommunityPeople, communityPeopleTitle } from "@/features/track-session/utils/communityPeople";
-import { TrackCommunityPanel } from "@/features/track-session/components/TrackCommunityPanel";
 import { useNewFeatureHighlight } from "@/hooks/shared/useNewFeatureHighlight";
 import { recordProductInteraction, sortDetail } from "@/features/product-analytics/productAnalytics";
 import { getDesktopSyncConfiguration } from "@/services/sync/SyncLocalState";
 import type { CommunityMatchTag } from "@/features/onboarding/services/communityMatches";
-import { communityTagDestination } from "@/features/onboarding/services/communityTagPlacement";
 import { sameTagNameKey } from "@tagify/community-contracts";
-import { ChevronDown } from "lucide-react";
-import { RowTimestamps } from "./TimestampIcon";
 import { preloadTaggedByOthers } from "@/features/community/taggedByOthers/useTaggedByOthers";
-import { OthersTagsGate } from "@/features/track-session/components/OthersTagsGate";
 import { communitySwitchOn } from "@/features/community/communitySwitches";
 import type { TaggedByOthersItem } from "@/features/community/taggedByOthers/taggedByOthersScan";
 import { recordCommunityTeaserViewed } from "@/features/community/taggedByOthers/communityTeaserPreview";
@@ -99,12 +87,9 @@ import {
   buildTagPositionLookup,
   buildTrackInfoMap,
   collectTrackFilterData,
-  filterTrackEntries,
-  getResolvedTrackTags,
-  hasIncompleteTags,
+  filterSortedTrackEntries,
   listedTaggedTrackEntries,
-  sortResolvedTags,
-  sortTrackEntries,
+  sortedTrackOrder,
 } from "@/features/track-session/utils/trackList.logic";
 import {
   TagDisplayInfo,
@@ -113,19 +98,33 @@ import {
 } from "@/features/track-session/model/trackList.types";
 import { buildTagAccentCssVars } from "@/features/tag-data";
 import { useLocalStorage } from "@/hooks/shared/useLocalStorage";
+import { useVirtualRows, VirtualRowsSpacer } from "@/hooks/shared/useVirtualRows";
 import { setAdvancedFilters, useAdvancedFilters } from "@/features/filter-state";
-import { removeFromToTag, useToTagList } from "@/features/to-tag/toTagStore";
+import { useToTagList } from "@/features/to-tag/toTagStore";
 import { useFillToTagNames } from "@/features/to-tag/useFillToTagNames";
+import { useToTagEnabled } from "@/features/to-tag/toTagSetting";
 import { collapseRecordingEntries, recordingDisplayKeys } from "@/features/recording-reuse/utils/recordingLibrary";
 import { buildValidTagIdSet } from "@/utils/tagTaxonomy";
 import { foundText, tagSearchQuery } from "@/features/community/tagSearch/CommunityTagResults";
 import { OthersHome, type ChosenTags, type OthersEntry, type OthersHomeView } from "@/features/community/othersHome/OthersHome";
 import { useCommunityTagSearch } from "@/features/community/tagSearch/useCommunityTagSearch";
 import { usePrivateNotePreviews } from "@/features/private-notes/hooks/usePrivateNotePreviews";
-import { PrivateNotePreview, PrivateNotePreviewError } from "@/features/private-notes/components/PrivateNotePreview";
-import { TrackCover } from "./TrackCover";
-import { CoverPlay, usePlayerNow } from "@/components/ui";
+import { PrivateNotePreviewError } from "@/features/private-notes/components/PrivateNotePreview";
+import { usePlayerNow } from "@/components/ui";
+import { TrackListRow, type TrackListRowActions } from "./TrackListRow";
 import { useSharingLockReason } from "@/features/community/sharingLockReason";
+
+/** Below this many songs, the end of the list points to the songs other members tagged the same way. */
+const SHORT_LIST_FOR_OTHERS_LINE = 20;
+/** A song row's height before any has been measured (cover, title, details and one line of tags). */
+const ESTIMATED_ROW_HEIGHT = 104;
+/**
+ * The list used to show 30 songs after every filter or search change (more as you scrolled), so a
+ * change made further down took the page back to the end of those 30. It still does.
+ */
+const ROWS_SHOWN_AFTER_FILTER_CHANGE = 30;
+/** The "Load More" button those 30 songs ended with. */
+const LOAD_MORE_HEIGHT = 68;
 
 const CAMELOT_KEY_LINE_A = Array.from(
   { length: 12 },
@@ -331,9 +330,11 @@ const TrackList: React.FC<TrackListProps> = ({
   // A list opened from Stats is always Tagged Tracks.
   const othersActive = !!taggedByOthersView && !statsTrackSet && savedView === "others";
   const toTagList = useToTagList();
-  const toTagActive = !statsTrackSet && savedView === "toTag";
-  // Always shown, even before anything is on the list (Alex, 2026-11-23), so people find it.
-  const toTagTabShown = !statsTrackSet;
+  // Off in Settings hides the tab and opens Tagged Tracks instead; the list is kept.
+  const toTagEnabled = useToTagEnabled();
+  const toTagActive = toTagEnabled && !statsTrackSet && savedView === "toTag";
+  // While To Tag is on, always shown, even before anything is on the list (Alex, 2026-11-23), so people find it.
+  const toTagTabShown = toTagEnabled && !statsTrackSet;
 
   const [showCreatePlaylistModal, setShowCreatePlaylistModal] =
     useState<boolean>(false);
@@ -348,13 +349,12 @@ const TrackList: React.FC<TrackListProps> = ({
   const [basicTagFilterOperator, setBasicTagFilterOperator] = useLocalStorage<
     "AND" | "OR"
   >(BASIC_TAG_FILTER_OPERATOR_STORAGE_KEY, TAG_FILTER_OPERATORS.OR);
-  const observerRef = useRef<HTMLDivElement>(null);
-
   const {
     searchTerm,
+    listSearchTerm,
     setSearchTerm,
-    displayCount,
-    setDisplayCount,
+    typeSearchTerm,
+    listRestarts,
     ratingFilters,
     setRatingFilters,
     energyMinFilter,
@@ -463,9 +463,21 @@ const TrackList: React.FC<TrackListProps> = ({
   const recordingKeys = useMemo(() => recordingDisplayKeys(deferredTracks, validTagIds), [deferredTracks, validTagIds]);
   const uniqueTrackCount = useMemo(() => collapseRecordingEntries(trackEntries, recordingKeys).length, [trackEntries, recordingKeys]);
   const listedUniqueCount = useMemo(() => collapseRecordingEntries(listedEntries, recordingKeys).length, [listedEntries, recordingKeys]);
+  const listedUris = useMemo(() => listedEntries.map(([uri]) => uri), [listedEntries]);
+  const community = useTrackListCommunity(listedUris);
+  // A saved "Most tagged by others" falls back to Last updated on a computer that isn't connected,
+  // without forgetting the choice.
+  const effectiveSortBy = sortBy === SORT_OPTIONS.COMMUNITY_PEOPLE && !community.available ? SORT_OPTIONS.DATE_MODIFIED : sortBy;
+  const communityPeople = effectiveSortBy === SORT_OPTIONS.COMMUNITY_PEOPLE ? community.people : undefined;
+  // The list is sorted once per sort choice, and search and filters keep that order, so typing
+  // doesn't sort again. Sorting is stable and filtering keeps order: the same list as before.
+  const sortedListedOrder = useMemo(
+    () => sortedTrackOrder(listedEntries, trackInfo, { sortBy: effectiveSortBy, sortOrder, communityPeople }),
+    [listedEntries, trackInfo, effectiveSortBy, sortOrder, communityPeople],
+  );
   const matchingTracks = useMemo(
     () =>
-      filterTrackEntries(listedEntries, trackInfo, {
+      filterSortedTrackEntries(listedEntries, sortedListedOrder, trackInfo, {
         includeTagClauses,
         clauseConnectors,
         ratingFilters,
@@ -474,12 +486,13 @@ const TrackList: React.FC<TrackListProps> = ({
         bpmMinFilter,
         bpmMaxFilter,
         normalizedCamelotKeyFilters,
-        searchTerm,
+        searchTerm: listSearchTerm,
         ...songDetailFilters,
       }, taxonomy),
     [
       taxonomy,
       listedEntries,
+      sortedListedOrder,
       trackInfo,
       includeTagClauses,
       clauseConnectors,
@@ -489,17 +502,10 @@ const TrackList: React.FC<TrackListProps> = ({
       bpmMinFilter,
       bpmMaxFilter,
       normalizedCamelotKeyFilters,
-      searchTerm,
+      listSearchTerm,
       songDetailFilters,
     ],
   );
-
-  const listedUris = useMemo(() => listedEntries.map(([uri]) => uri), [listedEntries]);
-  const community = useTrackListCommunity(listedUris);
-  // A saved "Most tagged by others" falls back to Last updated on a computer that isn't connected,
-  // without forgetting the choice.
-  const effectiveSortBy = sortBy === SORT_OPTIONS.COMMUNITY_PEOPLE && !community.available ? SORT_OPTIONS.DATE_MODIFIED : sortBy;
-  const communityPeople = effectiveSortBy === SORT_OPTIONS.COMMUNITY_PEOPLE ? community.people : undefined;
   // Rows whose other members' tags are open; several can be open at once.
   const [openCommunityRows, setOpenCommunityRows] = useState<ReadonlySet<string>>(new Set());
   const toggleCommunityRow = useCallback((uri: string) => {
@@ -510,6 +516,20 @@ const TrackList: React.FC<TrackListProps> = ({
       return next;
     });
   }, []);
+  // The rows' controls call the latest handlers through one object that never changes, so a new
+  // handler from the page doesn't re-render every row.
+  const latestRowHandlers = useRef({ onTagTrack, onPlayTrack, onToggleTagIncludeOff, onShareTags, onAddCommunityTags });
+  useLayoutEffect(() => {
+    latestRowHandlers.current = { onTagTrack, onPlayTrack, onToggleTagIncludeOff, onShareTags, onAddCommunityTags };
+  });
+  const rowActions = useMemo<TrackListRowActions>(() => ({
+    tagTrack: (uri) => latestRowHandlers.current.onTagTrack(uri),
+    playTrack: (uri) => latestRowHandlers.current.onPlayTrack(uri),
+    toggleTagIncludeOff: (fullTagId) => latestRowHandlers.current.onToggleTagIncludeOff(fullTagId),
+    toggleCommunityRow,
+    shareTags: () => latestRowHandlers.current.onShareTags?.(),
+    addCommunityTags: (uri, tags) => latestRowHandlers.current.onAddCommunityTags?.(uri, tags) ?? Promise.resolve(),
+  }), [toggleCommunityRow]);
   const libraryTagKeys = useMemo(
     () => new Set(Object.values(taxonomy.tagsById ?? {}).map((tag) => sameTagNameKey(tag.name))),
     [taxonomy.tagsById],
@@ -547,6 +567,9 @@ const TrackList: React.FC<TrackListProps> = ({
   const communityTagShown = !!communityTagSearch && !!taggedByOthersView && !statsTrackSet && !toTagActive && !othersActive && communityTagQuery.tags.length > 0;
   const communityTagResults = useCommunityTagSearch({ tags: communityTagQuery.tags, match: communityTagQuery.match, enabled: communityTagShown, viewer: communityTagSearch?.viewer ?? "" });
   const communityTagFound = communityTagShown && communityTagResults.phase === "done" && communityTagResults.total > 0;
+  const communityTagFoundText = communityTagFound
+    ? `${foundText(communityTagResults.total, communityTagQuery.tags, communityTagQuery.match, communityTagResults.capped)} by others`
+    : "";
   // "Tagged by others" holds two lists: the member's songs others tagged, and songs tagged a chosen way that are new to them.
   const [othersHomeView, setOthersHomeView] = useLocalStorage<OthersHomeView>("tagify:taggedByOthers:homeView", "yours");
   const [othersChosenTags, setOthersChosenTags] = useState<ChosenTags>({ tags: [], match: "any" });
@@ -581,10 +604,35 @@ const TrackList: React.FC<TrackListProps> = ({
     setOthersHomeView("new");
     setSavedView("others");
   };
+  // While a tag filter has matches on Community, the tab shows how many and opens them under New to you.
   const othersTab = taggedByOthersView ? (
-    <button type="button" role="tab" aria-selected={othersActive} className={`${styles.viewTab} ${othersActive ? styles.viewTabActive : ""}`} onClick={openOthers} data-tip="others-tab">
+    <button
+      type="button"
+      role="tab"
+      aria-selected={othersActive}
+      className={`${styles.viewTab} ${othersActive ? styles.viewTabActive : ""}`}
+      onClick={communityTagFound ? openNewToYou : openOthers}
+      title={communityTagFound ? communityTagFoundText : undefined}
+      data-tip="others-tab"
+    >
       Tagged by others
+      {communityTagFound ? (
+        <>
+          <span className={styles.viewTabCount} aria-hidden="true">
+            {communityTagResults.total.toLocaleString()}{communityTagResults.capped ? "+" : ""}
+          </span>
+          <span className={styles.visuallyHidden}>, {communityTagFoundText}</span>
+        </>
+      ) : null}
       {othersTabHighlight.show ? <span className={styles.viewTabNew}>New</span> : null}
+    </button>
+  ) : null;
+  // Before the first tagged song every filter section would be empty, because Filters only narrows the member's
+  // own tagged songs. The box says what will fill it and points to the songs other members tagged.
+  const noTaggedSongs = trackEntries.length === 0 && !statsTrackSet;
+  const othersLink = othersTabAvailable ? (
+    <button type="button" className={styles.emptyFiltersLink} onClick={openOthers}>
+      See what others tagged in your library
     </button>
   ) : null;
   const hadTagFilter = useRef(hasTagFilter);
@@ -593,8 +641,8 @@ const TrackList: React.FC<TrackListProps> = ({
     hadTagFilter.current = hasTagFilter;
   }, [hasTagFilter, effectiveSortBy]);
   const filteredTracks = useMemo(
-    () => collapseRecordingEntries(sortTrackEntries(matchingTracks, trackInfo, { sortBy: effectiveSortBy, sortOrder, communityPeople }), recordingKeys),
-    [matchingTracks, trackInfo, effectiveSortBy, sortOrder, communityPeople, recordingKeys],
+    () => collapseRecordingEntries(matchingTracks, recordingKeys),
+    [matchingTracks, recordingKeys],
   );
   const allSortedTracks = filteredTracks;
   // Not connected: other members' tags on a few of these songs, with adding locked until they connect.
@@ -606,11 +654,29 @@ const TrackList: React.FC<TrackListProps> = ({
   useEffect(() => {
     if (teaser && teaser.others.size) recordCommunityTeaserViewed("rows", teaser.found);
   }, [teaser]);
-  const sortedTracksVisible = useMemo(
-    () => allSortedTracks.slice(0, displayCount),
-    [allSortedTracks, displayCount],
+  // Only the songs near the screen are drawn; spacers keep the list's full height. Songs without
+  // details yet (other than local files) have no row.
+  const rowTracks = useMemo(
+    () => allSortedTracks.filter(([uri]) => trackInfo[uri] || uri.startsWith("spotify:local:")),
+    [allSortedTracks, trackInfo],
   );
-  const visibleNoteUris = useMemo(() => {
+  const rowKeys = useMemo(() => rowTracks.map(([uri]) => uri), [rowTracks]);
+  const virtualRows = useVirtualRows<HTMLDivElement>(rowKeys, ESTIMATED_ROW_HEIGHT);
+  const sortedTracksVisible = useMemo(
+    () => rowTracks.slice(virtualRows.start, virtualRows.end),
+    [rowTracks, virtualRows.start, virtualRows.end],
+  );
+  const { scrollBackToFirstRows } = virtualRows;
+  useLayoutEffect(() => {
+    if (listRestarts > 0) scrollBackToFirstRows(ROWS_SHOWN_AFTER_FILTER_CHANGE, LOAD_MORE_HEIGHT);
+  }, [listRestarts, scrollBackToFirstRows]);
+  // Other members' tags are read for the rows on screen, not for every listed song.
+  const shownCommunityOthers = useMemo(
+    () => community.othersFor ? community.othersFor(sortedTracksVisible.map(([uri]) => uri)) : community.others,
+    [community, sortedTracksVisible],
+  );
+  // Every copy of each recording, grouped once per library change rather than on every redraw.
+  const recordingCopies = useMemo(() => {
     const members = new Map<string, string[]>();
     for (const [uri] of trackEntries) {
       const key = recordingKeys.get(uri) || uri;
@@ -618,36 +684,13 @@ const TrackList: React.FC<TrackListProps> = ({
       copies.push(uri);
       members.set(key, copies);
     }
-    return new Map(sortedTracksVisible.map(([uri]) => [uri, members.get(recordingKeys.get(uri) || uri) || [uri]]));
-  }, [trackEntries, recordingKeys, sortedTracksVisible]);
+    return members;
+  }, [trackEntries, recordingKeys]);
+  const visibleNoteUris = useMemo(
+    () => new Map(sortedTracksVisible.map(([uri]) => [uri, recordingCopies.get(recordingKeys.get(uri) || uri) || [uri]])),
+    [recordingCopies, recordingKeys, sortedTracksVisible],
+  );
   const notePreviews = usePrivateNotePreviews([...visibleNoteUris.values()].flat());
-
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (
-          entries[0].isIntersecting &&
-          sortedTracksVisible.length < filteredTracks.length
-        ) {
-          // User has scrolled to the observer element
-          setDisplayCount((prev) =>
-            Math.min(prev + PAGINATION_BATCH_SIZE, filteredTracks.length),
-          );
-        }
-      },
-      { threshold: 0.5 },
-    );
-
-    if (observerRef.current) {
-      observer.observe(observerRef.current);
-    }
-
-    return () => {
-      if (observerRef.current) {
-        observer.unobserve(observerRef.current);
-      }
-    };
-  }, [sortedTracksVisible.length, filteredTracks.length]);
 
   const {
     allUniqueTagsMap,
@@ -1355,27 +1398,6 @@ const TrackList: React.FC<TrackListProps> = ({
     setShowSmartPlaylistModal(true);
   };
 
-  const navigateToAlbum = async (uri: string) => {
-    try {
-      if (uri.startsWith("spotify:local:")) {
-        Spicetify.Platform.History.push("/collection/local-files");
-        return;
-      }
-
-      const albumUri = await spotifyService.getTrackAlbumUri(uri);
-      if (albumUri) {
-        const albumId = albumUri.split(":").pop();
-        if (albumId) {
-          Spicetify.Platform.History.push(`/album/${albumId}`);
-        }
-      }
-    } catch (error) {
-      console.error("Error navigating to album:", error);
-    }
-  };
-
-  const navigateToArtist = (artistName: string, trackUri: string) => openSpotifyArtist(artistName, trackUri);
-
   const playAllFilteredTracks = async (): Promise<void> => {
     if (allSortedTracks.length === 0) return;
 
@@ -1401,7 +1423,7 @@ const TrackList: React.FC<TrackListProps> = ({
                   <h2 ref={statsTitleRef} tabIndex={-1} className={`${styles.title} ${styles.statsTitle}`}>{statsTrackSet.label}</h2>
                   <span className={styles.statsMeta}>
                     <span className={styles.trackCount}>
-                      {searchTerm.trim() !== ""
+                      {listSearchTerm.trim() !== ""
                         ? `${filteredTracks.length} of ${listedUniqueCount} tracks`
                         : `${listedUniqueCount} ${listedUniqueCount === 1 ? "track" : "tracks"}`}
                     </span>
@@ -1428,13 +1450,13 @@ const TrackList: React.FC<TrackListProps> = ({
                   ) : <h2 className={styles.title} data-tip="tagged-tab">Tagged Tracks</h2>}
                   {othersActive ? null : toTagActive ? (
                     <span className={styles.trackCount}>
-                      {filterCount > 0 || searchTerm.trim() !== ""
+                      {filterCount > 0 || listSearchTerm.trim() !== ""
                         ? `${filteredTracks.length}/${listedUniqueCount} ${listedUniqueCount === 1 ? "song" : "songs"}`
                         : `${listedUniqueCount} ${listedUniqueCount === 1 ? "song" : "songs"}`}
                     </span>
                   ) : (
                     <span className={styles.trackCount}>
-                      {filterCount > 0 || searchTerm.trim() !== ""
+                      {filterCount > 0 || listSearchTerm.trim() !== ""
                         ? `${filteredTracks.length}/${
                             uniqueTrackCount
                           } ${uniqueTrackCount === 1 ? "track" : "tracks"}`
@@ -1506,7 +1528,7 @@ const TrackList: React.FC<TrackListProps> = ({
               type="text"
               placeholder="Search tracks..."
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => typeSearchTerm(e.target.value)}
               className={styles.searchInput}
             />
           </div>
@@ -1558,6 +1580,7 @@ const TrackList: React.FC<TrackListProps> = ({
               <option value={SORT_OPTIONS.RATING}>Rating</option>
               <option value={SORT_OPTIONS.ENERGY}>Energy</option>
               <option value={SORT_OPTIONS.BPM}>BPM</option>
+              <option value={SORT_OPTIONS.TAG_COUNT}>Tag count</option>
               {community.available && (
                 <option value={SORT_OPTIONS.COMMUNITY_PEOPLE}>
                   {sortHighlight.show ? "Most tagged by others (new)" : "Most tagged by others"}
@@ -1597,7 +1620,15 @@ const TrackList: React.FC<TrackListProps> = ({
             onSongSaved={() => recordProductInteraction("community_song_saved_to_liked", { entry: othersCameBy.current })} />
         </div>
       ) : <>
-      {showFilterOptions && !statsTrackSet && (
+      {showFilterOptions && noTaggedSongs && (
+        <div className={`${styles.filterOptions} ${styles.filterOptionsEmpty}`}>
+          <p className={styles.emptyFiltersText}>
+            Tag a song and its tags, rating, energy and BPM become filters here.
+          </p>
+          {othersLink}
+        </div>
+      )}
+      {showFilterOptions && !statsTrackSet && !noTaggedSongs && (
         <div className={styles.filterOptions}>
           <div className={styles.filterOptionsTopRow}>
             {allRatings.size > 0 ? (
@@ -2179,17 +2210,10 @@ const TrackList: React.FC<TrackListProps> = ({
         </div>
       )}
 
-      {communityTagFound ? (
-        <button type="button" className={styles.othersBridge} onClick={openNewToYou}>
-          {foundText(communityTagResults.total, communityTagQuery.tags, communityTagQuery.match, communityTagResults.capped)} by others
-          <span aria-hidden="true"> →</span>
-        </button>
-      ) : null}
-
       {/* TRACK LIST */}
       {notePreviews.error && <PrivateNotePreviewError onRetry={notePreviews.retry} />}
-      <div className={styles.trackList}>
-        {sortedTracksVisible.length === 0 ? (
+      <div className={styles.trackList} ref={virtualRows.listRef}>
+        {allSortedTracks.length === 0 ? (
           <p className={styles.noTracks}>
             {toTagActive && toTagList.length === 0
               ? "Nothing to tag. Right-click a song in Spotify and choose Add to To Tag to come back to it here."
@@ -2197,337 +2221,52 @@ const TrackList: React.FC<TrackListProps> = ({
               ? "No tagged tracks yet. Start tagging your favorite tracks!"
               : "No tracks match your filters."}
           </p>
-        ) : (
-          sortedTracksVisible.map(([uri, data]) => {
-            const trackData = data;
-            const info = trackInfo[uri];
-            // Handle case when info isn't available yet (especially for local files)
-            const isLocalFile = uri.startsWith("spotify:local:");
-
-            const isActiveTrack = activeTrackUri === uri || (!!activeTrackUri && !!recordingKeys.get(uri) && recordingKeys.get(uri) === recordingKeys.get(activeTrackUri));
-
-            // If no info and not a local file, skip this track
-            if (!info && !isLocalFile) return null;
-
-            // For local files without info yet, create temporary display info
-            let displayInfo;
-            if (!info && isLocalFile) {
-              // Use our parser to get better display information
-              const parsedLocalFile = parseLocalFileUri(uri);
-              displayInfo = {
-                name: parsedLocalFile.title,
-                artists: parsedLocalFile.artist,
-                albumName: parsedLocalFile.album,
-              };
-            } else {
-              displayInfo = info || {
-                name: "Unknown Track",
-                artists: "Unknown Artist",
-                albumName: "Unknown Album",
-              };
-            }
-
-            // Sort tags based on their position in the category hierarchy (not alphabetically)
-            const sortedTagsArray =
-              taxonomy.categoryOrder.length > 0
-                ? sortResolvedTags(
-                    getResolvedTrackTags(data, tagDisplayLookup),
-                    tagPositionLookup,
-                  )
-                : getResolvedTrackTags(data, tagDisplayLookup);
-            const displayCamelotKey = normalizeCamelotKey(data.camelotKey);
-
+        ) : (<>
+          {virtualRows.spaceBefore !== null && <VirtualRowsSpacer height={virtualRows.spaceBefore} />}
+          {sortedTracksVisible.map(([uri, data]) => {
+            const noteUris = visibleNoteUris.get(uri) || [uri];
             return (
-              <div
+              <TrackListRow
                 key={uri}
-                id={`track-item-${uri}`}
-                className={`${styles.trackItem} ${
-                  isActiveTrack ? styles.activeTrackItem : styles.trackItemLockable
-                } ${toTagActive ? styles.trackItemWithDone : ""}`}
-                // Clicking a song locks it in the editor above, as in "Tagged by others"; its own
-                // controls (Play, tags, links, ratings) keep their own clicks.
-                tabIndex={isActiveTrack ? undefined : 0}
-                aria-current={isActiveTrack ? "true" : undefined}
-                aria-label={isActiveTrack ? undefined : `Edit ${displayInfo.name}`}
-                onClick={(event) => {
-                  if (isActiveTrack || isRowControl(event.target, event.currentTarget)) return;
-                  onTagTrack(uri);
-                }}
-                onKeyDown={(event) => {
-                  if (isActiveTrack || event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
-                  event.preventDefault();
-                  onTagTrack(uri);
-                }}
-              >
-                {/* Cover with Play under it on the left; title, artist and everything else in one column beside it,
-                    so the stars line up with the title (Alex, 2026-11-17). */}
-                <CoverPlay name={displayInfo.name} current={player.uri === uri} playing={player.uri === uri && player.playing} onPlay={() => onPlayTrack(uri)} size={TRACK_COVER_SIZE}>
-                  <TrackCover imageUrl={isLocalFile ? null : trackData.albumImageUrl} />
-                </CoverPlay>
-                {/* Done sits in the card's top right (Alex's pick C, 2026-11-22). */}
-                {toTagActive ? (
-                  <button
-                    type="button"
-                    className={styles.toTagDone}
-                    onClick={() => removeFromToTag([uri])}
-                    title="Done: take this song off your To Tag list"
-                    aria-label={`Done: take ${displayInfo.name} off your To Tag list`}
-                  >
-                    <FontAwesomeIcon icon={faCheck} aria-hidden="true" />
-                  </button>
-                ) : null}
-                <div className={styles.trackItemBody}>
-                <div className={styles.trackItemInfo}>
-                  <div className={styles.trackItemIdentity}>
-                    <div className={styles.trackItemTextInfo}>
-                      <span
-                        className={`${styles.trackItemTitle} ${
-                          !isLocalFile ? styles.clickable : ""
-                        } ${isActiveTrack ? styles.activeTrackTitle : ""}`}
-                        data-row-control={!isLocalFile ? "" : undefined}
-                        onClick={(event) => {
-                          if (isLocalFile) return;
-                          event.stopPropagation();
-                          navigateToAlbum(uri);
-                        }}
-                        title={!isLocalFile ? "Go to album" : undefined}
-                      >
-                        {hasIncompleteTags(trackData) && (
-                          <span
-                            className={styles.incompleteBullet}
-                            title="This track has incomplete tags (missing rating, energy, or tags)"
-                          >
-                            ●
-                          </span>
-                        )}
-                        {displayInfo.name}
-                        {isLocalFile && (
-                          <span
-                            style={{
-                              fontSize: "0.8em",
-                              marginLeft: "6px",
-                              opacity: 0.7,
-                            }}
-                          >
-                            (Local)
-                          </span>
-                        )}
-                      </span>
-                      {displayInfo.artists &&
-                        displayInfo.artists !== "Local Artist" && (
-                          <span className={styles.trackItemArtist}>
-                            {/* Split artists and make each clickable */}
-                            {!isLocalFile
-                              ? displayInfo.artists
-                                  .split(", ")
-                                  .map((artist, idx, arr) => (
-                                    <React.Fragment key={idx}>
-                                      <span
-                                        className={styles.clickableArtist}
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          navigateToArtist(artist, uri);
-                                        }}
-                                        title={`Go to ${artist}`}
-                                      >
-                                        {artist}
-                                      </span>
-                                      {idx < arr.length - 1 && ", "}
-                                    </React.Fragment>
-                                  ))
-                              : displayInfo.artists}
-                          </span>
-                        )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* TWO-ROW METADATA SECTION */}
-                <div className={styles.trackItemMetaContainer}>
-                  {/* TOP ROW - STAR RATING/ENERGY/BPM + TIMESTAMP */}
-                  <div className={styles.trackItemMetaTop}>
-                    <div className={styles.trackItemFixedMeta}>
-                      {data.rating > 0 && (
-                        <div className={styles.trackItemRating}>
-                          <ReactStars
-                            key={`${uri}-rating-${data.rating}`}
-                            count={5}
-                            value={data.rating}
-                            edit={false}
-                            size={16}
-                            isHalf={true}
-                            emptyIcon={<FontAwesomeIcon icon={faStar} />}
-                            halfIcon={<FontAwesomeIcon icon={faStarHalf} />}
-                            fullIcon={<FontAwesomeIcon icon={faStar} />}
-                            activeColor="#ffd700"
-                            color="var(--tagify-rating-control-muted, var(--spice-button-disabled))"
-                          />
-                        </div>
-                      )}
-
-                      {data.energy > 0 && (
-                        <div className={styles.trackItemEnergy}>
-                          <span title="Energy">{data.energy}</span>
-                        </div>
-                      )}
-
-                      {data.bpm !== null && data.bpm > 0 && (
-                        <div className={styles.trackItemBpm}>
-                          <span title="BPM">{data.bpm}</span>
-                        </div>
-                      )}
-
-                      {displayCamelotKey !== null && (
-                        <div className={styles.trackItemCamelotKey}>
-                          <span title="Camelot Key">{displayCamelotKey}</span>
-                        </div>
-                      )}
-
-                      {(community.others.has(uri) || teaserOthers.has(uri)) && (() => {
-                        const others = community.others.get(uri) ?? teaserOthers.get(uri)!;
-                        const teased = !community.others.has(uri);
-                        const own = new Set(sortedTagsArray.map((tag) => sameTagNameKey(tag.displayName)));
-                        const shown = others.tags.slice(0, COMMUNITY_ROW_TAGS);
-                        const open = openCommunityRows.has(uri);
-                        return (
-                          <button
-                            type="button"
-                            className={`${styles.trackItemCommunityToggle} ${open ? styles.trackItemCommunityToggleOpen : ""}`}
-                            aria-expanded={open}
-                            aria-controls={`track-community-${uri}`}
-                            title={open ? "Hide other members' tags"
-                              : teased ? `${communityPeopleTitle(others)}\nCreate account or sign in to add the ones you like`
-                              : othersTagsLocked ? `${communityPeopleTitle(others)}\n${allTagsHidden ? "All your tags are hidden. Show some of them" : "Share your tags on Community"} to see them all and add the ones you like`
-                              : `${communityPeopleTitle(others)}\nClick to see them all and add the ones you like`}
-                            onClick={() => {
-                              if (!open && !othersTagsLocked && !teased) recordProductInteraction("track_list_others_opened");
-                              toggleCommunityRow(uri);
-                            }}
-                          >
-                            <span className={styles.trackItemCommunityPeople}>
-                              <FontAwesomeIcon icon={faUserGroup} />
-                              <span>{formatCommunityPeople(others)}</span>
-                            </span>
-                            <span className={styles.trackItemCommunityTags}>
-                              {shown.map((tag) => (
-                                <span
-                                  key={tag.label}
-                                  className={`${styles.trackItemCommunityTag} ${own.has(sameTagNameKey(tag.label)) ? styles.trackItemCommunityTagOwned : ""}`}
-                                >
-                                  {tag.label}
-                                </span>
-                              ))}
-                              {others.tags.length > shown.length && (
-                                <span className={styles.trackItemCommunityMore}>+{others.tags.length - shown.length}</span>
-                              )}
-                            </span>
-                            <ChevronDown size={14} aria-hidden="true" className={styles.trackItemCommunityChevron} />
-                          </button>
-                        );
-                      })()}
-
-                      <RowTimestamps created={trackData.dateCreated} modified={trackData.dateModified} />
-                    </div>
-                  </div>
-
-                  {/* BOTTOM ROW - TRACK TAGS */}
-                  {sortedTagsArray.length > 0 ? (
-                    <div className={styles.trackItemTags}>
-                      {sortedTagsArray.map((tag, i) => (
-                        <span
-                          key={i}
-                          className={`${styles.trackItemTag} ${
-                            tag.accentId ? styles.trackItemTagAccented : ""
-                          } ${
-                            activeTagFilters.includes(tag.tagId)
-                              ? styles.activeTagFilter
-                              : ""
-                          } ${
-                            excludedTagFilters.includes(tag.tagId)
-                              ? styles.excludedTagFilter
-                              : ""
-                          }`}
-                          style={buildTagAccentCssVars(
-                            tag.accentId,
-                            customAccentsById,
-                          )}
-                          onClick={(e) => {
-                            e.stopPropagation(); // Prevent track item click
-                            onToggleTagIncludeOff(tag.tagId);
-                          }}
-                          title={
-                            activeTagFilters.includes(tag.tagId)
-                              ? `Click to remove "${tag.displayName}" from filters`
-                              : excludedTagFilters.includes(tag.tagId)
-                                ? `Click to move "${tag.displayName}" into the selected include group`
-                                : `Click to filter by "${tag.displayName}"`
-                          }
-                        >
-                          <span className={styles.trackItemTagLabel}>{tag.displayName}</span>
-                        </span>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className={styles.trackItemTags}>
-                      <span className={styles.noTags}>No tags</span>
-                    </div>
-                  )}
-                  {(visibleNoteUris.get(uri) || [uri]).map(noteUri => (
-                    <PrivateNotePreview key={noteUri} text={notePreviews.texts[noteUri]} trackName={displayInfo.name} onOpen={() => onTagTrack(noteUri)} />
-                  ))}
-                  {openCommunityRows.has(uri) && !community.others.has(uri) && teaserOthers.has(uri) && teaser && (
-                    <div id={`track-community-${uri}`}>
-                      <OthersTagsGate
-                        ask="connect"
-                        onShare={teaser.onConnect}
-                        onClose={() => toggleCommunityRow(uri)}
-                      />
-                    </div>
-                  )}
-                  {openCommunityRows.has(uri) && community.others.has(uri) && othersTagsLocked && (
-                    <div id={`track-community-${uri}`}>
-                      <OthersTagsGate
-                        onShare={() => onShareTags?.()}
-                        onClose={() => toggleCommunityRow(uri)}
-                      />
-                    </div>
-                  )}
-                  {openCommunityRows.has(uri) && community.others.has(uri) && !othersTagsLocked && onAddCommunityTags && (
-                    <div id={`track-community-${uri}`}>
-                      <TrackCommunityPanel
-                        uri={uri}
-                        songName={displayInfo.name}
-                        others={community.others.get(uri)!}
-                        songTagKeys={new Set(sortedTagsArray.map((tag) => sameTagNameKey(tag.displayName)))}
-                        libraryTagKeys={libraryTagKeys}
-                        destinationOf={(tag) => communityTagDestination(taxonomy, tag.paths)}
-                        ownHandle={ownCommunityHandle}
-                        onAdd={(tags) => onAddCommunityTags(uri, tags)}
-                      />
-                    </div>
-                  )}
-                </div>
-                </div>
-              </div>
+                uri={uri}
+                data={data}
+                info={trackInfo[uri]}
+                isActiveTrack={activeTrackUri === uri || (!!activeTrackUri && !!recordingKeys.get(uri) && recordingKeys.get(uri) === recordingKeys.get(activeTrackUri))}
+                isCurrent={player.uri === uri}
+                isPlaying={player.uri === uri && player.playing}
+                toTagActive={toTagActive}
+                orderTagsByTaxonomy={taxonomy.categoryOrder.length > 0}
+                tagDisplayLookup={tagDisplayLookup}
+                tagPositionLookup={tagPositionLookup}
+                activeTagFilters={activeTagFilters}
+                excludedTagFilters={excludedTagFilters}
+                customAccentsById={customAccentsById}
+                communityOthers={shownCommunityOthers.get(uri)}
+                teaserOthers={teaserOthers.get(uri)}
+                communityOpen={openCommunityRows.has(uri)}
+                othersTagsLocked={othersTagsLocked}
+                allTagsHidden={allTagsHidden}
+                teaser={teaser}
+                canAddCommunityTags={!!onAddCommunityTags}
+                libraryTagKeys={libraryTagKeys}
+                taxonomy={taxonomy}
+                ownCommunityHandle={ownCommunityHandle}
+                noteUris={noteUris}
+                noteTexts={noteUris.map((noteUri) => notePreviews.texts[noteUri])}
+                actions={rowActions}
+              />
             );
-          })
-        )}
+          })}
+          {virtualRows.spaceAfter !== null && <VirtualRowsSpacer height={virtualRows.spaceAfter} />}
+        </>)}
       </div>
-      {allSortedTracks.length > sortedTracksVisible.length && (
-        <div ref={observerRef} className={styles.loadMoreContainer}>
-          <button
-            className={styles.loadMoreButton}
-            onClick={() =>
-              setDisplayCount((prev) =>
-                Math.min(prev + PAGINATION_BATCH_SIZE, allSortedTracks.length),
-              )
-            }
-          >
-            Load More ({allSortedTracks.length - sortedTracksVisible.length}{" "}
-            remaining)
-          </button>
-        </div>
-      )}
+      {/* Where a short list runs out, the songs other members tagged the same way. */}
+      {communityTagFound && allSortedTracks.length < SHORT_LIST_FOR_OTHERS_LINE ? (
+        <button type="button" className={styles.othersBridge} onClick={openNewToYou}>
+          {communityTagFoundText}
+          <span aria-hidden="true"> →</span>
+        </button>
+      ) : null}
       </>}
       {showCreatePlaylistModal && (
         <CreatePlaylistModal
@@ -2536,7 +2275,7 @@ const TrackList: React.FC<TrackListProps> = ({
             allSortedTracks.filter(([uri]) => uri.startsWith("spotify:local:"))
               .length
           }
-          currentSearchTerm={searchTerm}
+          currentSearchTerm={listSearchTerm}
           activeTagDisplayNames={activeTagDisplayNames}
           activeTagFormula={activeTagFormula}
           energyMinFilter={energyMinFilter}
@@ -2569,14 +2308,5 @@ const TrackList: React.FC<TrackListProps> = ({
     </div>
   );
 };
-
-/** A click on one of a row's own controls (Play, tag chips, links, stars), which must not lock the row. */
-/** Tagged Tracks covers (with their play bar), a little larger than a list thumbnail. */
-const TRACK_COVER_SIZE = 64;
-
-function isRowControl(target: EventTarget, row: Element): boolean {
-  const control = target instanceof Element ? target.closest("button, a, input, select, textarea, label, [role='button'], [role='slider'], [data-row-control], [class*='clickable']") : null;
-  return !!control && control !== row && row.contains(control);
-}
 
 export default TrackList;

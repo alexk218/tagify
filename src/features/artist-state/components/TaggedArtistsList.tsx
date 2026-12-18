@@ -1,5 +1,5 @@
 import { ArtistTrackCheckStatus, type ArtistTrackInsights } from "@/features/track-insights";
-import React, { useEffect, useMemo } from "react";
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import ReactStars from "react-rating-stars-component";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faStar, faStarHalf } from "@fortawesome/free-solid-svg-icons";
@@ -17,6 +17,7 @@ import {
 import { formatCondensedDate, formatTimestamp } from "@/utils/formatters";
 import { buildTagAccentCssVars } from "@/features/tag-data/utils/tagAccent";
 import { useLocalStorage } from "@/hooks/shared/useLocalStorage";
+import { useVirtualRows, VirtualRowsSpacer } from "@/hooks/shared/useVirtualRows";
 import {
   BasicTagFilterBar,
   getBasicTagFilterOperatorStorageKey,
@@ -57,9 +58,132 @@ function pluralizeTracks(count: number): string {
   return `${count} ${count === 1 ? "track" : "tracks"}`;
 }
 
+// Building a number formatter for every row on every render was a large part
+// of drawing the list; one formatter gives the same text.
+let followerFormatter: Intl.NumberFormat | null = null;
 function formatFollowers(followerCount: number): string {
-  return new Intl.NumberFormat().format(followerCount);
+  followerFormatter ??= new Intl.NumberFormat();
+  return followerFormatter.format(followerCount);
 }
+
+type ArtistTrackSummary = NonNullable<ReturnType<ArtistTrackInsights["summaries"]["get"]>>;
+
+/** An artist row's height before any has been measured. */
+const ESTIMATED_ROW_HEIGHT = 80;
+
+interface ArtistListRowProps {
+  artistUri: string;
+  artist: ArtistData;
+  summary: ArtistTrackSummary | undefined;
+  /** Some songs still wait for their artists to be checked. */
+  partial: boolean;
+  isActive: boolean;
+  resolvedLookup: ReturnType<typeof buildResolvedTagLookup>;
+  customAccentsById: TagTaxonomy["customAccentsById"];
+  activeTagFilters: string[];
+  excludedTagFilters: string[];
+  onSelect: (artistUri: string) => void;
+  onOpen: (artistUri: string) => void;
+  onToggleTag: (tagId: string) => void;
+}
+
+/**
+ * One artist. Memoized: each artist check that arrives otherwise rendered
+ * every drawn row again.
+ */
+const ArtistListRow = memo(function ArtistListRow({
+  artistUri,
+  artist,
+  summary,
+  partial,
+  isActive,
+  resolvedLookup,
+  customAccentsById,
+  activeTagFilters,
+  excludedTagFilters,
+  onSelect,
+  onOpen,
+  onToggleTag,
+}: ArtistListRowProps) {
+  const ownTags = artist.tagIds
+    .map((tagId) => resolvedLookup.get(tagId))
+    .filter((tag): tag is NonNullable<typeof tag> => Boolean(tag))
+    .sort(compareResolvedTagsByTaxonomyOrder)
+    .map((tag) => ({
+      id: tag.id,
+      name: tag.name,
+      accentId: tag.tag.accentId ?? null,
+      title:
+        activeTagFilters.includes(tag.id) || excludedTagFilters.includes(tag.id)
+          ? `Remove "${tag.name}" from artist filters`
+          : `Filter artists by "${tag.name}"`,
+    }));
+  const meta: EntityMetaItem[] = [
+    ...(artist.followerCount !== null && artist.followerCount !== undefined
+      ? [{ key: "followers", content: `${formatFollowers(artist.followerCount)} followers` }]
+      : []),
+    ...(artist.dateModified
+      ? [{
+          key: "updated",
+          content: `Updated ${formatCondensedDate(artist.dateModified)}`,
+          title: `Last updated ${formatTimestamp(artist.dateModified)}`,
+        }]
+      : []),
+  ];
+  const trackTags: EntityRowTrackTag[] = (summary?.commonTags ?? [])
+    .filter((tag) => !artist.tagIds.includes(tag.tagId))
+    .flatMap((tag) => {
+      const resolved = resolvedLookup.get(tag.tagId);
+      return resolved
+        ? [{
+            id: tag.tagId,
+            name: resolved.name,
+            trackCount: tag.trackCount,
+            title: `${resolved.name} is on ${tag.trackCount} of the ${summary?.taggedTrackCount} tracks you've rated or tagged${
+              partial ? " that have been checked" : ""
+            }. Click to filter by this tag.`,
+          }]
+        : [];
+    });
+
+  return (
+    <EntityListRow
+      kind="artist"
+      entityLabel="Artist"
+      name={artist.name || "Unknown Artist"}
+      imageUrl={artist.imageUrl}
+      isActive={isActive}
+      openTitle="Open artist in Spotify"
+      onSelect={() => onSelect(artistUri)}
+      onOpen={() => onOpen(artistUri)}
+      meta={meta}
+      rating={artist.rating}
+      energy={artist.energy}
+      tags={ownTags}
+      trackTags={trackTags.slice(0, MAX_ROW_TRACK_TAGS)}
+      hiddenTrackTagCount={Math.max(0, trackTags.length - MAX_ROW_TRACK_TAGS)}
+      canFilterByTrackTags
+      customAccentsById={customAccentsById}
+      activeTagFilters={activeTagFilters}
+      excludedTagFilters={excludedTagFilters}
+      onToggleTag={onToggleTag}
+      progressText={summary
+        ? `${pluralizeTracks(summary.taggedTrackCount)} rated or tagged${partial ? " so far" : ""}`
+        : null}
+      progressTitle={summary
+        ? `${pluralizeTracks(summary.taggedTrackCount)} by this artist rated or tagged${
+            partial ? ", based on the tracks checked so far" : ""
+          }`
+        : undefined}
+      average={summary && summary.ratingAverage !== null
+        ? {
+            text: `Track average: ${summary.ratingAverage.toFixed(1)} · ${summary.ratedTrackCount} rated`,
+            title: `Average of ${summary.ratedTrackCount} rated tracks; unrated tracks are excluded`,
+          }
+        : null}
+    />
+  );
+});
 
 const TaggedArtistsList: React.FC<TaggedArtistsListProps> = ({
   artists,
@@ -147,21 +271,46 @@ const TaggedArtistsList: React.FC<TaggedArtistsListProps> = ({
     ],
     [activeTagFilters, excludedTagFilters, resolvedLookup],
   );
+  // Rows skip rendering while their props are unchanged, so they get handlers
+  // that stay the same and call the latest ones.
+  const latestHandlers = useRef({ onSelectArtist, onOpenArtist, onToggleTagFilter, tagFilterOperator });
+  useLayoutEffect(() => {
+    latestHandlers.current = { onSelectArtist, onOpenArtist, onToggleTagFilter, tagFilterOperator };
+  });
+  const selectRow = useCallback((artistUri: string) => latestHandlers.current.onSelectArtist(artistUri), []);
+  const openRow = useCallback((artistUri: string) => latestHandlers.current.onOpenArtist(artistUri), []);
+  const toggleRowTag = useCallback((tagId: string) => {
+    const { onToggleTagFilter: toggle, tagFilterOperator: operator } = latestHandlers.current;
+    toggle(tagId, operator);
+  }, []);
   const handleSetTagFilterOperator = (operator: TagFilterOperator) => {
     setTagFilterOperator(operator);
     if (basicTagClause) {
       onSetTagFilterOperator(operator);
     }
   };
+  // Rows skip rendering while their artist is the same object, so an artist
+  // listed from their songs is reused while what it shows is unchanged.
+  const derivedArtistEntries = useRef(new Map<string, { source: ArtistData | undefined; artist: ArtistData }>());
   const artistEntries = useMemo(() => {
     const entries = Object.entries(artists).filter(([uri, artist]) => artist.tagIds.length > 0 || artist.rating > 0 || artist.energy > 0 ||
       (trackInsights?.summaries.get(uri)?.taggedTrackCount ?? 0) >= 2);
     const included = new Set(entries.map(([uri]) => uri));
+    const previousEntries = derivedArtistEntries.current;
+    const nextEntries = new Map<string, { source: ArtistData | undefined; artist: ArtistData }>();
     trackInsights?.summaries.forEach((summary, uri) => {
-      if (!included.has(uri) && summary.taggedTrackCount >= 2) entries.push([uri, {
-        ...artists[uri], name: artists[uri]?.name || summary.artistName || "Unknown Artist", rating: 0, energy: 0, tagIds: [],
-      }]);
+      if (!included.has(uri) && summary.taggedTrackCount >= 2) {
+        const source: ArtistData | undefined = artists[uri];
+        const name = source?.name || summary.artistName || "Unknown Artist";
+        const previous = previousEntries.get(uri);
+        const artist = previous && previous.source === source && previous.artist.name === name
+          ? previous.artist
+          : { ...source, name, rating: 0, energy: 0, tagIds: [] };
+        nextEntries.set(uri, { source, artist });
+        entries.push([uri, artist]);
+      }
     });
+    derivedArtistEntries.current = nextEntries;
     return entries;
   }, [artists, trackInsights]);
   const effectiveTagIds = useMemo(() => new Map(artistEntries.map(([uri, artist]) => [uri,
@@ -291,6 +440,14 @@ const TaggedArtistsList: React.FC<TaggedArtistsListProps> = ({
         return sortOrder === "desc" ? -comparison : comparison;
       }),
     [filteredArtists, sortBy, sortOrder, trackInsights],
+  );
+
+  // Only the rows near the screen are drawn; spacers keep the list's full height.
+  const rowKeys = useMemo(() => sortedArtists.map(([uri]) => uri), [sortedArtists]);
+  const virtualRows = useVirtualRows<HTMLUListElement>(rowKeys, ESTIMATED_ROW_HEIGHT);
+  const drawnArtists = useMemo(
+    () => sortedArtists.slice(virtualRows.start, virtualRows.end),
+    [sortedArtists, virtualRows.start, virtualRows.end],
   );
 
   const activeTagFilterCount = activeTagFilters.length + excludedTagFilters.length;
@@ -572,90 +729,26 @@ const TaggedArtistsList: React.FC<TaggedArtistsListProps> = ({
             : "No artists match your filters."}
         </p>
       ) : (
-        <ul className={styles.list}>
-          {sortedArtists.map(([artistUri, artist]) => {
-            const ownTags = artist.tagIds
-              .map((tagId) => resolvedLookup.get(tagId))
-              .filter((tag): tag is NonNullable<typeof tag> => Boolean(tag))
-              .sort(compareResolvedTagsByTaxonomyOrder)
-              .map((tag) => ({
-                id: tag.id,
-                name: tag.name,
-                accentId: tag.tag.accentId ?? null,
-                title:
-                  activeTagFilters.includes(tag.id) || excludedTagFilters.includes(tag.id)
-                    ? `Remove "${tag.name}" from artist filters`
-                    : `Filter artists by "${tag.name}"`,
-              }));
-            const meta: EntityMetaItem[] = [
-              ...(artist.followerCount !== null && artist.followerCount !== undefined
-                ? [{ key: "followers", content: `${formatFollowers(artist.followerCount)} followers` }]
-                : []),
-              ...(artist.dateModified
-                ? [{
-                    key: "updated",
-                    content: `Updated ${formatCondensedDate(artist.dateModified)}`,
-                    title: `Last updated ${formatTimestamp(artist.dateModified)}`,
-                  }]
-                : []),
-            ];
-            const summary = trackInsights?.summaries.get(artistUri);
-            const partial = Boolean(trackInsights?.pendingCount);
-            const trackTags: EntityRowTrackTag[] = (summary?.commonTags ?? [])
-              .filter((tag) => !artist.tagIds.includes(tag.tagId))
-              .flatMap((tag) => {
-                const resolved = resolvedLookup.get(tag.tagId);
-                return resolved
-                  ? [{
-                      id: tag.tagId,
-                      name: resolved.name,
-                      trackCount: tag.trackCount,
-                      title: `${resolved.name} is on ${tag.trackCount} of the ${summary?.taggedTrackCount} tracks you've rated or tagged${
-                        partial ? " that have been checked" : ""
-                      }. Click to filter by this tag.`,
-                    }]
-                  : [];
-              });
-
-            return (
-              <EntityListRow
-                key={artistUri}
-                kind="artist"
-                entityLabel="Artist"
-                name={artist.name || "Unknown Artist"}
-                imageUrl={artist.imageUrl}
-                isActive={activeArtistUri === artistUri}
-                openTitle="Open artist in Spotify"
-                onSelect={() => onSelectArtist(artistUri)}
-                onOpen={() => onOpenArtist(artistUri)}
-                meta={meta}
-                rating={artist.rating}
-                energy={artist.energy}
-                tags={ownTags}
-                trackTags={trackTags.slice(0, MAX_ROW_TRACK_TAGS)}
-                hiddenTrackTagCount={Math.max(0, trackTags.length - MAX_ROW_TRACK_TAGS)}
-                canFilterByTrackTags
-                customAccentsById={customAccentsById}
-                activeTagFilters={activeTagFilters}
-                excludedTagFilters={excludedTagFilters}
-                onToggleTag={(tagId) => onToggleTagFilter(tagId, tagFilterOperator)}
-                progressText={summary
-                  ? `${pluralizeTracks(summary.taggedTrackCount)} rated or tagged${partial ? " so far" : ""}`
-                  : null}
-                progressTitle={summary
-                  ? `${pluralizeTracks(summary.taggedTrackCount)} by this artist rated or tagged${
-                      partial ? ", based on the tracks checked so far" : ""
-                    }`
-                  : undefined}
-                average={summary && summary.ratingAverage !== null
-                  ? {
-                      text: `Track average: ${summary.ratingAverage.toFixed(1)} · ${summary.ratedTrackCount} rated`,
-                      title: `Average of ${summary.ratedTrackCount} rated tracks; unrated tracks are excluded`,
-                    }
-                  : null}
-              />
-            );
-          })}
+        <ul ref={virtualRows.listRef} className={styles.list}>
+          {virtualRows.spaceBefore !== null && <VirtualRowsSpacer as="li" height={virtualRows.spaceBefore} />}
+          {drawnArtists.map(([artistUri, artist]) => (
+            <ArtistListRow
+              key={artistUri}
+              artistUri={artistUri}
+              artist={artist}
+              summary={trackInsights?.summaries.get(artistUri)}
+              partial={Boolean(trackInsights?.pendingCount)}
+              isActive={activeArtistUri === artistUri}
+              resolvedLookup={resolvedLookup}
+              customAccentsById={customAccentsById}
+              activeTagFilters={activeTagFilters}
+              excludedTagFilters={excludedTagFilters}
+              onSelect={selectRow}
+              onOpen={openRow}
+              onToggleTag={toggleRowTag}
+            />
+          ))}
+          {virtualRows.spaceAfter !== null && <VirtualRowsSpacer as="li" height={virtualRows.spaceAfter} />}
         </ul>
       )}
     </section>

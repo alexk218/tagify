@@ -11,7 +11,7 @@ it('finishes a synthetic 50k-song operation in bounded batches under the default
   const uris = Array.from({ length: 50000 }, (_, i) => `spotify:track:large-${i}`);
   const task = spotifyApiService.updatePlaylistTracks('large', uris, []);
   await vi.advanceTimersByTimeAsync(120000);
-  expect(await task).toEqual({ success: true, added: uris, removed: [] });
+  expect(await task).toEqual({ success: true, added: uris, removed: [], alreadyPresent: [] });
   expect(api.getContents).toHaveBeenCalledTimes(1);
   expect(add).toHaveBeenCalledTimes(500);
   expect(add.mock.calls.every(call => (call[1] as string[]).length === 100)).toBe(true);
@@ -31,7 +31,7 @@ it('removes songs beyond the first desktop page and stops on repeated pages', as
   const api = Spicetify.Platform.PlaylistAPI as any;
   api.getContents.mockResolvedValueOnce({ totalLength: 2, items: [{ uri: 'spotify:track:keep', uid: 'keep' }] }).mockResolvedValueOnce({ totalLength: 2, items: [{ uri: 'spotify:track:remove', uid: 'remove' }] });
   const remove = vi.spyOn(api, 'remove').mockResolvedValue(undefined);
-  expect(await spotifyApiService.updatePlaylistTracks('later-page', [], ['spotify:track:remove'], [])).toEqual({ success: true, added: [], removed: ['spotify:track:remove'] });
+  expect(await spotifyApiService.updatePlaylistTracks('later-page', [], ['spotify:track:remove'], [])).toEqual({ success: true, added: [], removed: ['spotify:track:remove'], alreadyPresent: [] });
   api.getContents.mockResolvedValue({ totalLength: 2, items: [{ uri: 'spotify:track:repeat', uid: 'same' }] });
   remove.mockClear();
   expect((await spotifyApiService.updatePlaylistTracks('repeated-page', [], ['spotify:track:repeat'], [])).success).toBe(false);

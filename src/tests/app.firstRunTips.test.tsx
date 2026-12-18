@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import App from "../app";
 import { FIRST_RUN_TIPS_KEY } from "@/features/onboarding/firstRunTips";
@@ -16,7 +16,7 @@ const song = (uri: string, name: string) => ({
 
 vi.mock("@/features/community/taggedByOthers/communityTeaserPreview", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/features/community/taggedByOthers/communityTeaserPreview")>()),
-  communityTeaserPreview: vi.fn(async () => ({ total: 42, asked: 500, songs: [song("spotify:track:a", "Self Aware")] })),
+  communityTeaserPreview: vi.fn(async () => ({ total: 42, asked: 500, songs: [song("spotify:track:a", "Paper Lanterns Over Nowhere")] })),
 }));
 
 afterEach(() => {
@@ -25,7 +25,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-it("a fresh install is walked through the tag buttons, rating, Manage Tags, Tagged Tracks and Tagged by others last", async () => {
+function stubFreshInstall() {
   vi.stubGlobal("IntersectionObserver", vi.fn(() => ({ observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() })));
   vi.stubGlobal("ResizeObserver", vi.fn(() => ({ observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() })));
   // jsdom lays nothing out; give every control a size so the tip has something to point at.
@@ -36,7 +36,7 @@ it("a fresh install is walked through the tag buttons, rating, Manage Tags, Tagg
     ...Spicetify,
     Player: {
       ...Spicetify.Player,
-      data: { item: { uri: "spotify:track:playing", name: "Housewife", artists: [{ name: "Tate McRae" }], album: { name: "So Close" } } },
+      data: { item: { uri: "spotify:track:playing", name: "Invented Song", artists: [{ name: "Made-Up Artist" }], album: { name: "Pretend Album" } } },
     },
     Platform: {
       ...Spicetify.Platform,
@@ -52,30 +52,47 @@ it("a fresh install is walked through the tag buttons, rating, Manage Tags, Tagg
   localStorage.setItem("tagify:taste-question:v1", "skipped");
   localStorage.setItem("tagify:switch:communityTeasers", "on");
 
+}
+
+// Runs before the chip test: that one saves a tag in the shared test database.
+it("Not now hides the tag tip without starting the rest of the tour", async () => {
+  stubFreshInstall();
   render(<App />);
-  // Tip 1 points at the rating.
-  const rateTip = await screen.findByRole("dialog", { name: "Rate it here" }, { timeout: 8000 });
+  const tagTip = await screen.findByRole("dialog", { name: "Tag the song that's playing" }, { timeout: 8000 });
+  fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+  await waitFor(() => expect(tagTip).not.toBeInTheDocument());
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  const saved = JSON.parse(localStorage.getItem(FIRST_RUN_TIPS_KEY) ?? "{}");
+  expect(saved.notNow).toEqual({ tag: 1 });
+  expect(saved.done.tag).toBeUndefined();
+}, 30_000);
 
-  fireEvent.click(screen.getByRole("button", { name: "Got it" }));
-  await waitFor(() => expect(rateTip).not.toBeInTheDocument());
+it("a fresh install gets only the tag tip; one click on a tag in it tags the song and brings Tagged by others", async () => {
+  stubFreshInstall();
+  render(<App />);
+  const tagTip = await screen.findByRole("dialog", { name: "Tag the song that's playing" }, { timeout: 8000 });
+  expect(screen.getByRole("button", { name: "Not now" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Got it" })).not.toBeInTheDocument();
 
-  // Then the tag buttons, Manage Tags and the Tagged Tracks list, each moving on with Got it.
-  for (const name of ["Tag the song that's playing", "Make the tags your own", "Your tagged songs"]) {
-    const tip = await screen.findByRole("dialog", { name }, { timeout: 8000 });
-    fireEvent.click(screen.getByRole("button", { name: "Got it" }));
-    await waitFor(() => expect(tip).not.toBeInTheDocument());
-  }
+  // The person's own tags, one click each.
+  const choices = within(screen.getByRole("group", { name: "Tags" })).getAllByRole("button");
+  expect(choices.length).toBeGreaterThan(0);
+  expect(choices.length).toBeLessThanOrEqual(5);
+  fireEvent.click(choices[0]);
+  await waitFor(() => expect(tagTip).not.toBeInTheDocument());
 
-  // Tagged by others is always last, and opening the tab finishes it.
+  // Tagged by others is the payoff right after the first tag, and opening the tab finishes it.
   await screen.findByRole("dialog", { name: "People already tagged 42 of your songs" }, { timeout: 8000 });
   fireEvent.click(screen.getByRole("tab", { name: /Tagged by others/ }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: /People already tagged/ })).not.toBeInTheDocument());
 
-  // The playlist tip waits until songs share a tag; a new library has none.
-  expect(screen.queryByRole("dialog", { name: "Make a playlist from your tags" })).not.toBeInTheDocument();
+  // Rating, Manage Tags and Tagged Tracks wait for more tagged songs.
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   const saved = JSON.parse(localStorage.getItem(FIRST_RUN_TIPS_KEY) ?? "{}");
-  expect(saved.shown).toEqual(["rate", "tag", "manage", "tagged", "others"]);
-  expect(saved.done).toMatchObject({ play: "action", tag: "got_it", rate: "got_it", manage: "got_it", tagged: "got_it", others: "action" });
+  expect(saved.shown).toEqual(["tag", "others"]);
+  expect(saved.done).toMatchObject({ play: "action", tag: "action", others: "action" });
+  expect(saved.done.rate).toBeUndefined();
 }, 30_000);
 
 it("after the core tips, a playlist made from the filters is followed by the Smart Playlists tip", async () => {
@@ -98,10 +115,10 @@ it("after the core tips, a playlist made from the filters is followed by the Sma
   sessionStorage.clear();
   // Two tagged songs, so the song list and its Smart Playlists button are on screen.
   const tag = Object.keys(defaultTagData.taxonomy.tagsById)[0];
-  const tagged = { rating: 0, energy: 0, bpm: null, tagIds: [tag], name: "Housewife", artists: "Tate McRae", dateModified: 1 };
+  const tagged = { rating: 0, energy: 0, bpm: null, tagIds: [tag], name: "Homemaker", artists: "Lena Marsh", dateModified: 1 };
   indexedDBStorage.resetConnection();
   await indexedDBStorage.init();
-  await indexedDBStorage.saveAll({ ...defaultTagData, tracks: { "spotify:track:one": tagged, "spotify:track:two": { ...tagged, name: "Greedy" } } });
+  await indexedDBStorage.saveAll({ ...defaultTagData, tracks: { "spotify:track:one": tagged, "spotify:track:two": { ...tagged, name: "Hungry" } } });
   indexedDBStorage.resetConnection();
   // The tour ran on this device more than a minute ago, and a playlist was made from the filters since.
   localStorage.setItem(FIRST_RUN_TIPS_KEY, JSON.stringify({ shown: ["tag"], done: { play: "action", tag: "got_it", rate: "got_it", manage: "got_it", tagged: "got_it", others: "got_it", playlist: "action" }, skipped: false }));

@@ -182,3 +182,41 @@ describe("tag origin from the song editor and tag delete", () => {
     expect(takeTagMethods(uri, ["tag_old", "tag_house"], ["tag_house"])).toEqual({ tag_old: "bulk" });
   });
 });
+
+describe("clearing a song's tags", () => {
+  const renderActions = (tracks: TagDataStructure["tracks"]) => {
+    const latestTagDataRef = { current: { ...defaultTagData, tracks } as TagDataStructure };
+    const { result } = renderHook(() => useTagDataTrackActions({ tagData: latestTagDataRef.current, latestTagDataRef, setTagData: vi.fn(), emitUserTrackAddedEvent: vi.fn(), onSyncTrack: vi.fn(), onSyncMultipleTracks: undefined }));
+    return { latestTagDataRef, result };
+  };
+
+  it("removes every tag as one Undo step and keeps rating and energy", async () => {
+    const { trackEditHistory } = await import("@/services/TrackEditHistory");
+    trackEditHistory.clear();
+    const uri = `spotify:track:${"c".repeat(22)}`;
+    const original = { name: "Song", artists: "Artist", rating: 4, energy: 6, bpm: 120, tagIds: ["tag_house", "tag_night"], dateCreated: 10, dateModified: 20 };
+    const { latestTagDataRef, result } = renderActions({ [uri]: original });
+    trackEditHistory.select("single", [uri]);
+    act(() => { result.current.clearTrackTags(uri); });
+    expect(latestTagDataRef.current.tracks[uri]).toMatchObject({ tagIds: [], rating: 4, energy: 6, bpm: 120, dateCreated: 10 });
+    expect(latestTagDataRef.current.tracks[uri].dateModified).toBeGreaterThan(20);
+    const undo = trackEditHistory.getSnapshot().undo;
+    expect(undo).toHaveLength(1);
+    expect(undo[0].changes[uri].before).toMatchObject({ tagIds: ["tag_house", "tag_night"] });
+  });
+
+  it("forgets a song that only had tags, and does nothing for a song without tags", async () => {
+    const { trackEditHistory } = await import("@/services/TrackEditHistory");
+    trackEditHistory.clear();
+    const tagged = `spotify:track:${"d".repeat(22)}`;
+    const rated = `spotify:track:${"e".repeat(22)}`;
+    const ratedOnly = { name: "Other", artists: "Artist", rating: 3, energy: 0, bpm: null, tagIds: [], dateCreated: 10, dateModified: 20 };
+    const { latestTagDataRef, result } = renderActions({
+      [tagged]: { name: "Song", artists: "Artist", rating: 0, energy: 0, bpm: null, tagIds: ["tag_house"], dateCreated: 10, dateModified: 20 },
+      [rated]: ratedOnly,
+    });
+    act(() => { result.current.clearTrackTags(tagged); result.current.clearTrackTags(rated); });
+    expect(latestTagDataRef.current.tracks[tagged]).toBeUndefined();
+    expect(latestTagDataRef.current.tracks[rated]).toBe(ratedOnly);
+  });
+});

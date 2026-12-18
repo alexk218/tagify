@@ -9,6 +9,19 @@ globalThis.IDBKeyRange ??= FakeIDBKeyRange as typeof IDBKeyRange;
 // loading jsdom or the DOM-only setup.
 const { cleanup } = typeof document !== "undefined" ? await import("./setupDom") : { cleanup: () => {} };
 
+// Module-level state that Tagify keeps on globalThis (so every bundle shares it); reset between tests.
+const tagifyGlobals = globalThis as typeof globalThis & {
+  __tagifyBackgroundPolicyV1?: { clear(): void };
+  __tagifyRequestAccountingV1?: { reset(): void };
+  __tagifyPlaylistVersionsV1?: { clear(): void };
+  __tagifyPlaylistAddBaselinesV1?: { clear(): void };
+  __tagifySpotifyRequestsV1?: { reset(): void };
+  __tagifySmartPlaylistSchedulesV1?: { clear(): void };
+  __tagifyPendingWritesV1?: { clear(): void };
+  __tagifySpotifyRecoveryNoticeAt?: unknown;
+  __tagifyReadVersionsV2?: { epoch: number; resources: { clear(): void } };
+};
+
 const storage = new Map<string, string>();
 
 const localStorageMock = {
@@ -21,9 +34,10 @@ const localStorageMock = {
   }),
   clear: vi.fn(() => {
     storage.clear();
-    (globalThis as any).__tagifyBackgroundPolicyV1?.clear();
-    (globalThis as any).__tagifyRequestAccountingV1?.reset();
-    (globalThis as any).__tagifyPlaylistVersionsV1?.clear();
+    tagifyGlobals.__tagifyBackgroundPolicyV1?.clear();
+    tagifyGlobals.__tagifyRequestAccountingV1?.reset();
+    tagifyGlobals.__tagifyPlaylistVersionsV1?.clear();
+    tagifyGlobals.__tagifyPlaylistAddBaselinesV1?.clear();
   }),
   key: vi.fn((index: number) => Array.from(storage.keys())[index] ?? null),
   get length() {
@@ -127,9 +141,10 @@ if (!URL.revokeObjectURL) {
 
 beforeEach(() => {
   storage.clear();
-  (globalThis as any).__tagifyBackgroundPolicyV1?.clear();
-  (globalThis as any).__tagifyRequestAccountingV1?.reset();
-  (globalThis as any).__tagifyPlaylistVersionsV1?.clear();
+  tagifyGlobals.__tagifyBackgroundPolicyV1?.clear();
+  tagifyGlobals.__tagifyRequestAccountingV1?.reset();
+  tagifyGlobals.__tagifyPlaylistVersionsV1?.clear();
+  tagifyGlobals.__tagifyPlaylistAddBaselinesV1?.clear();
   localStorageMock.getItem.mockClear();
   localStorageMock.setItem.mockClear();
   localStorageMock.removeItem.mockClear();
@@ -139,10 +154,10 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  (globalThis as any).__tagifySpotifyRequestsV1?.reset();
-  (globalThis as any).__tagifySmartPlaylistSchedulesV1?.clear();
-  (globalThis as any).__tagifyPendingWritesV1?.clear();
-  delete (globalThis as any).__tagifySpotifyRecoveryNoticeAt;
-  const versions = (globalThis as any).__tagifyReadVersionsV2;
+  tagifyGlobals.__tagifySpotifyRequestsV1?.reset();
+  tagifyGlobals.__tagifySmartPlaylistSchedulesV1?.clear();
+  tagifyGlobals.__tagifyPendingWritesV1?.clear();
+  delete tagifyGlobals.__tagifySpotifyRecoveryNoticeAt;
+  const versions = tagifyGlobals.__tagifyReadVersionsV2;
   if (versions) { versions.epoch++; versions.resources.clear(); }
 });

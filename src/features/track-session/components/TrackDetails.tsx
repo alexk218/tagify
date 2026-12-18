@@ -4,11 +4,9 @@ import React, { useCallback, useMemo, useState } from "react";
 import styles from "./TrackDetails.module.css";
 import { TagTaxonomy } from "@/types/tagData";
 import { formatTimestamp } from "@/utils/formatters";
-import ReactStars from "react-rating-stars-component";
+import { RatingStars } from "@/components/ui";
 import { SpotifyTrack } from "@/types/SpotifyTypes";
 import { Lock, LockOpen } from "lucide-react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faStar, faStarHalf } from "@fortawesome/free-solid-svg-icons";
 import { normalizeCamelotKey } from "@/utils/camelotKey";
 import {
   TrackDetailsTrackData,
@@ -39,6 +37,8 @@ interface TrackDetailsProps {
   onSetCamelotKey: (camelotKey: string | null) => void;
   onFillMissingAudioFeatures: (features: { bpm: number | null; camelotKey: string | null }) => void;
   onRemoveTag: (tagId: string) => void;
+  /** Removes every tag from the song in one step (one Undo brings them back). */
+  onClearTags?: () => void;
   activeTagFilters: string[];
   excludedTagFilters: string[];
   onToggleTagIncludeOff: (tagId: string) => void;
@@ -73,6 +73,7 @@ const TrackDetails: React.FC<TrackDetailsProps> = ({
   onSetCamelotKey,
   onFillMissingAudioFeatures,
   onRemoveTag,
+  onClearTags,
   onToggleTagIncludeOff,
   onPlayTrack,
   isLocked = false,
@@ -487,16 +488,13 @@ const TrackDetails: React.FC<TrackDetailsProps> = ({
               Rating: {trackData.rating > 0 ? trackData.rating : ""}
             </label>
             <div className={styles.ratingContainer}>
-              <div className={styles.stars} key={`stars-${trackData.rating}`}>
-                <ReactStars
+              <div className={styles.stars}>
+                <RatingStars
                   count={5}
                   value={trackData.rating || 0}
                   onChange={(newRating: number) => onSetRating(newRating)}
                   size={24}
                   isHalf={true}
-                  emptyIcon={<FontAwesomeIcon icon={faStar} />}
-                  halfIcon={<FontAwesomeIcon icon={faStarHalf} />}
-                  fullIcon={<FontAwesomeIcon icon={faStar} />}
                   activeColor="#ffd700"
                   color="var(--tagify-rating-control-muted, var(--spice-button-disabled))"
                 />
@@ -558,7 +556,7 @@ const TrackDetails: React.FC<TrackDetailsProps> = ({
       {/* TAGS SECTION */}
       <div className={styles.tagsSection}>
         {/* Timestamp metadata */}
-        {(trackData.dateCreated || trackData.dateModified) && (
+        {(trackData.dateCreated || trackData.dateModified || (hasGroupedTags && onClearTags)) && (
           <div className={styles.timestampMetadata}>
             <div className={styles.timestampRow}>
               {trackData.dateCreated && (
@@ -588,6 +586,16 @@ const TrackDetails: React.FC<TrackDetailsProps> = ({
                     {formatTimestamp(trackData.dateModified, true)}
                   </span>
                 </div>
+              )}
+              {hasGroupedTags && onClearTags && (
+                <button
+                  type="button"
+                  className={`${styles.clearButton} ${styles.clearTagsButton}`}
+                  onClick={onClearTags}
+                  title="Remove every tag from this song. Undo brings them back."
+                >
+                  Clear tags
+                </button>
               )}
             </div>
           </div>

@@ -12,10 +12,10 @@ const session = async () => ({ apiBaseUrl: "https://community.test", accessToken
 const REMIX = "1ArFwgEU2iQMq9dU43sGZ9";
 const ORIGINAL = "1fLhGF1JfGQYj6EZLndD86";
 const results: SpotifyTrackSearchResult[] = [
-  { id: REMIX, name: "Baby - Tony Romera Remix", artists: ["Four Tet", "Tony Romera"], album: "Baby Love Cry", playable: true },
-  { id: ORIGINAL, name: "Baby (feat. MARINA & Luis Fonsi)", artists: ["Clean Bandit", "MARINA", "Luis Fonsi"], album: null, playable: true },
+  { id: REMIX, name: "Darling - Remy Castel Remix", artists: ["Six Rooms", "Remy Castel"], album: "Sweet Lullaby Days", playable: true },
+  { id: ORIGINAL, name: "Darling (feat. CORALIE & Mateo Rivas)", artists: ["Bright Ferry", "CORALIE", "Mateo Rivas"], album: null, playable: true },
 ];
-const lookup = (n: number, extra: Record<string, unknown> = {}) => ({ requestId: `req-${n}`, title: "Baby", version: null, artists: ["Clean Bandit"], album: null, ...extra });
+const lookup = (n: number, extra: Record<string, unknown> = {}) => ({ requestId: `req-${n}`, title: "Darling", version: null, artists: ["Bright Ferry"], album: null, ...extra });
 
 /** Community's lookups route: one answer per GET, then the posted answers. */
 function community(answers: unknown[], options: { status?: number; postStatus?: number; retryAfter?: string } = {}) {
@@ -54,17 +54,26 @@ function sources(overrides: Partial<NowPlayingLookupSources> = {}, budget = Infi
 describe("Now playing lookups", () => {
   it("searches each lookup once and answers with the same song or null", async () => {
     const { request, posts, urls } = community([{ filler: true, lookups: [
-      lookup(1), lookup(2, { version: "Tony Romera Remix", artists: ["Four Tet"] }), lookup(3, { artists: ["Nobody"] }),
+      lookup(1), lookup(2, { version: "Remy Castel Remix", artists: ["Six Rooms"] }), lookup(3, { artists: ["Nobody"] }),
     ] }]);
     const { value, searched } = sources();
     const run = await runNowPlayingLookups(session, value, { request });
     expect(run).toEqual({ filler: true, lookups: 3, answered: 3, searches: 3 });
-    expect(searched).toEqual(["Baby Clean Bandit", "Baby Tony Romera Remix Four Tet", "Baby Nobody"]);
+    expect(searched).toEqual(["Darling Bright Ferry", "Darling Remy Castel Remix Six Rooms", "Darling Nobody"]);
     expect(posts).toEqual([
       { requestId: "req-1", spotifyTrackId: ORIGINAL }, { requestId: "req-2", spotifyTrackId: REMIX }, { requestId: "req-3", spotifyTrackId: null },
     ]);
     expect(urls[0]).toBe(`GET https://community.test/api/v2/sync/now-playing-lookups?deviceId=${deviceId}`);
     expect(value.pace).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads nothing while Community has the lane off, even for lookups it still lists", async () => {
+    const { request, posts } = community([{ paused: true, filler: true, lookups: [lookup(1)] }]);
+    const { value } = sources();
+    expect(await runNowPlayingLookups(session, value, { request })).toEqual({ filler: false, lookups: 0, answered: 0, searches: 0, stopped: "off" });
+    expect(value.search).not.toHaveBeenCalled();
+    expect(value.reserve).not.toHaveBeenCalled();
+    expect(posts).toEqual([]);
   });
 
   it("reads nothing on a desktop that isn't a filler", async () => {

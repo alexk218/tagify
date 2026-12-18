@@ -4,8 +4,77 @@ import { mergeTaxonomy, sameTaxonomy } from "./tagData.taxonomyMerge";
 type LibraryRecord = TrackData | PlaylistData | ArtistData;
 type RecordKey = "tracks" | "playlists" | "artists";
 
-function sameValue(left: unknown, right: unknown): boolean {
-  return left === right || JSON.stringify(left) === JSON.stringify(right);
+/** A value the walk below leaves to JSON.stringify (dates, maps, BigInt, very deep or circular values). */
+class NotPlainJson extends Error {}
+const MAX_PLAIN_DEPTH = 64;
+const ABSENT = 0, NULL = 1, PRIMITIVE = 2, ARRAY = 3, OBJECT = 4;
+
+/** How JSON.stringify writes a value: left out (in objects), null, a primitive, an array or an object. */
+function jsonKind(value: unknown): number {
+  switch (typeof value) {
+    case "undefined": case "function": case "symbol": return ABSENT;
+    case "number": return Number.isFinite(value) ? PRIMITIVE : NULL;
+    case "string": case "boolean": return PRIMITIVE;
+    case "object": {
+      if (value === null) return NULL;
+      if (typeof (value as { toJSON?: unknown }).toJSON === "function") throw new NotPlainJson();
+      const prototype = Object.getPrototypeOf(value);
+      if (Array.isArray(value) && prototype === Array.prototype) return ARRAY;
+      if (prototype === Object.prototype || prototype === null) return OBJECT;
+      throw new NotPlainJson();
+    }
+    default: throw new NotPlainJson();
+  }
+}
+
+function samePlainJson(left: unknown, right: unknown, depth: number): boolean {
+  if (left === right) return true;
+  if (depth > MAX_PLAIN_DEPTH) throw new NotPlainJson();
+  const kind = jsonKind(left);
+  if (kind !== jsonKind(right)) return false;
+  if (kind === ABSENT || kind === NULL) return true;
+  if (kind === PRIMITIVE) return false;
+  if (kind === ARRAY) {
+    const a = left as unknown[], b = right as unknown[];
+    if (a.length !== b.length) return false;
+    for (let index = 0; index < a.length; index += 1) {
+      // Inside arrays, values JSON leaves out are written as null.
+      const itemA = jsonKind(a[index]) === ABSENT ? null : a[index];
+      const itemB = jsonKind(b[index]) === ABSENT ? null : b[index];
+      if (!samePlainJson(itemA, itemB, depth + 1)) return false;
+    }
+    return true;
+  }
+  // Fields JSON leaves out are skipped; the rest must match in name, order and value.
+  const a = left as Record<string, unknown>, b = right as Record<string, unknown>;
+  const keysA = Object.keys(a), keysB = Object.keys(b);
+  let indexA = 0, indexB = 0;
+  for (;;) {
+    while (indexA < keysA.length && jsonKind(a[keysA[indexA]]) === ABSENT) indexA += 1;
+    while (indexB < keysB.length && jsonKind(b[keysB[indexB]]) === ABSENT) indexB += 1;
+    if (indexA === keysA.length || indexB === keysB.length) return indexA === keysA.length && indexB === keysB.length;
+    const key = keysA[indexA];
+    if (key !== keysB[indexB] || !samePlainJson(a[key], b[key], depth + 1)) return false;
+    indexA += 1;
+    indexB += 1;
+  }
+}
+
+/**
+ * Whether two values have the same JSON text, key order included: the answer
+ * `JSON.stringify(left) === JSON.stringify(right)` gives, without writing the
+ * text for the plain objects, arrays and primitives saved records hold. Other
+ * values (dates, maps, BigInt, circular values) are compared by
+ * JSON.stringify itself.
+ */
+export function sameValue(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  try {
+    return samePlainJson(left, right, 0);
+  } catch (error) {
+    if (!(error instanceof NotPlainJson)) throw error;
+    return JSON.stringify(left) === JSON.stringify(right);
+  }
 }
 
 /**

@@ -6,10 +6,12 @@ import {
   currentLookupSession, isCheckablePlaylist, planPlaylists, savedLookupLimit, scanTaggedByOthers,
   type TaggedByOthersOutcome, type TaggedByOthersProgress,
 } from "./taggedByOthersScan";
-import { SAVED_CHECK_FRESH_MS, taggedByOthersStore, type SavedCheck, type TaggedByOthersStore } from "./taggedByOthersStore";
+import { FULL_CHECK_EVERY_MS, SAVED_CHECK_FRESH_MS, taggedByOthersStore, type SavedCheck, type TaggedByOthersStore } from "./taggedByOthersStore";
 
 /** "Check again" comes back this long after a check finished, so tapping it can't keep re-reading Spotify. */
 export const CHECK_AGAIN_AFTER_MS = 30 * 60_000;
+/** A running check is saved at most this often; every answer still shows at once. */
+const SAVE_EVERY_MS = 2_000;
 
 export interface TaggedByOthersView extends TaggedByOthersOutcome {
   /** "loading" while the saved check is read; nothing is shown yet. */
@@ -23,8 +25,11 @@ export interface TaggedByOthersView extends TaggedByOthersOutcome {
 }
 
 type CheckOptions = { signal: AbortSignal; onProgress: (progress: TaggedByOthersProgress) => void; allowance: TaggedByOthersAllowance };
-/** Checks Liked Songs; with `continueFrom`, carries on from a check Spotify closed or reloaded part way through. */
-export type TaggedByOthersCheck = (options: CheckOptions & { continueFrom?: TaggedByOthersOutcome }) => Promise<TaggedByOthersOutcome>;
+/**
+ * Checks Liked Songs; with `continueFrom`, carries on from a check Spotify closed or reloaded part way
+ * through; with `newSince`, adds only the songs liked since that check, which asked about every one.
+ */
+export type TaggedByOthersCheck = (options: CheckOptions & { continueFrom?: TaggedByOthersOutcome; newSince?: TaggedByOthersOutcome }) => Promise<TaggedByOthersOutcome>;
 /** Checks the next playlists, carrying on from the check shown. */
 export type TaggedByOthersPlaylistCheck = (options: CheckOptions & { previous: TaggedByOthersOutcome; chosen?: readonly string[] }) => Promise<TaggedByOthersOutcome>;
 
@@ -49,10 +54,11 @@ function lookupLimit(): { batchSize?: number } | Pick<TaggedByOthersOutcome, "st
  * The check as the app runs it: Liked Songs through Spotify's desktop library, Community with this
  * device's session. Playlists aren't read: they took about 95% of the time for about 0.3% of the songs found.
  */
-export const checkLibrary: TaggedByOthersCheck = async ({ signal, onProgress, allowance, continueFrom }) => {
+export const checkLibrary: TaggedByOthersCheck = async ({ signal, onProgress, allowance, continueFrom, newSince }) => {
   const limit = lookupLimit();
-  if ("stopped" in limit) return { ...(continueFrom ?? NOTHING), stopped: limit.stopped };
-  return scanTaggedByOthers({ library: spotifyApiService, batchSize: limit.batchSize, allowance, signal, onProgress, continueFrom });
+  const from = continueFrom ?? newSince;
+  if ("stopped" in limit) return { ...(from ?? NOTHING), stopped: limit.stopped };
+  return scanTaggedByOthers({ library: spotifyApiService, batchSize: limit.batchSize, allowance, signal, onProgress, continueFrom: from, newSongsOnly: !continueFrom && !!newSince });
 };
 
 /**
@@ -116,6 +122,17 @@ export function checkCompletedDetails(outcome: TaggedByOthersOutcome): ProductEv
   };
 }
 
+/**
+ * Whether the daily check behind `saved` can ask only about songs liked since: `saved` asked about
+ * every Liked Song (no playlists, nothing stopped or left out) and every song was last asked about
+ * less than a week ago. Otherwise every Liked Song is asked about again, as a check the member starts is.
+ */
+export function checksNewSongsOnly(saved: SavedCheck, now: number): boolean {
+  const { outcome } = saved;
+  return !saved.inProgress && outcome.scope === "liked" && outcome.stopped === null && !outcome.capped
+    && outcome.songIds.length === outcome.checked && now - (saved.fullCheckAt ?? saved.checkedAt) < FULL_CHECK_EVERY_MS;
+}
+
 const WAITING: TaggedByOthersView = { phase: "loading", ...NOTHING, checking: null, checkedAt: null, refreshing: false };
 const shown = (check: SavedCheck): TaggedByOthersView => ({ phase: "done", ...NOTHING, ...check.outcome, checking: null, checkedAt: check.checkedAt, refreshing: false });
 /** A check saved while it ran, shown as running again while it continues. */
@@ -152,7 +169,11 @@ const initialView = (account: string | null): TaggedByOthersView => {
 
 // The check that is running. It belongs to the account, not to the view: closing and reopening
 // Community shows the same check instead of starting another one from the top.
-interface Job { account: string; controller: AbortController; view: TaggedByOthersView; listeners: Set<(view: TaggedByOthersView) => void> }
+interface Job {
+  account: string; controller: AbortController; view: TaggedByOthersView; listeners: Set<(view: TaggedByOthersView) => void>;
+  /** Writes the newest unsaved progress now. */
+  saveNow: () => void;
+}
 let job: Job | null = null;
 
 /** Stops a running check and forgets the one kept in memory (the saved one is the store's). For another account or disconnecting. */
@@ -169,7 +190,8 @@ interface Dependencies { check: TaggedByOthersCheck; checkMore: TaggedByOthersPl
 /**
  * Starts a check. "liked" checks Liked Songs from the top, "playlists" the next playlists after the
  * check shown, "resume" continues a check saved while it ran (Spotify closed or reloaded part way),
- * and "refresh" checks Liked Songs again quietly behind a day-old check, which stays on screen.
+ * and "refresh" checks Liked Songs again quietly behind a day-old check, which stays on screen: only
+ * the songs liked since it, or every song once a week (`checksNewSongsOnly`).
  */
 function startCheck(account: string, kind: "liked" | "playlists" | "resume" | "refresh", { check, checkMore, store, now, allowance }: Dependencies, saved: SavedCheck | null = null, chosen?: readonly string[]): Job | null {
   const continued = kind === "resume" ? saved : null;
@@ -177,31 +199,53 @@ function startCheck(account: string, kind: "liked" | "playlists" | "resume" | "r
     : continued && continued.outcome.scope !== "liked" ? continued : null;
   if (kind === "playlists" && !previous) return null;
   const quiet = kind === "refresh" ? saved : null;
+  const newSongsOnly = !!quiet && checksNewSongsOnly(quiet, now());
   job?.controller.abort();
   const controller = new AbortController();
   const begin: TaggedByOthersView = quiet ? { ...shown(quiet), refreshing: true }
     : continued ? resumed(continued)
     : previous ? { ...shown(previous), phase: "checking", checking: "playlists", stopped: null, checkedAt: null }
     : { ...WAITING, phase: "checking", checking: "liked" };
-  const current: Job = { account, controller, view: begin, listeners: new Set() };
+  const current: Job = { account, controller, view: begin, listeners: new Set(), saveNow: () => {} };
   job = current;
   const publish = (view: TaggedByOthersView) => {
     current.view = view;
     for (const listener of current.listeners) listener(view);
   };
-  // Every answer from Community is saved, so leaving, closing or reloading Spotify loses at most one
-  // batch. Saves land in order and only the newest waiting one is written, so a slow disk never
-  // builds a queue. A quiet check keeps the day-old one saved until it has something better.
+  // A running check is saved at most every SAVE_EVERY_MS (each save holds every song checked so
+  // far), so closing or reloading Spotify continues from up to that much earlier. Leaving Community
+  // and finishing save at once. Saves land in order and only the newest waiting one is written, so
+  // a slow disk never builds a queue. Nothing is written once the check is stopped. A quiet check
+  // keeps the day-old one saved until it has something better.
   let saving: Promise<void> = Promise.resolve();
   let next: SavedCheck | null = null;
-  const save = (check: SavedCheck) => {
-    next = check;
+  let lastWriteAt = -Infinity;
+  let waiting: ReturnType<typeof setTimeout> | null = null;
+  const write = () => {
+    if (waiting) clearTimeout(waiting);
+    waiting = null;
+    if (!next) return;
+    lastWriteAt = Date.now();
     saving = saving.then(() => {
-      const write = next;
+      const check = next;
       next = null;
-      return write && !controller.signal.aborted ? store.save(write) : undefined;
+      return check && !controller.signal.aborted ? store.save(check) : undefined;
     }).catch(() => {});
   };
+  const save = (check: SavedCheck, { atOnce = false } = {}) => {
+    next = check;
+    if (atOnce) { write(); return; }
+    if (waiting) return;
+    const wait = lastWriteAt + SAVE_EVERY_MS - Date.now();
+    if (wait <= 0) write();
+    else waiting = setTimeout(write, wait);
+  };
+  current.saveNow = write;
+  controller.signal.addEventListener("abort", () => {
+    if (waiting) clearTimeout(waiting);
+    waiting = null;
+    next = null;
+  });
   const base = previous?.outcome ?? continued?.outcome ?? NOTHING;
   const onProgress = (progress: TaggedByOthersProgress) => {
     if (controller.signal.aborted || quiet) return;
@@ -211,6 +255,7 @@ function startCheck(account: string, kind: "liked" | "playlists" | "resume" | "r
   const options = { signal: controller.signal, onProgress, allowance: allowance(account) };
   const run = previous ? checkMore({ ...options, previous: previous.outcome, chosen })
     : continued ? check({ ...options, continueFrom: continued.outcome })
+    : quiet && newSongsOnly ? check({ ...options, newSince: quiet.outcome })
     : check(options);
   void run
     .catch((): TaggedByOthersOutcome => ({ ...base, stopped: "unreachable" }))
@@ -219,17 +264,24 @@ function startCheck(account: string, kind: "liked" | "playlists" | "resume" | "r
       job = null;
       // A quiet check that couldn't finish leaves the day-old one in place; it runs again next time.
       if (quiet && outcome.stopped !== null) { publish(shown(quiet)); return; }
-      const finished: SavedCheck = { account, checkedAt: now(), outcome };
+      const checkedAt = now();
+      // When every Liked Song was last asked about: now, after a whole Liked Songs check that finished;
+      // kept from the check before, after one that asked only about songs liked since.
+      const fullCheckAt = quiet && newSongsOnly ? quiet.fullCheckAt ?? quiet.checkedAt
+        : !previous && outcome.stopped === null ? checkedAt : undefined;
+      const finished: SavedCheck = { account, checkedAt, outcome, ...(fullCheckAt !== undefined ? { fullCheckAt } : {}) };
       // A Liked Songs check Community couldn't answer is saved as still running, so the next time
       // Community opens it continues from the songs already checked. Anything else is kept as it
       // ended, so reopening Community or reloading Spotify shows it instead of reading the library again.
       const communityFailed = outcome.stopped === "unreachable" || outcome.stopped === "paused" || outcome.stopped === "not-available";
       if (communityFailed && !previous) {
-        if (outcome.songIds.length) save({ ...finished, inProgress: true });
+        if (outcome.songIds.length) save({ ...finished, inProgress: true }, { atOnce: true });
       } else {
         remembered = finished;
-        save(finished);
+        save(finished, { atOnce: true });
       }
+      // Whatever the check saved while running is on disk now too.
+      write();
       publish(shown(finished));
       if (!previous) recordProductInteraction("community_library_check_completed", checkCompletedDetails(outcome));
     });
@@ -239,8 +291,9 @@ function startCheck(account: string, kind: "liked" | "playlists" | "resume" | "r
 /**
  * Other members' tags on this member's Liked Songs (and playlists, when they ask). Shows the last
  * check at once: the running one, the one from this Spotify session, or the one saved on this
- * computer. Checks by itself only when there is none, or the saved one is over a day old. A check
- * keeps going when the view closes and stops when the account changes or the member disconnects.
+ * computer. Checks by itself only when there is none, or the saved one is over a day old (then only
+ * songs liked since, and every song once a week). A check keeps going when the view closes and
+ * stops when the account changes or the member disconnects.
  * `checkAgain` checks Liked Songs now; `checkPlaylists` checks the next playlists.
  */
 export function useTaggedByOthers(account: string | null, {
@@ -289,6 +342,8 @@ export function useTaggedByOthers(account: string | null, {
       attachedTo?.listeners.delete(show);
     };
   }, [account, attempt, check, checkMore, store, now, allowance]);
+  // Leaving Community saves what the running check found so far at once; it goes on saving after.
+  useEffect(() => () => job?.saveNow(), []);
 
   const begin = useCallback((kind: "liked" | "playlists", chosen?: readonly string[]) => {
     // A quiet check behind a day-old one gives way to the member's own.

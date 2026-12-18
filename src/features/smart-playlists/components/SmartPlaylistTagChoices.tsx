@@ -1,12 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Portal } from "@/components/ui";
-import { storageService } from "@/services/storage/StorageService";
 import { smartPlaylistSyncService } from "@/services/SmartPlaylistSyncService";
 import type { TagDataStructure } from "@/types/tagData";
 import { findDisplayTagName } from "@/utils/tagTaxonomy";
 import { evaluateTagFilterFormula, expandTagGroupTerms, flattenTagFilterFormula, flattenExcludedTagFilterFormula, formatTagFilterFormula } from "@/utils/tagFilterGroups";
 import { smartPlaylistTagChoices, type TagChoice } from "../utils/smartPlaylist.tagChoices";
-import { loadSmartPlaylistsFromStorage } from "../utils/smartPlaylist.storage";
+import { loadTagChoiceData } from "../utils/smartPlaylist.tagChoiceData";
 import { isAnotherDialogOpen } from "@/utils/openDialogs";
 import styles from "./SmartPlaylistTagChoices.module.css";
 
@@ -23,12 +22,17 @@ export default function SmartPlaylistTagChoices({ enabled }: { enabled: boolean 
   useEffect(() => {
     if (!enabled) return;
     let active = true;
-    const load = () => { void (async () => {
-      const playlists = await loadSmartPlaylistsFromStorage();
-      if (!playlists.some((playlist) => playlist.isActive && playlist.pendingTagChoices?.length)) { if (active) setData(null); return; }
-      const next = await storageService.loadAllStrict();
-      if (active) setData(next);
-    })().catch(() => { /* Sync retries when storage recovers. */ }); };
+    let scheduled = false;
+    // Events sent together (a save and its Smart Playlist update) share one read.
+    const load = () => {
+      if (scheduled) return;
+      scheduled = true;
+      queueMicrotask(() => {
+        scheduled = false;
+        void loadTagChoiceData().then((next) => { if (active) setData(next); })
+          .catch(() => { /* Sync retries when storage recovers. */ });
+      });
+    };
     load();
     window.addEventListener("tagify:smartPlaylistsUpdated", load);
     window.addEventListener("tagify:durableStateRestored", load);
@@ -79,7 +83,7 @@ export default function SmartPlaylistTagChoices({ enabled }: { enabled: boolean 
     setBusy(true); setError("");
     try {
       await smartPlaylistSyncService.resolveTagChoice(playlist.playlistId, uri, choice);
-      setData(await storageService.loadAllStrict());
+      setData(await loadTagChoiceData());
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Your choice could not be saved. Please try again.");
     } finally { setBusy(false); }

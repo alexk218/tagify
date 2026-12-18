@@ -12,6 +12,7 @@ const { indexedDBStorageMock } = vi.hoisted(() => ({
     loadAllStrict: vi.fn(),
     saveAll: vi.fn(),
     saveTrackChanges: vi.fn(),
+    patchTracks: vi.fn(),
   },
 }));
 
@@ -45,11 +46,19 @@ const emptyLibrary = (): TagDataStructure => ({
   ...defaultTagData, taxonomy: createEmptyTaxonomy(), tracks: {}, playlists: {}, artists: {}, smartPlaylists: [],
 });
 
+/** Songs the startup cleanup removes: each removal is checked against the saved song as it is made. */
+function removedAtStartup() {
+  const changes = indexedDBStorageMock.patchTracks.mock.calls.at(-1)?.[0] as Record<string, (current: unknown) => unknown> | undefined;
+  const blank = { rating: 0, energy: 0, bpm: null, tagIds: [] };
+  return Object.entries(changes ?? {}).filter(([, change]) => change(blank) === null && change({ ...blank, tagIds: ["rock"] }) === undefined).map(([uri]) => uri);
+}
+
 describe("MigrationOrchestrator", () => {
   beforeEach(() => {
     window.localStorage.clear();
     vi.clearAllMocks();
     indexedDBStorageMock.saveTrackChanges.mockResolvedValue(true);
+    indexedDBStorageMock.patchTracks.mockResolvedValue({});
     indexedDBStorageMock.getAllSmartPlaylists.mockResolvedValue([]);
     indexedDBStorageMock.saveAll.mockResolvedValue(true);
   });
@@ -440,9 +449,7 @@ describe("MigrationOrchestrator", () => {
     expect(result.data.tracks).toEqual({
       "spotify:track:retained": retainedTrack,
     });
-    expect(indexedDBStorageMock.saveTrackChanges).toHaveBeenCalledWith(
-      new Map([["spotify:track:stale", null]]),
-    );
+    expect(removedAtStartup()).toEqual(["spotify:track:stale"]);
     expect(result.migrationsRun).toContain("cleanupInlineEditorEmptyTracks");
   });
 
@@ -468,7 +475,7 @@ describe("MigrationOrchestrator", () => {
 
     expect(result.success).toBe(true);
     expect(result.data.tracks).toEqual({ "spotify:track:retained": retainedTrack });
-    expect(indexedDBStorageMock.saveTrackChanges).toHaveBeenCalledWith(new Map([["spotify:track:blank", null]]));
+    expect(removedAtStartup()).toEqual(["spotify:track:blank"]);
     expect(result.migrationsRun).toEqual([]);
   });
 });

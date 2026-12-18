@@ -4,16 +4,16 @@ import {
   SPOTIFY_SEARCH_LOOKUP_DAILY_SEARCHES, SpotifySearchLookupScheduler, newSpotifySearchLookupMemory, runSpotifySearchLookups,
   withinSpotifySearchDailyCap, type SpotifySearchLookupSources,
 } from "../CommunitySpotifySearchLookups";
-import { LOOKUP_POLL_MS } from "../CommunityLookupLane";
+import { LOOKUP_POLL_MS, NOT_A_FILLER_RECHECK_MS } from "../CommunityLookupLane";
 
 const deviceId = "11111111-1111-4111-8111-111111111111";
 const session = async () => ({ apiBaseUrl: "https://community.test", accessToken: "token", deviceId });
-const M83 = { providerId: "63MQldklfxkjYDoUE4Tppz", name: "M83" };
+const NOVA_NINE = { providerId: "63MQldklfxkjYDoUE4Tppz", name: "Nova Nine" };
 const item = (n: number): SpotifySearchLookupItemV1 => ({
-  providerId: `1eyzqe2QqGZUmfcPZtrIy${n}`, name: `Midnight City ${n}`, imageUrl: "https://i.scdn.co/image/ab67616d0000b273", artists: [M83],
+  providerId: `1eyzqe2QqGZUmfcPZtrIy${n}`, name: `Lantern City ${n}`, imageUrl: "https://i.scdn.co/image/ab67616d0000b273", artists: [NOVA_NINE],
 });
 const page = Array.from({ length: 12 }, (_, n) => item(n % 10));
-const search = (n: number, extra: Record<string, unknown> = {}) => ({ requestId: `req-${n}`, query: "midnight city m83", kind: "track", ...extra });
+const search = (n: number, extra: Record<string, unknown> = {}) => ({ requestId: `req-${n}`, query: "lantern city nova nine", kind: "track", ...extra });
 
 /** Community's searches route: one answer per GET, then the posted answers. */
 function community(answers: unknown[], options: { status?: number; postStatus?: number } = {}) {
@@ -55,7 +55,7 @@ describe("Spotify search lookups", () => {
     const { value, track } = sources();
     const run = await runSpotifySearchLookups(session, value, { request });
     expect(run).toEqual({ filler: true, lookups: 2, answered: 2, searches: 2 });
-    expect(track.mock.calls).toEqual([["midnight city m83"], ["nothing at all"]]);
+    expect(track.mock.calls).toEqual([["lantern city nova nine"], ["nothing at all"]]);
     expect(posts).toEqual([{ requestId: "req-1", items: page.slice(0, 10) }, { requestId: "req-2", items: [] }]);
     expect(urls[0]).toBe(`GET https://community.test/api/v2/sync/spotify-search-lookups?deviceId=${deviceId}`);
     expect(urls[1]).toBe("POST https://community.test/api/v2/sync/spotify-search-lookups");
@@ -123,6 +123,31 @@ describe("Spotify search lookups", () => {
     const { value, track } = sources();
     expect((await runSpotifySearchLookups(session, value, { request })).stopped).toBe("unsupported");
     expect(track).not.toHaveBeenCalled();
+  });
+
+  it("reads nothing while Community has the lane off, even for searches it still lists", async () => {
+    const { request, posts } = community([{ paused: true, filler: true, searches: [search(1)] }]);
+    const { value, track } = sources();
+    expect(await runSpotifySearchLookups(session, value, { request })).toEqual({ filler: false, lookups: 0, answered: 0, searches: 0, stopped: "off" });
+    expect(track).not.toHaveBeenCalled();
+    expect(value.reserve).not.toHaveBeenCalled();
+    expect(posts).toEqual([]);
+  });
+
+  it("asks again only every few hours while the lane is off, and ignores nudges meanwhile", async () => {
+    const waits: number[] = [];
+    let timer: (() => void) | null = null;
+    const run = vi.fn(async () => ({ filler: false, lookups: 0, answered: 0, searches: 0, stopped: "off" as const }));
+    const scheduler = new SpotifySearchLookupScheduler({
+      run, setTimer: (callback, ms) => { timer = callback; waits.push(ms); return ms; }, clearTimer: () => { timer = null; },
+    });
+    scheduler.poll();
+    await scheduler.pending;
+    scheduler.nudge();
+    expect(waits).toEqual([NOT_A_FILLER_RECHECK_MS]);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(timer).not.toBeNull();
+    scheduler.stop();
   });
 
   it("caps searches a day on this computer, under its own key", () => {

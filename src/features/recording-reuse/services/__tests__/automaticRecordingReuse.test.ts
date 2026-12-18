@@ -20,7 +20,7 @@ it("shows checking then reuses tagging for both exact unopened releases, extendi
   let finish!: (value: typeof identity) => void;
   const lookup = vi.spyOn(spotifyApiService, "getRecordingIdentity").mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValue(identity);
   const changed = vi.fn(async () => undefined);
-  const pending = checkAutomaticRecordingReuse({ uri: b, name: identity.name, details: { albumName: "USB002 REMIXES" } }, { [a]: source }, changed);
+  const pending = checkAutomaticRecordingReuse({ uri: b, name: identity.name, details: { albumName: "TPX004 REMIXES" } }, { [a]: source }, changed);
   await vi.waitFor(() => expect(lookup).toHaveBeenCalledTimes(1));
   expect(getRecordingReuseStatus(b)).toBe("checking");
   finish(identity); await pending;
@@ -32,7 +32,7 @@ it("shows checking then reuses tagging for both exact unopened releases, extendi
   for (const uri of [a, b, c]) expect(saved[uri]).toMatchObject({ rating: 3, energy: 4, tagIds: [house] });
   expect(saved[a].dateModified).toBe(20);
   expect(saved[b].dateModified).toBe(first[b].dateModified);
-  expect(saved[b]).toMatchObject({ albumName: "USB002 REMIXES", bpm: null });
+  expect(saved[b]).toMatchObject({ albumName: "TPX004 REMIXES", bpm: null });
 });
 it("shares in-flight lookups, bounds concurrency and keeps failed checks separate by account", async () => {
   const releases = [b, c, ...["d", "e", "f"].map(char => `spotify:track:${char.repeat(22)}`)];
@@ -83,15 +83,15 @@ it("does not save a match after the playlist row is recycled during its identity
   expect(changed).not.toHaveBeenCalled();
 });
 
-it("recovers a rating-only Seventh Ciel record from observed details without a metadata request", async () => {
+it("recovers a rating-only Ninth Lumen record from observed details without a metadata request", async () => {
   const single = "spotify:track:4PkAV9y5D0Cp7XAWBmh55t", album = "spotify:track:4JJODZSD4UqV4lQfM7gnD3";
   const legacy = { rating: 5, energy: 0, bpm: 112, camelotKey: "11A", tagIds: [], dateModified: 42 };
   await indexedDBStorage.saveAll({ ...defaultTagData, tracks: { [single]: legacy } });
-  const exactIdentity = { isrc: "QMDA62673614", name: "Seventh Ciel", durationMs: 370025, artistIds: ["3SEr9Sytj074YnBHmoI4Bd"] };
+  const exactIdentity = { isrc: "QMDA62673614", name: "Ninth Lumen", durationMs: 370025, artistIds: ["3SEr9Sytj074YnBHmoI4Bd"] };
   const lookup = vi.spyOn(spotifyApiService, "getRecordingIdentity").mockResolvedValue(exactIdentity);
   const changed = vi.fn(async () => undefined);
-  await checkAutomaticRecordingReuse({ uri: single, name: exactIdentity.name, details: { artists: "SimbaSōl" } }, { [single]: legacy }, changed);
-  expect(await indexedDBStorage.getTrack(single)).toEqual({ ...legacy, name: "Seventh Ciel", artists: "SimbaSōl" });
+  await checkAutomaticRecordingReuse({ uri: single, name: exactIdentity.name, details: { artists: "Lumiōra" } }, { [single]: legacy }, changed);
+  expect(await indexedDBStorage.getTrack(single)).toEqual({ ...legacy, name: "Ninth Lumen", artists: "Lumiōra" });
   expect(lookup).not.toHaveBeenCalled();
   await checkAutomaticRecordingReuse({ uri: album, name: exactIdentity.name }, (await indexedDBStorage.loadAllStrict()).tracks, changed);
   expect(await indexedDBStorage.getTrack(album)).toMatchObject({ rating: 5, recordingIdentity: exactIdentity });

@@ -11,6 +11,11 @@ describe("Community sync copy", () => {
     expect(backupLabel("offline")).toBe("Offline. Your changes will back up when you reconnect.");
   });
 
+  it("says a change still waiting is safe and will retry, not that backing up failed", () => {
+    expect(backupLabel("waiting")).toBe("Some changes haven't backed up yet. They're safe on this device, and Tagify will try again.");
+    expect(backupLabel("waiting")).not.toMatch(/couldn't back up/i);
+  });
+
   it("explains an interrupted backup without exposing internal recovery terms", () => {
     expect(communitySyncStatusLabel("snapshot-required")).toBe("Backup paused. Your library is still on this device.");
     expect(communityErrorMessage(new Error("snapshot_required: local change set exceeds a normal sync batch"), "Try again."))

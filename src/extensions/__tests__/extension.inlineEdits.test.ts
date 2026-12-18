@@ -39,7 +39,7 @@ const tagId = (name: string) =>
 const [rock, pop, jazz] = [tagId("Rock"), tagId("Pop"), tagId("Jazz")];
 const songUri = `spotify:track:${"e".repeat(22)}`;
 const song: TrackData = {
-  name: "Slide", artists: "Low", rating: 2, energy: 0, bpm: null, camelotKey: null,
+  name: "Slide", artists: "Tidewell", rating: 2, energy: 0, bpm: null, camelotKey: null,
   tagIds: [rock], dateCreated: 1_000, dateModified: 1_000,
 };
 const library = (): TagDataStructure => ({
@@ -368,7 +368,7 @@ it("updates all three simultaneous playlist columns when tags are added or remov
   const ids = ["0FM31M7JGTYVgwcXJRZyTi", "7vuklW2wWZysUHbQigchbX", "39vBNPpuGv5U6MlNMa346j"];
   const codes = ["US2641219402", "US2641005202", "US2641299902"];
   const uris = ids.map(id => `spotify:track:${id}`);
-  const name = "Altering the Future";
+  const name = "Bending the Present";
   const identity = (i: number) => ({ isrc: codes[i], artistIds: ["4f5V3PQ66nIrBCqugJtaGn"], durationMs: 334440, name });
   await indexedDBStorage.saveTrack(uris[0], { ...song, name, recordingIdentity: identity(0) });
   window.dispatchEvent(new CustomEvent("tagify:dataUpdated", { detail: { type: "save" } }));
@@ -435,16 +435,16 @@ it("repairs a nameless five-star single from its visible row and updates the alb
   await indexedDBStorage.saveTrack(single, legacy);
   window.dispatchEvent(new CustomEvent("tagify:dataUpdated", { detail: { type: "save" } }));
   await new Promise(resolve => setTimeout(resolve, 400));
-  const lookup = vi.spyOn(spotifyApiService, "getRecordingIdentity").mockResolvedValue({ isrc: "QMDA62673614", artistIds: ["3SEr9Sytj074YnBHmoI4Bd"], durationMs: 370025, name: "Seventh Ciel" });
+  const lookup = vi.spyOn(spotifyApiService, "getRecordingIdentity").mockResolvedValue({ isrc: "QMDA62673614", artistIds: ["3SEr9Sytj074YnBHmoI4Bd"], durationMs: 370025, name: "Ninth Lumen" });
   const main = document.createElement("main");
-  main.innerHTML = `<div class="main-trackList-indexable" role="grid">${[album, single].map((_, index) => `<div role="row" class="main-trackList-trackListRow"><div role="gridcell" aria-colindex="1">${index + 1}</div><div role="gridcell" aria-colindex="2"><div class="main-trackList-rowMainContentTitle"><mark>Seven</mark><span>th Ciel</span></div><div class="main-trackList-rowMainContentSubTitle">SimbaSōl</div></div><div role="gridcell" aria-colindex="3">6:10</div></div>`).join("")}</div>`;
+  main.innerHTML = `<div class="main-trackList-indexable" role="grid">${[album, single].map((_, index) => `<div role="row" class="main-trackList-trackListRow"><div role="gridcell" aria-colindex="1">${index + 1}</div><div role="gridcell" aria-colindex="2"><div class="main-trackList-rowMainContentTitle"><mark>Nin</mark><span>th Lumen</span></div><div class="main-trackList-rowMainContentSubTitle">Lumiōra</div></div><div role="gridcell" aria-colindex="3">6:10</div></div>`).join("")}</div>`;
   const rows = [...main.querySelectorAll<HTMLElement>("[role=row]")];
   rows.forEach((row, index) => Object.assign(row, { __reactFiber$test: { memoizedProps: { uri: [album, single][index] } } }));
   document.body.append(main);
   window.dispatchEvent(new CustomEvent("tagify:settingsChanged", { detail: { tracklistDisplayMode: "combined" } }));
   try {
     await eventually(async () => {
-      expect(await indexedDBStorage.getTrack(single)).toMatchObject({ name: "Seventh Ciel", artists: "SimbaSōl", rating: 5, dateModified: 42 });
+      expect(await indexedDBStorage.getTrack(single)).toMatchObject({ name: "Ninth Lumen", artists: "Lumiōra", rating: 5, dateModified: 42 });
       expect(await indexedDBStorage.getTrack(album)).toMatchObject({ rating: 5 });
       rows.forEach(row => expect(row.querySelector('[aria-label="Clear 5 star rating"]')).not.toBeNull());
     });
@@ -467,12 +467,12 @@ it("retains the available title when rating a previously unsaved song from the p
   const previous = player.data;
   const songChange = (vi.mocked(spicetify.Player.addEventListener).mock.calls as unknown as [string, () => void][]).find(([event]) => event === "songchange")![1];
   const lookup = vi.spyOn(spotifyApiService, "getRecordingIdentity");
-  player.data = { item: { uri, name: "Seventh Ciel", metadata: { artist_name: "SimbaSōl" } } };
+  player.data = { item: { uri, name: "Ninth Lumen", metadata: { artist_name: "Lumiōra" } } };
   songChange();
   try {
     await eventually(() => expect(control()?.dataset.tagifyTrackUri).toBe(uri));
     button("Set rating to 5 stars")!.click();
-    await eventually(async () => expect(await indexedDBStorage.getTrack(uri)).toMatchObject({ rating: 5, name: "Seventh Ciel", artists: "SimbaSōl" }));
+    await eventually(async () => expect(await indexedDBStorage.getTrack(uri)).toMatchObject({ rating: 5, name: "Ninth Lumen", artists: "Lumiōra" }));
     expect(lookup).not.toHaveBeenCalled();
   } finally { lookup.mockRestore(); player.data = previous; songChange(); }
 });

@@ -11,7 +11,7 @@ const trackUri = (index: number) => `spotify:track:${id("track", index)}`;
 const albumUri = (index: number) => `spotify:album:${id("album", index)}`;
 const cover = (width: number) => ({ url: `https://i.scdn.co/image/ab67616d0000${width}`, width, height: width });
 const release = (overrides: Partial<SpotifyAlbumRelease> = {}): SpotifyAlbumRelease => ({
-  name: "Discovery", type: "ALBUM", date: { isoString: "2001-03-12T00:00:00Z", precision: "DAY" },
+  name: "Glasspane", type: "ALBUM", date: { isoString: "2001-03-12T00:00:00Z", precision: "DAY" },
   coverSources: [cover(64), cover(300), cover(640)], ...overrides,
 });
 
@@ -46,8 +46,8 @@ describe("a song's release as Tagify sends it to Community", () => {
   });
 
   it("files an EP as a single and refuses releases it can't name accurately", () => {
-    expect(songReleaseAlbum(albumUri(1), release({ type: "EP", name: "  Homework\n(Remixes) " }))).toEqual({
-      providerId: id("album", 1), name: "Homework (Remixes)", albumType: "single", releaseDate: "2001-03-12", imageUrl: cover(300).url,
+    expect(songReleaseAlbum(albumUri(1), release({ type: "EP", name: "  Classwork\n(Remixes) " }))).toEqual({
+      providerId: id("album", 1), name: "Classwork (Remixes)", albumType: "single", releaseDate: "2001-03-12", imageUrl: cover(300).url,
     });
     expect(songReleaseAlbum(albumUri(1), release({ type: "COMPILATION" }))?.albumType).toBe("compilation");
     expect(songReleaseAlbum(albumUri(1), release({ type: "AUDIOBOOK" }))).toBeNull();
@@ -67,7 +67,7 @@ describe("reading songs' releases", () => {
         [trackUri(3), { isrc: null, albumUri: albumUri(2) }],
       ])),
       trackRelease: vi.fn(async () => ({ isrc: "usdu-w00-00061", albumUri: albumUri(2) })),
-      albumRelease: vi.fn(async (uri: string) => uri === albumUri(2) ? release({ name: "One More Time", type: "SINGLE" }) : release()),
+      albumRelease: vi.fn(async (uri: string) => uri === albumUri(2) ? release({ name: "One More Round", type: "SINGLE" }) : release()),
     });
 
     const result = await resolveSongReleases([track(1), track(2), track(3)], source, new Map());
@@ -78,9 +78,9 @@ describe("reading songs' releases", () => {
     expect(source.trackRelease).toHaveBeenCalledWith(trackUri(3));
     expect(source.albumRelease).toHaveBeenCalledTimes(2);
     expect(result.found.map((item) => [item.entity.providerId, item.isrc, item.album.name, item.album.albumType])).toEqual([
-      [id("track", 1), "GBDUW0000059", "Discovery", "album"],
-      [id("track", 2), "GBDUW0000060", "Discovery", "album"],
-      [id("track", 3), "USDUW0000061", "One More Time", "single"],
+      [id("track", 1), "GBDUW0000059", "Glasspane", "album"],
+      [id("track", 2), "GBDUW0000060", "Glasspane", "album"],
+      [id("track", 3), "USDUW0000061", "One More Round", "single"],
     ]);
     expect(() => assertSongReleaseReport({ protocolVersion: 1, deviceId: "41900000-0000-4000-8000-000000000011", items: result.found })).not.toThrow();
   });
@@ -196,7 +196,7 @@ describe("sending song releases", () => {
     ]);
     expect(calls[1].body).toEqual({
       protocolVersion: 1, deviceId,
-      items: [{ entity: track(1), isrc: "GBDUW0000059", album: { providerId: id("album", 1), name: "Discovery", albumType: "album", releaseDate: "2001-03-12", imageUrl: cover(300).url } }],
+      items: [{ entity: track(1), isrc: "GBDUW0000059", album: { providerId: id("album", 1), name: "Glasspane", albumType: "album", releaseDate: "2001-03-12", imageUrl: cover(300).url } }],
     });
     expect(() => assertSongReleaseReport(calls[1].body)).not.toThrow();
   });

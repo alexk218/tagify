@@ -20,14 +20,14 @@ afterEach(() => {
 it("adds local files this computer's Spotify lists, after catalog songs, and leaves the rest", async () => {
   const add = vi.spyOn(platform.PlaylistAPI, "add").mockResolvedValue(undefined);
   const result = await spotifyApiService.updatePlaylistTracks("locals", [HERE, "spotify:track:a", ELSEWHERE], []);
-  expect(result).toEqual({ success: true, added: ["spotify:track:a", HERE], removed: [] });
+  expect(result).toEqual({ success: true, added: ["spotify:track:a", HERE], removed: [], alreadyPresent: [] });
   expect(add.mock.calls.map(call => call[1])).toEqual([["spotify:track:a"], [HERE]]);
 });
 
 it("keeps catalog additions when Spotify refuses a local file, and stops trying local files", async () => {
   const add = vi.spyOn(platform.PlaylistAPI, "add").mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("refused"));
   const result = await spotifyApiService.updatePlaylistTracks("refused", ["spotify:track:a", HERE], []);
-  expect(result).toEqual({ success: true, added: ["spotify:track:a"], removed: [] });
+  expect(result).toEqual({ success: true, added: ["spotify:track:a"], removed: [], alreadyPresent: [] });
   expect(add).toHaveBeenCalledTimes(2);
   expect(localFileAddsAvailable()).toBe(false);
   expect(await addableHere([HERE])).toEqual({ addable: [], localElsewhere: [HERE] });
@@ -42,6 +42,6 @@ it("never adds a local file already in the playlist", async () => {
   vi.spyOn(platform.PlaylistAPI, "getContents").mockResolvedValue({ items: [{ uri: HERE, uid: "1" }] });
   const add = vi.spyOn(platform.PlaylistAPI, "add").mockResolvedValue(undefined);
   const result = await spotifyApiService.updatePlaylistTracks("present", [HERE], []);
-  expect(result).toEqual({ success: true, added: [], removed: [] });
+  expect(result).toEqual({ success: true, added: [], removed: [], alreadyPresent: [HERE] });
   expect(add).not.toHaveBeenCalled();
 });

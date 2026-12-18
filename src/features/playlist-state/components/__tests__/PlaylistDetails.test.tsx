@@ -268,7 +268,7 @@ describe("PlaylistDetails", () => {
   it("lists every album track with what you've set on it", async () => {
     vi.mocked(spotifyApiService.getAlbumTracks).mockResolvedValue([
       { uri: "spotify:track:t1", name: "Opening Lights", artists: "Maya Fields", discNumber: 1, trackNumber: 1 },
-      { uri: "spotify:track:t2", name: "Paper Planes", artists: "Maya Fields", discNumber: 1, trackNumber: 2 },
+      { uri: "spotify:track:t2", name: "Folded Wings", artists: "Maya Fields", discNumber: 1, trackNumber: 2 },
     ]);
     const props = renderDetails({
       playlistUri: "spotify:album:tracklist",
@@ -294,17 +294,17 @@ describe("PlaylistDetails", () => {
     ).toHaveAttribute("aria-valuetext", "4.5 stars");
     expect(within(tracksSection).getByTitle("Energy 7")).toHaveTextContent("7");
     expect(
-      within(tracksSection).getByRole("slider", { name: 'Rating for "Paper Planes"' }),
+      within(tracksSection).getByRole("slider", { name: 'Rating for "Folded Wings"' }),
     ).toHaveAttribute("aria-valuetext", "Not rated");
 
-    await user.click(within(tracksSection).getByTitle('Tag "Paper Planes" in Tracks'));
+    await user.click(within(tracksSection).getByTitle('Tag "Folded Wings" in Tracks'));
     expect(props.onTagTrack).toHaveBeenCalledWith("spotify:track:t2");
   });
 
   it("rates album tracks without leaving the album", async () => {
     vi.mocked(spotifyApiService.getAlbumTracks).mockResolvedValue([
       { uri: "spotify:track:r1", name: "Opening Lights", artists: "Maya Fields", discNumber: 1, trackNumber: 1 },
-      { uri: "spotify:track:r2", name: "Paper Planes", artists: "", discNumber: 1, trackNumber: 2 },
+      { uri: "spotify:track:r2", name: "Folded Wings", artists: "", discNumber: 1, trackNumber: 2 },
     ]);
     const props = renderDetails({
       playlistUri: "spotify:album:rating",
@@ -328,13 +328,13 @@ describe("PlaylistDetails", () => {
       albumImageUrl: "https://i.scdn.co/image/cover",
     };
 
-    const unrated = await screen.findByRole("slider", { name: 'Rating for "Paper Planes"' });
+    const unrated = await screen.findByRole("slider", { name: 'Rating for "Folded Wings"' });
     // The stars appear once their effect has run.
     await waitFor(() => expect(unrated.querySelectorAll("[data-index]")).toHaveLength(5));
     // Clicking the right half of the fourth star gives four full stars.
     fireEvent.click(unrated.querySelectorAll("[data-index]")[3], { clientX: 10 });
     expect(props.onSetTrackRating).toHaveBeenLastCalledWith("spotify:track:r2", 4, {
-      name: "Paper Planes",
+      name: "Folded Wings",
       artists: "Unknown Artist",
       ...albumDetails,
     });
@@ -371,14 +371,14 @@ describe("PlaylistDetails", () => {
 
   it("shows a single's one track instead of a progress bar", async () => {
     vi.mocked(spotifyApiService.getAlbumTracks).mockResolvedValue([
-      { uri: "spotify:track:single", name: "Manos", artists: "Titán", discNumber: 1, trackNumber: 1 },
+      { uri: "spotify:track:single", name: "Palmas", artists: "Vulcán", discNumber: 1, trackNumber: 1 },
     ]);
     renderDetails({
       playlistUri: "spotify:album:single",
       playlistData: undefined,
       playlistMetadata: {
-        name: "Manos",
-        ownerName: "Titán",
+        name: "Palmas",
+        ownerName: "Vulcán",
         imageUrl: null,
         description: null,
         trackCount: 1,
@@ -399,7 +399,7 @@ describe("PlaylistDetails", () => {
     const tracksSection = screen.getByLabelText("Tracks on this album");
     expect(within(tracksSection).getByRole("heading", { name: "Track" })).toBeInTheDocument();
     expect(within(tracksSection).queryByRole("progressbar")).not.toBeInTheDocument();
-    expect(await within(tracksSection).findByTitle('Edit "Manos" in Tracks')).toHaveTextContent(
+    expect(await within(tracksSection).findByTitle('Edit "Palmas" in Tracks')).toHaveTextContent(
       "Rock",
     );
   });

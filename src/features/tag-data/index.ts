@@ -8,6 +8,7 @@ export {
 export {
   normalizeFilterState,
   normalizeSmartPlaylistCriteriaList,
+  normalizeTagDataStructure,
 } from "./utils/tagData.schema";
 export type {
   ArtistMetadata,
@@ -21,4 +22,4 @@ export { withPlaylistMetadata } from "./utils/tagData.playlistMutations";
 export { withArtistMetadata } from "./utils/tagData.artistMutations";
 
 export { isTrackEmpty } from "./utils/tagData.helpers";
-export { dispatchTagDataUpdatedEvent } from "./utils/tagData.events";
+export { dispatchTagDataUpdatedEvent, noteUnannouncedPageWrites } from "./utils/tagData.events";

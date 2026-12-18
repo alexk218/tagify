@@ -74,8 +74,9 @@ describe("smart playlist safety across storage, Community and Spotify", () => {
     vi.spyOn(spotifyApiService, "updatePlaylistTracks").mockImplementation(async (_id, additions, removals) => {
       const removed = removals.filter(uri => members.includes(uri));
       const added = additions.filter(uri => !members.includes(uri));
+      const alreadyPresent = additions.filter(uri => members.includes(uri));
       members = [...members.filter(uri => !removed.includes(uri)), ...added];
-      return { added, removed, success: true };
+      return { added, removed, alreadyPresent, success: true };
     });
     return () => members;
   }
@@ -138,6 +139,23 @@ describe("smart playlist safety across storage, Community and Spotify", () => {
     expect(api.remove).toHaveBeenCalledWith("spotify:playlist:spotify-playlist", [{ uri: localUri, uid: "duplicate" }]);
     expect(summary.duplicatesRemovedCount).toBe(1);
     expect(summary.failedPlaylistNames).toEqual([]);
+  });
+
+  it("tracks a song added in Spotify itself once it is tagged to match, without adding it again", async () => {
+    const handAdded = "spotify:track:0000000000000000000002";
+    const p = playlist({ smartPlaylistTrackUris: [spotifyUri] });
+    await seed(p, { [spotifyUri]: rated, [handAdded]: { ...rated, rating: 0 } });
+    // The song was added to the playlist in Spotify, outside Tagify, so Tagify's record lacks it.
+    let items = [spotifyUri, handAdded];
+    const api = {
+      getContents: vi.fn(async () => ({ items: items.map((uri) => ({ uri })), totalLength: items.length })),
+      add: vi.fn(async (_uri: string, uris: string[]) => { items = [...items, ...uris]; }),
+    };
+    Object.assign(Spicetify.Platform.PlaylistAPI, api);
+    await new SmartPlaylistSyncService().syncTrack(handAdded, { ...rated, dateModified: 20 });
+    expect(api.add).not.toHaveBeenCalled();
+    expect(items).toEqual([spotifyUri, handAdded]);
+    expect((await indexedDBStorage.getAllSmartPlaylists())[0].smartPlaylistTrackUris).toEqual([spotifyUri, handAdded]);
   });
 
   it("applying OR criteria preserves the tags of an already matching track", () => {

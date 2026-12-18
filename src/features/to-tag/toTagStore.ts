@@ -5,8 +5,10 @@ import { durableStateStoredByteLength, readLocalDurableAppState } from "@/servic
 /**
  * The To Tag list: songs someone wants to come back to. It is kept apart
  * from the library, so adding a song never creates a track record or changes
- * a song's dates, counts, Stats or what is published to Community. It syncs
- * inside the saved-settings (preferences) document and goes into backups.
+ * a song's dates, counts, Stats or what is published to Community. It is kept
+ * with the saved settings (preferences), which stay on this computer: it goes
+ * into file backups and account switching, never to Community (Alex,
+ * 2026-12-07, DATA_DURABILITY_AUDIT_2026-12.md finding 4).
  */
 export const TO_TAG_KEY = "tagify:toTagList";
 const EVENT = "tagify:toTagChanged";

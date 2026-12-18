@@ -6,7 +6,7 @@ import { TAGS_SHOWN, TaggedByOthersRows, mergeSameTags, type MergedTag } from ".
 
 const tag = (label: string, people = 1): CommunityMatchTag => ({ label, paths: [`Genre / ${label}`], people });
 const song = (tags: CommunityMatchTag[]): CommunityMatch => ({
-  track: { uri: "spotify:track:1", name: "Bring Me To Life", artists: [{ name: "Evanescence" }], album: { name: "Fallen" }, duration_ms: 1 },
+  track: { uri: "spotify:track:1", name: "Carry Me To Shore", artists: [{ name: "Ashen Veil" }], album: { name: "Sunken" }, duration_ms: 1 },
   tags,
 });
 
@@ -28,11 +28,11 @@ describe("members' tags on a song", () => {
     const row = screen.getByRole("listitem");
     expect(within(row).getAllByRole("button", { name: /^Add / })).toHaveLength(TAGS_SHOWN);
     expect(within(row).getByRole("button", { name: "See music tagged Rock on tagify.fm" })).toHaveTextContent("Rock8");
-    expect(within(row).getByText("Evanescence")).toBeInTheDocument();
+    expect(within(row).getByText("Ashen Veil")).toBeInTheDocument();
     expect(within(row).getByText("Tagged by @ana +7")).toBeInTheDocument();
-    fireEvent.click(within(row).getByRole("button", { name: "Show 16 more tags for Bring Me To Life" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Show 16 more tags for Carry Me To Shore" }));
     expect(within(row).getAllByRole("button", { name: /^Add / })).toHaveLength(22);
-    fireEvent.click(within(row).getByRole("button", { name: "Show fewer tags for Bring Me To Life" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Show fewer tags for Carry Me To Shore" }));
     expect(within(row).getAllByRole("button", { name: /^Add / })).toHaveLength(TAGS_SHOWN);
   });
 
@@ -64,7 +64,7 @@ describe("members' tags on a song", () => {
     expect(onToggleTag).not.toHaveBeenCalled();
     expect(onLock).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Add Rock to Bring Me To Life" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add Rock to Carry Me To Shore" }));
     await waitFor(() => expect(onToggleTag).toHaveBeenCalledTimes(1));
     expect(onToggleTag.mock.calls[0][1]).toMatchObject({ label: "Rock" });
     expect(open).toHaveBeenCalledTimes(1);
@@ -79,18 +79,18 @@ describe("members' tags on a song", () => {
       hasTag: (_match: CommunityMatch, item: MergedTag) => on.has(item.label), detailOf: () => "" };
     const { rerender } = render(<TaggedByOthersRows {...props} />);
 
-    const nuMetal = screen.getByRole("button", { name: "Remove Nu Metal from Bring Me To Life" });
+    const nuMetal = screen.getByRole("button", { name: "Remove Nu Metal from Carry Me To Shore" });
     expect(nuMetal).toHaveAttribute("aria-pressed", "true");
     expect(nuMetal).toBeEnabled();
-    fireEvent.click(screen.getByRole("button", { name: "Add Rock to Bring Me To Life" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add Rock to Carry Me To Shore" }));
     await waitFor(() => expect(onToggleTag).toHaveBeenCalledTimes(1));
     expect(onToggleTag.mock.calls[0][1]).toMatchObject({ label: "Rock", paths: ["Genre / Rock"], people: 2 });
     expect(onToggleTag.mock.calls[0][2]).toBe(true);
 
     on.add("Rock");
     rerender(<TaggedByOthersRows {...props} />);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Remove Rock from Bring Me To Life" })).toBeEnabled());
-    fireEvent.click(screen.getByRole("button", { name: "Remove Rock from Bring Me To Life" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Remove Rock from Carry Me To Shore" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Remove Rock from Carry Me To Shore" }));
     await waitFor(() => expect(onToggleTag).toHaveBeenCalledTimes(2));
     expect(onToggleTag.mock.calls[1][2]).toBe(false);
     expect(screen.queryByRole("button", { name: /Add all/ })).not.toBeInTheDocument();
@@ -99,7 +99,7 @@ describe("members' tags on a song", () => {
   it("keeps a tag that's on when it can't be taken off here", () => {
     render(<TaggedByOthersRows matches={[song([tag("Rock", 2)])]} onToggleTag={vi.fn()} coverOf={() => undefined} canRemove={false}
       hasTag={() => true} detailOf={() => ""} />);
-    expect(screen.getByRole("button", { name: "Rock added to Bring Me To Life" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Rock added to Carry Me To Shore" })).toBeDisabled();
   });
 
   it("locks a song when its row is clicked, but not when its Play, tags or Hide are", () => {
@@ -110,14 +110,14 @@ describe("members' tags on a song", () => {
     render(<TaggedByOthersRows matches={[song([tag("Rock", 2)])]} onToggleTag={onToggleTag} coverOf={() => undefined} hasTag={() => false}
       onLock={onLock} onPlay={onPlay} onHide={onHide} ratingOf={() => 4} detailOf={() => ""} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Play Bring Me To Life" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add Rock to Bring Me To Life" }));
-    fireEvent.click(screen.getByRole("button", { name: "Hide Bring Me To Life" }));
+    fireEvent.click(screen.getByRole("button", { name: "Play Carry Me To Shore" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add Rock to Carry Me To Shore" }));
+    fireEvent.click(screen.getByRole("button", { name: "Hide Carry Me To Shore" }));
     expect(onPlay).toHaveBeenCalledTimes(1);
     expect(onHide).toHaveBeenCalledTimes(1);
     expect(onLock).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByText("Evanescence").closest("li")!);
+    fireEvent.click(screen.getByText("Ashen Veil").closest("li")!);
     expect(onLock).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText("Your rating: 4 stars")).toBeInTheDocument();
   });
@@ -127,7 +127,7 @@ describe("members' tags on a song", () => {
     render(<TaggedByOthersRows matches={[song([tag("Rock")])]} onToggleTag={vi.fn()} coverOf={() => undefined} hasTag={() => false}
       onLock={onLock} activeUri="spotify:track:1" detailOf={() => ""} />);
     expect(screen.getByRole("listitem")).toHaveAttribute("aria-current", "true");
-    fireEvent.click(screen.getByText("Evanescence").closest("li")!);
+    fireEvent.click(screen.getByText("Ashen Veil").closest("li")!);
     expect(onLock).not.toHaveBeenCalled();
   });
 
@@ -135,10 +135,10 @@ describe("members' tags on a song", () => {
     const onLock = vi.fn();
     render(<TaggedByOthersRows matches={[song([tag("Rock")])]} onToggleTag={vi.fn()} coverOf={() => undefined} hasTag={() => false}
       onLock={onLock} detailOf={() => ""} />);
-    fireEvent.click(screen.getByRole("button", { name: "Go to Bring Me To Life in Spotify" }));
+    fireEvent.click(screen.getByRole("button", { name: "Go to Carry Me To Shore in Spotify" }));
     expect(navigation.openSpotifyTrack).toHaveBeenCalledWith("spotify:track:1");
-    fireEvent.click(screen.getByRole("button", { name: "Evanescence" }));
-    expect(navigation.openSpotifyArtist).toHaveBeenCalledWith("Evanescence", "spotify:track:1");
+    fireEvent.click(screen.getByRole("button", { name: "Ashen Veil" }));
+    expect(navigation.openSpotifyArtist).toHaveBeenCalledWith("Ashen Veil", "spotify:track:1");
     expect(onLock).not.toHaveBeenCalled();
   });
 });

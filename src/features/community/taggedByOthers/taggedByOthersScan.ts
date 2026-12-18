@@ -246,7 +246,10 @@ const isAbort = (error: unknown, signal?: AbortSignal) => !!signal?.aborted || (
  * Checks the member's Liked Songs for tags other members added, a page at a time through Spotify's
  * desktop library, and asks Community about each song once, in batches. With `playlists`, it reads
  * those playlists instead and carries on from `continueFrom`: songs already checked aren't asked
- * about again, and what was found stays. At most 150,000 songs.
+ * about again, and what was found stays. With `newSongsOnly`, it carries on from `continueFrom` (a
+ * check that asked about every Liked Song) with only the songs liked since: Liked Songs comes newest
+ * first, so reading ends after the first page without a song that check didn't ask about, and those
+ * new songs come first. At most 150,000 songs.
  *
  * Every Spotify read is counted against `allowance` first; reaching it ends the check ("allowance").
  * Spotify asking Tagify to wait (a 429, or the pause one left) ends the check with what was found;
@@ -257,6 +260,7 @@ export async function scanTaggedByOthers({
   library,
   playlists: chosen,
   continueFrom,
+  newSongsOnly = false,
   allowance = UNLIMITED,
   lookup = (songs, signal) => lookupTaggedByOthers(songs, { signal }),
   batchSize = LOOKUP_MAX_SONGS,
@@ -271,6 +275,8 @@ export async function scanTaggedByOthers({
   playlists?: Array<{ playlistId: string; songCount?: number | null }>;
   /** The check this one continues; its songs aren't asked about again. */
   continueFrom?: TaggedByOthersOutcome;
+  /** Liked Songs only as far as the songs `continueFrom` asked about: the daily check of songs liked since. */
+  newSongsOnly?: boolean;
   allowance?: TaggedByOthersAllowance;
   lookup?: Lookup;
   batchSize?: number;
@@ -283,12 +289,16 @@ export async function scanTaggedByOthers({
 }): Promise<TaggedByOthersOutcome> {
   const size = Math.max(1, Math.min(batchSize, LOOKUP_MAX_SONGS));
   const scope: TaggedByOthersScope = chosen ? "liked+playlists" : "liked";
+  const onlyNew = newSongsOnly && !!continueFrom && !chosen;
   // Every song read so far (and every one the earlier check answered for); a song's details are
   // kept only until Community has answered for it.
   const answered = [...(continueFrom?.songIds ?? [])];
   const seen = new Set<string>(answered);
   const asking = new Map<string, { track: SpotifyTrack; position: number; from: "liked" | "playlist" }>();
-  const found: TaggedByOthersMatch[] = [...(continueFrom?.matches ?? [])];
+  const found: TaggedByOthersMatch[] = onlyNew ? [] : [...(continueFrom?.matches ?? [])];
+  // Checking only new songs: the earlier check's songs follow the new ones, as a whole check lists them.
+  const earlier = onlyNew ? continueFrom?.matches ?? [] : [];
+  let added = 0;
   const playlistIds = [...(continueFrom?.playlistIds ?? [])];
   let skippedPlaylists = continueFrom?.skippedPlaylists ?? 0;
   let capped = false;
@@ -298,7 +308,8 @@ export async function scanTaggedByOthers({
   let playlistsRead = 0;
   let playlists: number | null = chosen ? chosen.length : null;
   let stopped: TaggedByOthersStop = null;
-  const progress = (): TaggedByOthersProgress => ({ scope, checked, matches: [...found], playlistsRead, playlists, songIds: [...answered], playlistIds: [...playlistIds] });
+  const matches = () => (onlyNew ? [...found, ...earlier.map((match) => ({ ...match, position: match.position + added }))] : [...found]);
+  const progress = (): TaggedByOthersProgress => ({ scope, checked, matches: matches(), playlistsRead, playlists, songIds: [...answered], playlistIds: [...playlistIds] });
   const costs = new Map((chosen ?? []).map((playlist) => [playlist.playlistId, playlistReads(playlist.songCount ?? null)]));
 
   const ask = async (batch: string[]) => {
@@ -360,13 +371,16 @@ export async function scanTaggedByOthers({
       playlistsRead = chunk.playlistsRead;
       if (chunk.skipped) skippedPlaylists += 1;
       if (chunk.playlistId) playlistIds.push(chunk.playlistId);
+      const before = seen.size;
       for (const track of chunk.tracks) {
         const id = communitySong(track)?.id;
         if (!id || seen.has(id) || seen.size >= maxSongs) continue;
-        asking.set(id, { track, position: seen.size, from: chunk.kind });
+        asking.set(id, { track, position: onlyNew ? added++ : seen.size, from: chunk.kind });
         seen.add(id);
         waiting.push(id);
       }
+      // Songs liked before the earlier check came after its newest; a page of only those ends the reading.
+      const reachedChecked = onlyNew && seen.size === before;
       while (waiting.length >= size && !stopped && !signal?.aborted) {
         const batch = waiting.slice(0, size);
         waiting = waiting.slice(size);
@@ -379,6 +393,7 @@ export async function scanTaggedByOthers({
         await send(batch);
       }
       if (moved && !signal?.aborted) onProgress?.(progress());
+      if (reachedChecked) break;
     }
   } finally {
     // Ends the reader without another Spotify read.

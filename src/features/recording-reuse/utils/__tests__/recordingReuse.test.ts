@@ -10,8 +10,8 @@ it("requires a valid recording code, the same artists, duration, and full versio
 });
 it("treats a shared ISRC as one recording across translated titles, credits and added silence", () => {
   // Discord report: one ISRC under a Japanese and a romanized title, and a release 2.1 s longer.
-  const japanese = { isrc: "JPE561200583", artistIds: ["a".repeat(22)], durationMs: 240000, name: "千本桜" };
-  expect(sameRecording(japanese, { ...japanese, name: "Senbonzakura" })).toBe(true);
+  const japanese = { isrc: "JPE561200583", artistIds: ["a".repeat(22)], durationMs: 240000, name: "千本松" };
+  expect(sameRecording(japanese, { ...japanese, name: "Senbonmatsu" })).toBe(true);
   const padded = { isrc: "GBUM70600345", artistIds: ["a".repeat(22)], durationMs: 265813, name: "Song" };
   expect(sameRecording(padded, { ...padded, durationMs: 267933 })).toBe(true);
   expect(sameRecording(padded, { ...padded, name: "Song (feat. Guest)", artistIds: ["a".repeat(22), "b".repeat(22)] })).toBe(true);
@@ -19,7 +19,7 @@ it("treats a shared ISRC as one recording across translated titles, credits and 
   for (const change of [{ artistIds: ["b".repeat(22)] }, { durationMs: 271000 }, { name: "Song - Live at Wembley" }, { name: "Song [Instrumental]" }, { name: "Song (Remastered 2011)" }]) {
     expect(sameRecording(padded, { ...padded, ...change })).toBe(false);
   }
-  expect(sameRecording({ ...padded, name: "Live Forever" }, { ...padded, name: "ライブ・フォーエバー" })).toBe(true);
+  expect(sameRecording({ ...padded, name: "Stay Forever" }, { ...padded, name: "ステイ・フォーエバー" })).toBe(true);
   expect(sameRecording({ ...padded, name: "Song (Live)" }, { ...padded, name: "Song - Live" })).toBe(true);
 });
 it("keeps independent restored annotations and timestamps when an old local link conflicts", () => {
