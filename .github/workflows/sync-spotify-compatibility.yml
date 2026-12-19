@@ -1,0 +1,44 @@
+name: Sync Spotify compatibility
+
+# Tagify Manager (Windows) falls back to config/spotify-compatibility.json when it
+# can't read Spicetify's release notes. This keeps that file matching Spicetify's
+# latest release so the fallback never tells people to downgrade Spotify needlessly.
+# Turn off: disable this workflow in the Actions tab.
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-spotify-compatibility
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test the sync script
+        run: node --test .github/scripts/sync-spotify-compatibility.test.mjs
+      - name: Update from Spicetify's latest release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node .github/scripts/sync-spotify-compatibility.mjs
+      - name: Commit if changed
+        run: |
+          if git diff --quiet -- config/spotify-compatibility.json; then
+            echo "No change."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add config/spotify-compatibility.json
+          git commit -m "Sync Spotify compatibility with Spicetify's latest release"
+          git push
