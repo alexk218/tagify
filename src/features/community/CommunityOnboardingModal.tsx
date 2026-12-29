@@ -4,6 +4,7 @@ import { COMMUNITY_HANDLE_CHANGED_EVENT, hydrateSyncProfile } from "./communityD
 import { openCommunityUrl } from "./communityLinks";
 import { REWIND_URL, REWIND_YEAR } from "@/features/rewind/rewindPromptRules";
 import { CommunitySharePanel, communityProfileUrl } from "./CommunityShareDialog";
+import type { AlbumAndArtistTags } from "./communityPublication";
 import type { CommunitySharing } from "./useCommunitySharing";
 import type { TagTaxonomy, TrackData } from "@/types/tagData";
 import { getDesktopSyncConfiguration, type DesktopSyncConfiguration } from "@/services/sync/SyncLocalState";
@@ -20,17 +21,20 @@ import { CommunityConnectWaiting } from "./CommunityConnectWaiting";
 import { CommunityEmailSignIn } from "./CommunityEmailSignIn";
 import { isInAppSignUpEnabled } from "./inAppSignUp";
 import { openCommunityUrlSignedIn } from "./communityWebsiteLink";
+import { SYNC_STATUS_EVENT, type SyncStatusDetail } from "@/constants/windowEvents";
 
 export function CommunityOnboardingModal({
   entry,
   sharing,
   tracks,
+  albumsAndArtists,
   taxonomy,
   onClose,
 }: {
   entry: CommunityConnectEntry;
   sharing: CommunitySharing;
   tracks: Record<string, TrackData>;
+  albumsAndArtists?: AlbumAndArtistTags;
   taxonomy: TagTaxonomy;
   onClose: () => void;
 }) {
@@ -67,13 +71,13 @@ export function CommunityOnboardingModal({
   useEffect(() => {
     const handleStatus = (event: Event) => {
       const runtime = activeSyncRuntime();
-      const detail = (event as CustomEvent<{ status?: ReturnType<typeof syncRuntime.getStatus> }>).detail;
+      const detail = (event as CustomEvent<Partial<SyncStatusDetail>>).detail;
       setStatus(detail?.status || runtime.getStatus());
       setMergePreview(runtime.getInitialMergePreview());
     };
-    window.addEventListener("tagify:syncStatus", handleStatus);
-    handleStatus(new CustomEvent("tagify:syncStatus", { detail: { status: activeSyncRuntime().getStatus() } }));
-    return () => window.removeEventListener("tagify:syncStatus", handleStatus);
+    window.addEventListener(SYNC_STATUS_EVENT, handleStatus);
+    handleStatus(new CustomEvent<SyncStatusDetail>(SYNC_STATUS_EVENT, { detail: { status: activeSyncRuntime().getStatus() } }));
+    return () => window.removeEventListener(SYNC_STATUS_EVENT, handleStatus);
   }, []);
 
   useEffect(() => {
@@ -189,7 +193,7 @@ export function CommunityOnboardingModal({
           {requiresReload ? <div className={styles.warning}><ShieldCheck /><span>Reload Spotify to finish switching accounts before continuing setup.</span></div> : null}
           {status === "snapshot-required" ? <div className={styles.warning}><ShieldAlert /><span>Your library is still on this device. Try Sync now again. If it keeps stopping, save a Tagify backup and contact support.</span></div> : null}
           {showingMergeReview && mergePreview ? <InitialLibraryMergeReview review={mergePreview} onCommit={(resolutions) => activeSyncRuntime().commitInitialMerge(resolutions)} onDownloadBackup={() => activeSyncRuntime().downloadInitialMergeBackup()} /> : null}
-          {!showingMergeReview && !requiresReload ? <CommunitySharePanel surface="onboarding" sharing={sharing} tracks={tracks} taxonomy={taxonomy} /> : null}
+          {!showingMergeReview && !requiresReload ? <CommunitySharePanel surface="onboarding" sharing={sharing} tracks={tracks} albumsAndArtists={albumsAndArtists} taxonomy={taxonomy} /> : null}
           {status === "snapshot-required" ? <div className={styles.actions}>
             <button type="button" onClick={() => void activeSyncRuntime().syncNow()} disabled={busy}><RefreshCw size={15} /> Sync now</button>
           </div> : null}

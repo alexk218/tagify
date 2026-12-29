@@ -13,6 +13,7 @@ import type { CommunitySharing } from "./useCommunitySharing";
 import type { DurableAppStateDomain } from "@tagify/sync-contracts";
 // eslint-disable-next-line css-modules/no-unused-class -- shared with the onboarding and library-review dialogs
 import styles from "./CloudSyncModal.module.css";
+import { SYNC_STATUS_EVENT, type SyncStatusDetail } from "@/constants/windowEvents";
 
 
 /**
@@ -34,14 +35,14 @@ export function CloudSyncModal({ sharing, onOpenSharing, onConnect, onClose }: {
   useEffect(() => {
     const handleStatus = (event: Event) => {
       const runtime = activeSyncRuntime();
-      const detail = (event as CustomEvent<{ status?: ReturnType<typeof syncRuntime.getStatus> }>).detail;
+      const detail = (event as CustomEvent<Partial<SyncStatusDetail>>).detail;
       setStatus(detail?.status || runtime.getStatus());
       setMergePreview(runtime.getInitialMergePreview());
       setBackupHealth(runtime.getBackupHealth());
     };
-    window.addEventListener("tagify:syncStatus", handleStatus);
-    handleStatus(new CustomEvent("tagify:syncStatus", { detail: { status: activeSyncRuntime().getStatus() } }));
-    return () => window.removeEventListener("tagify:syncStatus", handleStatus);
+    window.addEventListener(SYNC_STATUS_EVENT, handleStatus);
+    handleStatus(new CustomEvent<SyncStatusDetail>(SYNC_STATUS_EVENT, { detail: { status: activeSyncRuntime().getStatus() } }));
+    return () => window.removeEventListener(SYNC_STATUS_EVENT, handleStatus);
   }, []);
 
   // Your Spotify lists on their way to Community, when you asked for them there.

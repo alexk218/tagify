@@ -2,7 +2,9 @@ import React from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { defaultTagData } from "@/constants/defaultTagData";
+import { CURRENT_STARTER_TAG_VERSION } from "@tagify/sync-contracts";
+import { TASTE_PACK_HOME } from "@tagify/community-contracts";
+import { buildStarterTaxonomy, defaultTagData } from "@/constants/defaultTagData";
 import { planTastePacksForTaxonomy, tastePackChoices } from "@/utils/tastePackTaxonomy";
 import { TastePacksPicker, tastePacksAddedMessage } from "../TastePacksPicker";
 
@@ -63,6 +65,14 @@ it("names one or two packs in the notification, and counts more", () => {
   expect(tastePacksAddedMessage(choices, plan(["chill"]))).toBe("Added 16 tags for Chill & Lo-fi to Genre & Style.");
   expect(tastePacksAddedMessage(choices, plan(["chill", "jazz-soul", "country-folk"]))).toBe("Added 48 tags for 3 packs to Genre & Style.");
   expect(tastePacksAddedMessage(choices, [])).toBe("You already have these tags.");
+});
+
+it("names no destination when a starter pack was added, since each has its own category", () => {
+  const genreOnly = buildStarterTaxonomy(CURRENT_STARTER_TAG_VERSION, [TASTE_PACK_HOME.id]);
+  const withStarters = tastePackChoices(genreOnly, { starterPacks: true });
+  const plan = (keys: string[]) => planTastePacksForTaxonomy(genreOnly, keys).plan.packs;
+  expect(tastePacksAddedMessage(withStarters, plan(["usage-context"]))).toMatch(/^Added \d+ tags for Usage & Context\.$/);
+  expect(tastePacksAddedMessage(withStarters, plan(["chill", "mood-energy"]))).toMatch(/^Added \d+ tags for Chill & Lo-fi and Mood & Energy\.$/);
 });
 
 it("in Tag Manager, shows packs already there as added and stays open after adding", async () => {

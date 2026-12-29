@@ -15,8 +15,13 @@ import {
 } from "@/features/smart-playlists/utils/smartPlaylist.storage";
 
 import { registerLocalPersistenceFlusher } from "@/services/sync/SyncLocalState";
+import {
+  TAG_DATA_UPDATED_EVENT,
+  SMART_PLAYLISTS_UPDATED_EVENT,
+  DURABLE_STATE_RESTORED_EVENT,
+  type SmartPlaylistsUpdatedDetail,
+} from "@/constants/windowEvents";
 
-const SMART_PLAYLISTS_UPDATED_EVENT = "tagify:smartPlaylistsUpdated";
 
 function dispatchSmartPlaylistsUpdated(playlists: SmartPlaylistCriteria[]): void {
   if (typeof window === "undefined") {
@@ -25,7 +30,7 @@ function dispatchSmartPlaylistsUpdated(playlists: SmartPlaylistCriteria[]): void
 
   try {
     window.dispatchEvent(
-      new CustomEvent(SMART_PLAYLISTS_UPDATED_EVENT, {
+      new CustomEvent<SmartPlaylistsUpdatedDetail>(SMART_PLAYLISTS_UPDATED_EVENT, {
         detail: {
           count: playlists.length,
           playlistIds: playlists.map((playlist) => playlist.playlistId),
@@ -197,13 +202,13 @@ export function useSmartPlaylistState(): UseSmartPlaylistStateResult {
         console.error("Error loading smart playlists:", error);
       });
     };
-    window.addEventListener("tagify:durableStateRestored", reload);
+    window.addEventListener(DURABLE_STATE_RESTORED_EVENT, reload);
     window.addEventListener(SMART_PLAYLISTS_UPDATED_EVENT, reload);
-    window.addEventListener("tagify:dataUpdated", reload);
+    window.addEventListener(TAG_DATA_UPDATED_EVENT, reload);
     return () => {
-      window.removeEventListener("tagify:durableStateRestored", reload);
+      window.removeEventListener(DURABLE_STATE_RESTORED_EVENT, reload);
       window.removeEventListener(SMART_PLAYLISTS_UPDATED_EVENT, reload);
-      window.removeEventListener("tagify:dataUpdated", reload);
+      window.removeEventListener(TAG_DATA_UPDATED_EVENT, reload);
     };
   }, [refreshSmartPlaylists]);
 

@@ -5,8 +5,8 @@ import {
   type SmartPlaylistListV1,
   type SmartPlaylistV1,
 } from "@tagify/sync-contracts";
-import type { SmartPlaylistCriteria, SmartPlaylistFilterCriteria } from "@/features/smart-playlists/model/smartPlaylist.types";
-import { normalizeSmartPlaylistCriteriaList } from "@/features/tag-data";
+import type { SmartPlaylistCriteria, SmartPlaylistFilterCriteria } from "@/types/smartPlaylist.types";
+import { normalizeSmartPlaylistCriteriaList } from "@/utils/tagData.schema";
 
 // Smart playlists are one list for Tagify desktop and Community (contract @tagify/sync-contracts
 // smartPlaylists; tagify-community docs/SMART_PLAYLIST_SYNC_HANDOFF_2026-11-16.md). Alex, 2026-11-16:

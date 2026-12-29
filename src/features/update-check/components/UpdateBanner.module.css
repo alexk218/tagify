@@ -1,21 +1,9 @@
 .updateBanner {
-  background: linear-gradient(135deg, #2a2a2a 0%, #3a3a3a 50%, #2d2d2d 100%);
-  border: 1px solid rgb(255 255 255 / 10%);
-  border-left: 4px solid #777;
+  background: var(--spice-card);
   border-radius: 8px;
-  box-shadow: 0 2px 12px rgb(0 0 0 / 30%);
   margin-bottom: 5px;
   overflow: hidden;
-  position: relative;
-  transform: translateY(0);
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  animation: slideIn 0.5s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.updateBanner:hover {
-  box-shadow: 0 4px 16px rgb(0 0 0 / 40%);
-  border-left-color: rgb(29 185 84 / 90%);
-  transform: translateY(-1px);
+  animation: slideIn 0.3s ease;
 }
 
 .updateBanner.dismissing {
@@ -31,18 +19,6 @@
   align-items: center;
   gap: 14px;
   padding: 14px 18px;
-}
-
-.iconSection {
-  flex-shrink: 0;
-}
-
-.updateIcon {
-  font-size: 24px;
-  display: block;
-  animation: gentlePulse 3s infinite;
-  filter: brightness(1.1);
-  color: #1ed760;
 }
 
 .textSection {
@@ -62,14 +38,9 @@
 }
 
 .releaseDate {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 400;
-  opacity: 0.7;
-  background: rgb(255 255 255 / 8%);
-  color: rgb(255 255 255 / 80%);
-  padding: 2px 6px;
-  border-radius: 10px;
-  border: 1px solid rgb(255 255 255 / 5%);
+  color: var(--spice-subtext);
 }
 
 .subtitle {
@@ -87,51 +58,41 @@
 }
 
 .primaryButton {
-  background: rgb(29 185 84 / 15%);
-  border: 1px solid rgb(29 185 84 / 30%);
-  color: #1ed760;
-  padding: 8px 14px;
-  border-radius: 6px;
+  background: rgb(0 0 0 / 30%);
+  color: var(--spice-text);
+  border: none;
+  border-radius: 4px;
+  padding: 8px 12px;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+  transition: background-color 0.2s ease;
   display: flex;
   align-items: center;
   gap: 5px;
-  transition: all 0.2s ease;
-  backdrop-filter: blur(8px);
 }
 
 .primaryButton:hover {
-  background: rgb(29 185 84 / 25%);
-  border-color: rgb(29 185 84 / 50%);
-  color: #22ff6b;
-  transform: translateY(-1px);
-  box-shadow: 0 2px 8px rgb(29 185 84 / 20%);
-}
-
-.primaryButton:active {
-  transform: translateY(0);
+  background: rgb(255 255 255 / 10%);
 }
 
 .secondaryButton {
-  background: transparent;
-  border: 1px solid rgb(255 255 255 / 15%);
-  color: rgb(255 255 255 / 80%);
-  padding: 8px 10px;
-  border-radius: 6px;
+  background: rgb(0 0 0 / 30%);
+  color: var(--spice-text);
+  border: none;
+  border-radius: 4px;
+  padding: 8px 12px;
   font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
+  transition: background-color 0.2s ease;
   display: flex;
   align-items: center;
-  gap: 4px;
-  transition: all 0.2s ease;
+  gap: 5px;
 }
 
 .secondaryButton:hover {
-  background: rgb(255 255 255 / 5%);
-  border-color: rgb(255 255 255 / 25%);
-  color: rgb(255 255 255 / 95%);
+  background: rgb(255 255 255 / 10%);
 }
 
 .expandIcon {
@@ -196,8 +157,7 @@
 }
 
 .tab.activeTab {
-  color: #1ed760;
-  background: rgb(29 185 84 / 8%);
+  color: var(--spice-text);
 }
 
 .tab.activeTab::after {
@@ -207,7 +167,7 @@
   left: 0;
   right: 0;
   height: 2px;
-  background: #1ed760;
+  background: var(--spice-text);
 }
 
 .tabIcon {
@@ -230,18 +190,9 @@
 }
 
 .helpText {
-  background: rgb(29 185 84 / 10%);
-  border-left: 3px solid rgb(29 185 84 / 40%);
-  padding: 10px 12px;
-  border-radius: 4px;
-  color: rgb(255 255 255 / 70%);
+  color: var(--spice-subtext);
   font-size: 12px;
   line-height: 1.4;
-}
-
-.helpIcon {
-  margin-right: 6px;
-  color: rgb(29 185 84 / 80%);
 }
 
 .downloadButtons {
@@ -397,29 +348,12 @@
   }
 }
 
-@keyframes gentlePulse {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 0.9;
-  }
-
-  50% {
-    transform: scale(1.05);
-    opacity: 1;
-  }
-}
-
 /* Responsive design */
 @media (width <= 768px) {
   .mainContent {
     flex-direction: column;
     gap: 10px;
     padding: 14px 16px;
-  }
-
-  .iconSection {
-    align-self: center;
   }
 
   .actionSection {
@@ -497,11 +431,9 @@
 }
 
 .osLabel {
-  color: rgb(255 255 255 / 60%);
-  font-size: 11px;
+  color: var(--spice-subtext);
+  font-size: 12px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
 }
 
 .commandContent {
@@ -513,7 +445,7 @@
 
 .commandText {
   flex: 1;
-  color: #1ed760;
+  color: var(--spice-text);
   font-size: 12px;
   font-family: "Courier New", Consolas, monospace;
   word-break: break-all;

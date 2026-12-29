@@ -104,3 +104,34 @@ it.runIf(typeof globalThis.gc === "function")("lets removed rows be collected (r
   if (process.env.TAGIFY_PERF) console.log("removed rows still in memory after 1,000 checks", kept, "of 1,000; cache size", cache.size);
   expect(kept).toBe(0);
 });
+
+it("skips a song shown in two elements at once instead of checking it on every redraw", () => {
+  // Each check redraws the song's editors, which asks every element showing it again. Two
+  // elements that replaced each other's entry made that a check on every frame (2026-12-19).
+  const cache = createRecordingCheckCache();
+  const row = document.createElement("div");
+  const wrapper = document.createElement("div");
+  const playbar = document.createElement("div");
+  expect(check(cache, uri(1), "a", row)).toBe(true);
+  expect(check(cache, uri(1), "a", wrapper)).toBe(true);
+  expect(check(cache, uri(1), "a", playbar)).toBe(true);
+  for (let frame = 0; frame < 10; frame++) {
+    expect(check(cache, uri(1), "a", row)).toBe(false);
+    expect(check(cache, uri(1), "a", wrapper)).toBe(false);
+    expect(check(cache, uri(1), "a", playbar)).toBe(false);
+  }
+  // New saved songs start over with only the element that saw them.
+  expect(check(cache, uri(1), "b", row)).toBe(true);
+  expect(check(cache, uri(1), "b", wrapper)).toBe(true);
+});
+
+it("keeps the first deadline when another element shows the same song", () => {
+  vi.useFakeTimers();
+  const cache = createRecordingCheckCache();
+  const row = document.createElement("div");
+  check(cache, uri(1), "a", row);
+  vi.advanceTimersByTime(4 * 60_000);
+  check(cache, uri(1), "a", document.createElement("div"));
+  vi.advanceTimersByTime(60_000);
+  expect(check(cache, uri(1), "a", row)).toBe(true);
+});

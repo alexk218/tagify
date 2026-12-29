@@ -9,7 +9,7 @@ import {
   buildTaxonomyFromCategoryTree,
   TAG_DATA_SCHEMA_VERSION,
 } from "@/utils/tagTaxonomy";
-import { normalizeColorLibrary } from "@/features/tag-data/utils/tagColorThemes";
+import { normalizeColorLibrary } from "@/utils/tagColorThemes";
 
 /**
  * The starter tags of one version, as a new library stores them. The tree and its IDs come from

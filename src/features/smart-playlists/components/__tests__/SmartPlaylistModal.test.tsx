@@ -445,6 +445,24 @@ describe("SmartPlaylistModal", () => {
         expect(await screen.findByText(status)).toBeInTheDocument();
       },
     );
+    it.each([
+      { name: "both copies of one song match", secondRating: 5, status: "In Sync" },
+      { name: "the second copy no longer matches", secondRating: 1, status: "Needs Sync" },
+    ])("shows $status when $name", async ({ secondRating, status }) => {
+      const first = `spotify:track:${"1".repeat(22)}`, second = `spotify:track:${"2".repeat(22)}`;
+      const copy = {
+        rating: 5, energy: 7, bpm: 125, tagIds: [HOUSE_TAG_ID],
+        recordingIdentity: { isrc: "QZINV2400001", artistIds: ["a".repeat(22)], durationMs: 200_000, name: "Velvet Harbor" },
+      };
+      vi.spyOn(storageService, "loadAllStrict").mockResolvedValue({
+        ...defaultTagData,
+        tracks: { [first]: copy, [second]: { ...copy, rating: secondRating } },
+      });
+      vi.spyOn(spotifyApiService, "getAllTrackUrisInPlaylistStrict").mockResolvedValue([second, first]);
+      markConfirmedMembershipBaselines(mockSmartPlaylists, new Set(["playlist1"]));
+      renderModal({ smartPlaylists: [mockSmartPlaylists[0]] });
+      expect(await screen.findByText(status)).toBeInTheDocument();
+    });
     describe("when Spotify can't be checked", () => {
       const matched = {
         rating: 5,

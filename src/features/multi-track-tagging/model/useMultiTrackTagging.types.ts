@@ -1,12 +1,7 @@
-import { TagDataStructure, TrackTag } from "@/types/tagData";
+import { TagDataStructure } from "@/types/tagData";
 
-export interface DraftTrackTagData {
-  tagIds: TrackTag[];
-  rating: number;
-  energy: number;
-}
-
-export type DraftTagState = Record<string, DraftTrackTagData>;
+// Moved to src/types/multiTrackTagging.types.ts, so shared code can use them without importing a feature.
+export type { DraftTagState, DraftTrackTagData } from "@/types/multiTrackTagging.types";
 
 export interface UseMultiTrackTaggingOptions {
   tagData: TagDataStructure;

@@ -6,6 +6,7 @@ import { indexedDBStorage } from "@/services/storage/IndexedDBStorageService";
 import { flushLocalPersistence, getTagifyDatabaseName, isLocalPersistencePaused } from "@/services/sync/SyncLocalState";
 import { confirmedRecordingSets, createRecordingLibraryTracker, hasRecordingConflict, recordingCheckSignature } from "../utils/recordingLibrary";
 import { recordingAnnotations } from "../utils/recordingReuse";
+import { LOCAL_PERSISTENCE_EVENT } from "@/constants/windowEvents";
 
 /** Identity itself is the resumable checkpoint; only possible duplicate titles need requests. */
 export function useRecordingLibrary(tracks: Record<string, TrackData>, enabled: boolean, onChanged: (changes: Record<string, TrackData>, syncChanges?: Record<string, TrackData>) => Promise<void>) {
@@ -19,8 +20,8 @@ export function useRecordingLibrary(tracks: Record<string, TrackData>, enabled: 
   useEffect(() => {
     const resume = () => setRetry(value => value + 1);
     window.addEventListener("online", resume);
-    window.addEventListener("tagify:localPersistence", resume);
-    return () => { window.removeEventListener("online", resume); window.removeEventListener("tagify:localPersistence", resume); };
+    window.addEventListener(LOCAL_PERSISTENCE_EVENT, resume);
+    return () => { window.removeEventListener("online", resume); window.removeEventListener(LOCAL_PERSISTENCE_EVENT, resume); };
   }, []);
   useEffect(() => {
     let session = trackEditHistory.getSnapshot().session?.id;

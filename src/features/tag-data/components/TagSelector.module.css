@@ -470,3 +470,142 @@
   cursor: pointer;
 }
 .searchInput { padding-right: 30px; }
+
+/* A pasted list of tags: drawn like a category, so it reads as part of the picker. */
+.pastePanel {
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 4px;
+  overflow: hidden;
+  width: 100%;
+  background: var(--spice-main);
+}
+
+.pasteSummary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 10px 12px;
+  background: rgb(0 0 0 / 20%);
+  color: var(--spice-subtext);
+  font-size: 13px;
+}
+
+.pasteTitle {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--spice-text);
+}
+
+.pasteGroup {
+  padding: 10px 12px 0;
+}
+
+.pasteGroup .tagGrid {
+  padding: 8px 0 0;
+}
+
+.pasteGroupTitle {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--spice-text);
+}
+
+.pasteHint,
+.pasteList {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--spice-subtext);
+}
+
+.pasteList {
+  overflow-wrap: anywhere;
+}
+
+.pastePath {
+  color: inherit;
+  font-weight: 400;
+  opacity: 0.7;
+}
+
+.pasteRemembered {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: var(--spice-subtext);
+}
+
+.pasteRemembered li {
+  overflow-wrap: anywhere;
+}
+
+.pasteRemembered li + li {
+  margin-top: 2px;
+}
+
+.pasteForget {
+  margin-left: 8px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--spice-text);
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.pasteForget:hover {
+  color: var(--spice-button, var(--spice-text));
+}
+
+.pasteCreate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.pasteCheckbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--spice-text);
+  cursor: pointer;
+}
+
+.pasteError {
+  margin: 10px 12px 0;
+  font-size: 13px;
+  color: #f87171;
+}
+
+.pasteActions {
+  display: flex;
+  gap: 8px;
+  padding: 12px;
+}
+
+.pasteAddButton {
+  background: #1e40af;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pasteAddButton:hover:not(:disabled) {
+  background: #1e3a8a;
+}
+
+.pasteAddButton:disabled {
+  background: rgb(0 0 0 / 30%);
+  color: var(--spice-subtext);
+  cursor: default;
+}

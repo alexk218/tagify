@@ -291,13 +291,22 @@ final class InstallSnapshot {
     func restore() throws {
         try validate()
         var failures: [String] = []
+        var permissionDenied = false
         for entry in entries.reversed() {
             do {
                 if entry.existed { try InstallerFiles.restore(entry.saved, to: entry.original) }
                 else if InstallerFiles.exists(entry.original) { try files.removeItem(at: entry.original) }
-            } catch { failures.append("\(entry.original.path): \(error)") }
+            } catch {
+                failures.append("\(entry.original.path): \(error)")
+                let nsError = error as NSError
+                if (nsError.domain == NSPOSIXErrorDomain && [Int(EPERM), Int(EACCES)].contains(nsError.code))
+                    || (nsError.domain == NSCocoaErrorDomain && [NSFileWriteNoPermissionError, NSFileReadNoPermissionError].contains(nsError.code)) { permissionDenied = true }
+            }
         }
-        if !failures.isEmpty { throw NSError(domain: "TagifyRestore", code: 1, userInfo: [NSLocalizedDescriptionKey: failures.joined(separator: "\n")]) }
+        if !failures.isEmpty {
+            throw NSError(domain: "TagifyRestore", code: 1, userInfo: [NSLocalizedDescriptionKey: failures.joined(separator: "\n"),
+                                                                       "tagify_reason": permissionDenied ? "permission" : "restore_failed"])
+        }
     }
 
 }
@@ -761,7 +770,8 @@ final class TagifyInstaller {
                 do { try updateSnapshot?.restore() }
                 catch { restoreFailed = true; writeLog("Update setting restore failed: \(error)") }
                 if restoreFailed {
-                    throw InstallerFailure(message: "Setup stopped before your previous setup was fully put back. Choose Try again to finish putting it back. If that doesn't work, ask on Discord and we'll help.", reason: "rollback")
+                    // Keep the reason the setup failed for; recovery_needed marks that the restore failed too.
+                    throw InstallerFailure(message: "Setup stopped before your previous setup was fully put back. Choose Try again to finish putting it back. If that doesn't work, ask on Discord and we'll help.", reason: (error as? InstallerFailure)?.reason ?? InstallerAnalyticsFailure.reason(error))
                 }
                 if var record = journal, let backup = backupURL {
                     record.status = .restored

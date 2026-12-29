@@ -1,5 +1,6 @@
 import { SONG_DETAIL_FILTER_FIELDS } from "@/utils/songDetails";
 import { normalizeSmartPlaylistCriteriaList } from "@/features/tag-data";
+import { sameSmartPlaylists } from "@/features/tag-data/utils/tagData.importPlan";
 import { SmartPlaylistCriteria } from "@/features/smart-playlists/model/smartPlaylist.types";
 
 export interface SpotifyPlaylistReference {
@@ -30,7 +31,7 @@ function normalizedName(name: string): string {
 export function prepareSmartPlaylistImport(
   imported: SmartPlaylistCriteria[],
   currentSpotifyPlaylists: SpotifyPlaylistReference[],
-  options: { keepSavedMembership?: boolean } = {},
+  options: { keepSavedMembership?: boolean; saved?: SmartPlaylistCriteria[] } = {},
 ): PreparedSmartPlaylistImport {
   const byId = new Map(
     currentSpotifyPlaylists.map((playlist) => [playlist.playlistId, playlist]),
@@ -43,7 +44,11 @@ export function prepareSmartPlaylistImport(
 
   let relinkedCount = 0;
   let unresolvedCount = 0;
+  const savedById = new Map((options.saved ?? []).map((playlist) => [playlist.id, playlist]));
   const playlists = imported.map((playlist) => {
+    // One that is already here as the file has it needs no new link, even if its Spotify playlist was renamed or is gone.
+    const saved = savedById.get(playlist.id);
+    if (saved && sameSmartPlaylists([saved], [playlist])) return playlist;
     const exactId = byId.get(playlist.playlistId);
     const sameName = byName.get(normalizedName(playlist.playlistName)) ?? [];
     const replacement = exactId ?? (sameName.length === 1 ? sameName[0] : null);

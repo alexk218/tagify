@@ -3,6 +3,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SpotifyTrack } from "@/types/SpotifyTypes";
 import { BatchTagUpdate, TrackTag } from "@/types/tagData";
 import {
+  addTagsToTracksDraft,
   calculateBatchChanges as calculateBatchChangesForDraft,
   createDraftTagState,
   findCommonEnergyRatingFromDraft as findCommonEnergyRatingFromDraftState,
@@ -106,6 +107,21 @@ export function useMultiTrackTagging({ tagData }: UseMultiTrackTaggingOptions) {
         ? toggleTagForTrackDraft(currentDraft, lockedMultiTrackUri, tagId)
         : toggleTagForAllTracksDraft(currentDraft, multiTagTracks, tagId);
 
+      recordDraft(currentDraft, nextDraft);
+      setMultiTrackDraftTags(nextDraft);
+    },
+    [isMultiTagging, lockedMultiTrackUri, multiTagTracks, multiTrackDraftTags, recordDraft],
+  );
+
+  // A pasted list: tags not yet on every selected track are added to all of them in one step.
+  const addTagsMultiTrackDraft = useCallback(
+    (tagIds: readonly string[]) => {
+      if (trackEditHistory.getSnapshot().busy) return;
+      if (!isMultiTagging) return;
+      const currentDraft = multiTrackDraftTags ?? {};
+      const targets = lockedMultiTrackUri ? multiTagTracks.filter((track) => track.uri === lockedMultiTrackUri) : multiTagTracks;
+      const nextDraft = addTagsToTracksDraft(currentDraft, targets, tagIds);
+      if (nextDraft === currentDraft) return;
       recordDraft(currentDraft, nextDraft);
       setMultiTrackDraftTags(nextDraft);
     },
@@ -229,6 +245,7 @@ export function useMultiTrackTagging({ tagData }: UseMultiTrackTaggingOptions) {
     setMultiTrackDraftTags: (draft: DraftTagState) => { trackEditHistory.discardDraft(); setMultiTrackDraftTags(draft); },
     replaceMultiTrackDraft: setMultiTrackDraftTags,
     toggleTagMultiTrackDraft,
+    addTagsMultiTrackDraft,
     toggleStarRatingDraft,
     toggleEnergyRatingDraft,
     cancelMultiTagging,

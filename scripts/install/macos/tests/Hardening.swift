@@ -108,6 +108,14 @@ func testHardening() throws {
     try fails("Missing backup accepted") { try snapshot.restore() }
     try expect(text(original) == "working value", "Missing backup destroyed current file")
     try put(snapshot.entries[0].saved, "saved value")
+
+    // A restore that can't write says why; analytics must not file it as "unexpected".
+    let locked = custom.root.appendingPathComponent("locked-folder")
+    try put(locked.appendingPathComponent("file"), "saved value")
+    let lockedSnapshot = try InstallSnapshot(directory: custom.root.appendingPathComponent("locked-restore"), paths: [locked.appendingPathComponent("file")])
+    try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: locked.path)
+    do { try lockedSnapshot.restore(); try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: locked.path); throw InstallerFailure(message: "Restore into a locked folder succeeded") }
+    catch { try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: locked.path); try expect(InstallerAnalyticsFailure.reason(error) == "permission", "Restore permission failure was reported as \(InstallerAnalyticsFailure.reason(error))") }
     try snapshot.restore()
     try expect(text(original) == "saved value", "Atomic restoration failed")
     try snapshot.restore()

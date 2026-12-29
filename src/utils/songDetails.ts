@@ -78,10 +78,6 @@ export function compactSongDetailFilters(criteria: SongDetailFilterCriteria): So
     typeof criteria[field] === "number" ? [[field, criteria[field]]] : [])) as SongDetailFilterCriteria;
 }
 
-export function hasSongDetailFilters(criteria: SongDetailFilterCriteria): boolean {
-  return SONG_DETAIL_FILTER_FIELDS.some((field) => typeof criteria[field] === "number");
-}
-
 /**
  * Whether a song passes the length and release year filters. A song whose
  * length or release date isn't known yet doesn't match a filter on it, the

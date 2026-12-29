@@ -1,9 +1,11 @@
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import DataManager from "../DataManager";
 import { buildTaxonomyFromCategoryTree, TAG_DATA_SCHEMA_VERSION } from "@/utils/tagTaxonomy";
 import type { TagDataStructure } from "@/types/tagData";
+import { planImport } from "../../utils/tagData.importPlan";
+import { IMPORT_GUARDRAILS_SWITCH_KEY } from "../../importGuardrails";
 
 const taxonomyBackup: TagDataStructure = {
   schemaVersion: TAG_DATA_SCHEMA_VERSION,
@@ -103,6 +105,17 @@ describe("DataManager", () => {
         true,
       );
     });
+  });
+
+  it("lets the same file be chosen again after it couldn't be read", async () => {
+    const { container } = renderDataManager();
+    const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    let value = "C:\\fakepath\\cut-short.json";
+    Object.defineProperty(fileInput, "value", { configurable: true, get: () => value, set: (next: string) => { value = next; } });
+    fireEvent.change(fileInput, { target: { files: [new File(['{"tracks":{'], "cut-short.json")] } });
+    await waitFor(() => expect(Spicetify.showNotification).toHaveBeenCalledWith("Error importing backup", true));
+    // A browser reports no change when the chosen file is the one the input still holds.
+    expect(value).toBe("");
   });
 
   const renderDataManager = () =>
@@ -208,4 +221,68 @@ describe("DataManager", () => {
     expect(screen.getByRole("button", { name: "View your stats" }).className).not.toContain("statsIntroduction");
   });
 
+  it("with import guardrails on, shows what the file changes and imports only after confirming", async () => {
+    localStorage.setItem(IMPORT_GUARDRAILS_SWITCH_KEY, "on");
+    const plan = planImport({ ...taxonomyBackup, taxonomy: buildTaxonomyFromCategoryTree([]) }, taxonomyBackup);
+    const onImportTagData = vi.fn();
+    const onPrepareImport = vi.fn().mockResolvedValue({ kind: "ready", plan, notes: [], backupData: taxonomyBackup, databaseName: "library" });
+    const onConfirmImport = vi.fn().mockResolvedValue({ undoId: "undo-1" });
+    const onUndoImport = vi.fn().mockResolvedValue(undefined);
+    const { container } = render(
+      <DataManager
+        onExportTagData={vi.fn()} onImportTagData={onImportTagData} onOpenStats={vi.fn()}
+        onResetTagifyData={vi.fn()} onRetryMigration={vi.fn()} onConnectCommunity={vi.fn()} onOpenSync={vi.fn()}
+        onPrepareImport={onPrepareImport} onConfirmImport={onConfirmImport} onUndoImport={onUndoImport}
+      />,
+    );
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(fileInput, { target: { files: [new File([JSON.stringify(taxonomyBackup)], "tagify-backup.json", { type: "application/json" })] } });
+
+    expect(await screen.findByText("Import this backup?")).toBeTruthy();
+    expect(screen.getByText("1 tag added")).toBeTruthy();
+    expect(onConfirmImport).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    expect(await screen.findByText("Backup imported")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Undo import" }));
+    await waitFor(() => expect(onUndoImport).toHaveBeenCalledWith("undo-1"));
+    expect(onImportTagData).not.toHaveBeenCalled();
+  });
+
+  it("shows Undo last import only while there is one to undo, and asks first", async () => {
+    const lastImport = { id: "undo-1", createdAt: new Date(2026, 11, 23, 17, 51).getTime() };
+    let finish: { resolve: () => void; reject: (error: Error) => void } = { resolve: () => {}, reject: () => {} };
+    const onUndoImport = vi.fn(() => new Promise<void>((resolve, reject) => { finish = { resolve, reject }; }));
+    const manager = (last: typeof lastImport | null) => (
+      <DataManager
+        onExportTagData={vi.fn()} onImportTagData={vi.fn()} onOpenStats={vi.fn()} onResetTagifyData={vi.fn()}
+        onRetryMigration={vi.fn()} onConnectCommunity={vi.fn()} onOpenSync={vi.fn()} onUndoImport={onUndoImport} lastImport={last}
+      />
+    );
+    const view = render(manager(null));
+    expect(screen.queryByRole("button", { name: "Undo last import" })).not.toBeInTheDocument();
+
+    view.rerender(manager(lastImport));
+    fireEvent.click(screen.getByRole("button", { name: "Undo last import" }));
+    const dialog = screen.getByRole("dialog", { name: "Undo your last import?" });
+    expect(dialog).toHaveTextContent(/December 23, 2026/);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(dialog).not.toBeInTheDocument();
+    expect(onUndoImport).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo last import" }));
+    fireEvent.click(screen.getByRole("button", { name: "Undo import" }));
+    expect(onUndoImport).toHaveBeenCalledWith("undo-1");
+    // It can't be closed halfway through.
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.getByRole("button", { name: "Undoing…" })).toBeDisabled();
+
+    await act(async () => { finish.reject(new Error("Your library is busy. Please try again.")); });
+    expect(screen.getByRole("alert")).toHaveTextContent("Your library is busy. Please try again.");
+    fireEvent.click(screen.getByRole("button", { name: "Undo import" }));
+    // The button goes away as soon as the import is undone; the box closes when everything is finished.
+    view.rerender(manager(null));
+    expect(screen.getByRole("dialog")).toBeVisible();
+    await act(async () => { finish.resolve(); });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
 });

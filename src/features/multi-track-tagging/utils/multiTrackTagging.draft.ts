@@ -168,6 +168,23 @@ export function toggleTagForTrackDraft(
   return nextDraft;
 }
 
+/** Adds each tag to every track that lacks it, removing nothing. Returns the same draft when nothing changes. */
+export function addTagsToTracksDraft(
+  draftTags: DraftTagState,
+  tracks: Array<{ uri: string }>,
+  tags: readonly TrackTag[],
+): DraftTagState {
+  let nextDraft = draftTags;
+  tracks.forEach((track) => {
+    const trackData = cloneDraftTrackData(draftTags[track.uri]);
+    const missing = [...new Set(tags)].filter((tag) => !hasTrackTag(trackData.tagIds, tag));
+    if (!missing.length) return;
+    if (nextDraft === draftTags) nextDraft = { ...draftTags };
+    nextDraft[track.uri] = { ...trackData, tagIds: [...trackData.tagIds, ...missing] };
+  });
+  return nextDraft;
+}
+
 export function toggleTagForAllTracksDraft(
   draftTags: DraftTagState,
   tracks: Array<{ uri: string }>,

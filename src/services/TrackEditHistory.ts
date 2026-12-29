@@ -1,4 +1,4 @@
-import type { DraftTagState, BulkUndoEntry } from "@/features/multi-track-tagging";
+import type { DraftTagState, BulkUndoEntry } from "@/types/multiTrackTagging.types";
 import type { TrackData } from "@/types/tagData";
 import { getTagifyDatabaseName } from "@/services/sync/SyncLocalState";
 

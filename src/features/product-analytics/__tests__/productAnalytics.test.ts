@@ -1,7 +1,7 @@
 import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
 import { webcrypto } from "node:crypto";
 import { recordProductEvent, setAnalyticsSharing, isAnalyticsSharing, flushProductEvents, canLinkInstallation, presenceRecordedToday, savedSongsBucket, taggedSongsBucket, songsBucket, spotifyReleaseVersion, recordTastePacksAdded, sortDetail } from "../productAnalytics";
-import { TASTE_PACKS } from "@tagify/community-contracts";
+import { STARTER_PACKS, TASTE_PACKS } from "@tagify/community-contracts";
 import config from "../config.json";
 import { SORT_OPTIONS } from "@/constants/trackList";
 const account = "0".repeat(64);
@@ -275,11 +275,12 @@ describe("automatic Tagify product analytics", () => {
     recordProductEvent(account, "update_banner_dismissed");
     expect(queue().events.map((event: any) => event.event)).toEqual(["update_banner_dismissed"]);
   });
-  it("accepts every taste pack Community offers, and nothing else", () => {
-    for (const pack of TASTE_PACKS) recordProductEvent(account, "taste_pack_added", { taste_pack: pack.key as any, surface: "tag_manager" });
+  it("accepts every taste and starter pack Community offers, and nothing else", () => {
+    const packs = [...TASTE_PACKS, ...STARTER_PACKS];
+    for (const pack of packs) recordProductEvent(account, "taste_pack_added", { taste_pack: pack.key as any, surface: "tag_manager" });
     recordProductEvent(account, "taste_pack_added", { taste_pack: "my-private-tag" as any, surface: "tag_manager" });
     recordProductEvent(account, "taste_pack_added", { taste_pack: "metal", surface: "workspace" as any });
-    expect(queue().events.map((event: any) => event.properties.taste_pack)).toEqual(TASTE_PACKS.map(pack => pack.key));
+    expect(queue().events.map((event: any) => event.properties.taste_pack)).toEqual(packs.map(pack => pack.key));
   });
   it("keeps the tagged-tracks Community details and drops values outside them", () => {
     recordProductEvent(account, "track_list_others_opened");

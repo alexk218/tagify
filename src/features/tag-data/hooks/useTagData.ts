@@ -1,14 +1,8 @@
-import { restorePrivateNotesBackup } from "@/services/sync/PrivateNotes";
-import { extractPrivateNotesFromBackup } from "../utils/tagData.backup";
+import { useTagDataBackupActions } from "./useTagDataBackupActions";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { defaultTagData } from "@/constants/defaultTagData";
-import { indexedDBStorage } from "@/services/storage/IndexedDBStorageService";
 import { storageService } from "@/services/storage/StorageService";
 import { flushLocalPersistence, getTagifyDatabaseName } from "@/services/sync/SyncLocalState";
-import { restoreLocalDurableAppState } from "@/services/sync/DurableAppState";
-import { spotifyApiService } from "@/services/SpotifyApiService";
-import { smartPlaylistSyncService } from "@/services/SmartPlaylistSyncService";
-import { prepareSmartPlaylistImport } from "@/features/smart-playlists";
 import {
   OrchestratorProgress,
   OrchestratorResult,
@@ -19,22 +13,9 @@ import {
   TagDataStructure,
   TrackData,
 } from "@/types/tagData";
-import { buildExportData } from "../utils/tagData.export";
-import {
-  backupIncludesSmartPlaylists,
-  downloadSafetyTagDataBackup,
-  downloadTagDataBackup,
-  extractAppStateFromBackup,
-  extractCommunityStateFromBackup,
-  extractTagDataFromBackup,
-  hasCommunityBackupState,
-  validateTagDataBackup,
-} from "../utils/tagData.backup";
-import { readCompleteBackupContents } from "../utils/tagData.backupContents";
 import { areTrackDataEqual } from "../utils/tagData.helpers";
-import { dispatchTagDataUpdatedEvent, isUnshownTagDataUpdate, syncedTrackUris, TAG_DATA_UPDATED_EVENT } from "../utils/tagData.events";
+import { isUnshownTagDataUpdate, syncedTrackUris, TAG_DATA_UPDATED_EVENT } from "../utils/tagData.events";
 import { readSavedTracks } from "../utils/tagData.savedTracks";
-import { normalizeTagDataStructure } from "../utils/tagData.schema";
 import type {
   UseTagDataOptions,
   UserTrackAddedEvent,
@@ -50,6 +31,8 @@ export type {
   UserTrackAddedEvent,
   SmartPlaylistCriteria,
 } from "../model/useTagData.types";
+
+export type { PreparedImport, ReadyImport } from "./useTagDataBackupActions";
 
 export function useTagData(options: UseTagDataOptions = {}) {
   const { onSyncTrack, onSyncMultipleTracks } = options;
@@ -85,7 +68,7 @@ export function useTagData(options: UseTagDataOptions = {}) {
     }));
   }, []);
 
-  const { applyPersistedSnapshot, showSavedLibrary, showSavedRecords } = useTagDataPersistence({
+  const { applyPersistedSnapshot, hasUnsavedEdits, showSavedLibrary, showSavedRecords } = useTagDataPersistence({
     tagData,
     isLoading,
     initRef,
@@ -157,6 +140,7 @@ export function useTagData(options: UseTagDataOptions = {}) {
 
   const {
     toggleTagSingleTrack,
+    addTagsSingleTrack,
     clearTrackTags,
     setRating,
     setEnergy,
@@ -179,6 +163,7 @@ export function useTagData(options: UseTagDataOptions = {}) {
 
   const {
     addTagPlaylist,
+    addTagsPlaylist,
     toggleTagPlaylist,
     setPlaylistRating,
     setPlaylistEnergy,
@@ -192,6 +177,7 @@ export function useTagData(options: UseTagDataOptions = {}) {
 
   const {
     addTagArtist,
+    addTagsArtist,
     toggleTagArtist,
     setArtistRating,
     setArtistEnergy,
@@ -246,141 +232,19 @@ export function useTagData(options: UseTagDataOptions = {}) {
     [latestTagDataRef, showSavedRecords],
   );
 
-  /** Downloads the current library before it is replaced, and stops if that fails. */
-  const saveSafetyBackup = useCallback(async (reason: "before-import" | "before-reset") => {
-    await flushLocalPersistence();
-    const current = await indexedDBStorage.loadAllStrict();
-    try {
-      if (downloadSafetyTagDataBackup(current, await readCompleteBackupContents(), reason)) {
-        Spicetify.showNotification("Your current library was saved to Downloads first");
-      }
-    } catch (error) {
-      console.error("Tagify: Could not save a copy of the current library", error);
-      throw new Error("Tagify couldn't save a copy of your current library first, so nothing was changed. Please try again.");
-    }
-  }, []);
-
-  const exportTagData = useCallback(async () => {
-    try {
-      const data = await indexedDBStorage.loadAll();
-
-      if (!data) {
-        throw new Error("No tag data found");
-      }
-
-      downloadTagDataBackup(data, await readCompleteBackupContents());
-      Spicetify.showNotification("Backup saved to Downloads folder");
-    } catch (error) {
-      console.error("Failed to export tag data:", error);
-      Spicetify.showNotification("Failed to export backup", true);
-    }
-  }, []);
-
-  const importTagData = useCallback(
-    async (backupData: unknown) => {
-      try {
-        const { result: normalizedBackupData, failedPlaylistNames } = await smartPlaylistSyncService.restoreLibrary(async () => {
-          const databaseName = getTagifyDatabaseName();
-          const checkAccount = () => {
-            if (getTagifyDatabaseName() !== databaseName) throw new Error("Your Spotify account changed. Return to the account where you started importing your backup.");
-          };
-          validateTagDataBackup(backupData);
-          const normalizedBackupData = normalizeTagDataStructure(
-            extractTagDataFromBackup(backupData),
-          );
-          // Files made before Smart Playlists were part of backups say nothing
-          // about them; keep the current rules instead of clearing them.
-          if (!backupIncludesSmartPlaylists(backupData)) {
-            normalizedBackupData.smartPlaylists = await indexedDBStorage.getAllSmartPlaylists();
-          }
-          await saveSafetyBackup("before-import");
-
-          if ((normalizedBackupData.smartPlaylists?.length ?? 0) > 0) {
-            try {
-              const currentPlaylists =
-                await spotifyApiService.getAllUserPlaylistReferencesStrict();
-              normalizedBackupData.smartPlaylists = prepareSmartPlaylistImport(
-                normalizedBackupData.smartPlaylists ?? [],
-                currentPlaylists,
-                { keepSavedMembership: true },
-              ).playlists;
-            } catch (error) {
-              console.warn(
-                "Could not verify imported smart-playlist bindings; membership will be re-confirmed later",
-                error,
-              );
-            }
-          }
-
-          checkAccount();
-          const success = await indexedDBStorage.saveAll(normalizedBackupData);
-          checkAccount();
-          if (!success) {
-            throw new Error("Failed to save imported data to storage");
-          }
-          // Show the imported library as soon as it is saved, even if restoring
-          // the remaining details below fails.
-          applyPersistedSnapshot(normalizedBackupData);
-
-          return normalizedBackupData;
-        });
-        applyPersistedSnapshot(await indexedDBStorage.loadAllStrict());
-        const privateNotes = extractPrivateNotesFromBackup(backupData);
-        const communityState = extractCommunityStateFromBackup(backupData);
-        if (communityState && hasCommunityBackupState(communityState) &&
-            !(await indexedDBStorage.restoreCommunityBackupState(communityState))) {
-          throw new Error("Tag data imported, but Community provenance could not be restored");
-        }
-        if (privateNotes) await restorePrivateNotesBackup(privateNotes);
-        const appState = extractAppStateFromBackup(backupData);
-        if (appState) await restoreLocalDurableAppState(appState);
-
-        dispatchTagDataUpdatedEvent("import");
-
-        Spicetify.showNotification(
-          `Imported ${Object.keys(normalizedBackupData.tracks).length} tracks and ${
-            Object.keys(normalizedBackupData.playlists).length
-          } playlists, ${Object.keys(normalizedBackupData.artists).length} artists, and ${
-            normalizedBackupData.smartPlaylists?.length ?? 0
-          } smart playlists successfully!`,
-        );
-        if (failedPlaylistNames.length) {
-          Spicetify.showNotification("Your backup is imported and your Smart Playlist connections are kept. Spotify couldn’t check every playlist yet; enabled playlists will be checked again automatically.", true);
-        }
-      } catch (error) {
-        console.error("Failed to import tag data:", error);
-        Spicetify.showNotification(
-          error instanceof Error ? error.message : "Failed to import backup",
-          true,
-        );
-        throw error;
-      }
-    },
-    [applyPersistedSnapshot],
-  );
-
-  const resetTagData = useCallback(async () => {
-    try {
-      const resetData = JSON.parse(JSON.stringify(defaultTagData)) as TagDataStructure;
-      await saveSafetyBackup("before-reset");
-
-      const success = await indexedDBStorage.saveAll(resetData, "reset");
-      if (!success) {
-        throw new Error("Failed to reset tag data in storage");
-      }
-
-      applyPersistedSnapshot(resetData);
-      dispatchTagDataUpdatedEvent("import");
-    } catch (error) {
-      console.error("Failed to reset tag data:", error);
-      throw error;
-    }
-  }, [applyPersistedSnapshot]);
-
-  const exportData = useCallback(
-    () => buildExportData(tagData),
-    [tagData],
-  );
+  const {
+    exportData,
+    exportTagData,
+    importTagData,
+    prepareImport,
+    confirmImport,
+    undoLastImport,
+    resetTagData,
+  } = useTagDataBackupActions({
+    tagData,
+    applyPersistedSnapshot,
+    hasUnsavedEdits,
+  });
 
   useEffect(() => {
     loadTagData();
@@ -423,6 +287,7 @@ export function useTagData(options: UseTagDataOptions = {}) {
     retryMigration,
 
     toggleTagSingleTrack,
+    addTagsSingleTrack,
     clearTrackTags,
     setRating,
     setEnergy,
@@ -433,12 +298,14 @@ export function useTagData(options: UseTagDataOptions = {}) {
     applyBatchTagUpdates,
     findTagName,
     addTagPlaylist,
+    addTagsPlaylist,
     toggleTagPlaylist,
     setPlaylistRating,
     setPlaylistEnergy,
     refreshPlaylistMetadata,
     findPlaylistTagName,
     addTagArtist,
+    addTagsArtist,
     toggleTagArtist,
     setArtistRating,
     setArtistEnergy,
@@ -450,6 +317,9 @@ export function useTagData(options: UseTagDataOptions = {}) {
     exportData,
     exportTagData,
     importTagData,
+    prepareImport,
+    confirmImport,
+    undoLastImport,
     resetTagData,
   };
 }

@@ -1,11 +1,5 @@
-import { PlaylistData, TagDataStructure } from "@/types/tagData";
-import { isPlaylistEmpty } from "./tagData.helpers";
+import { PlaylistData } from "@/types/tagData";
 import type { PlaylistMetadata } from "../model/useTagData.types";
-
-export interface CommitPlaylistMutationResult {
-  nextData: TagDataStructure;
-  finalPlaylistData: PlaylistData | null;
-}
 
 export function createInitialPlaylistData(
   now: number,
@@ -39,82 +33,5 @@ export function withPlaylistMetadata(
     description: metadata.description ?? playlistData.description ?? null,
     trackCount: metadata.trackCount ?? playlistData.trackCount ?? null,
     snapshotId: metadata.snapshotId ?? playlistData.snapshotId ?? null,
-  };
-}
-
-export function withPlaylistRating(
-  playlistData: PlaylistData,
-  rating: number,
-  now: number,
-): PlaylistData {
-  return {
-    ...playlistData,
-    rating,
-    dateCreated: playlistData.dateCreated || now,
-    dateModified: now,
-  };
-}
-
-export function withPlaylistEnergy(
-  playlistData: PlaylistData,
-  energy: number,
-  now: number,
-): PlaylistData {
-  return {
-    ...playlistData,
-    energy,
-    dateCreated: playlistData.dateCreated || now,
-    dateModified: now,
-  };
-}
-
-export function withToggledPlaylistTag(
-  playlistData: PlaylistData,
-  tagId: string,
-  now: number,
-): PlaylistData {
-  const existingTagIndex = playlistData.tagIds.indexOf(tagId);
-  const updatedTags =
-    existingTagIndex >= 0
-      ? [
-          ...playlistData.tagIds.slice(0, existingTagIndex),
-          ...playlistData.tagIds.slice(existingTagIndex + 1),
-        ]
-      : [...playlistData.tagIds, tagId];
-
-  return {
-    ...playlistData,
-    tagIds: updatedTags,
-    dateCreated: playlistData.dateCreated || now,
-    dateModified: now,
-  };
-}
-
-export function commitPlaylistMutation(
-  currentData: TagDataStructure,
-  playlistUri: string,
-  updatedPlaylistData: PlaylistData,
-): CommitPlaylistMutationResult {
-  if (isPlaylistEmpty(updatedPlaylistData)) {
-    const { [playlistUri]: _removedPlaylist, ...remainingPlaylists } =
-      currentData.playlists;
-    return {
-      nextData: {
-        ...currentData,
-        playlists: remainingPlaylists,
-      },
-      finalPlaylistData: null,
-    };
-  }
-
-  return {
-    nextData: {
-      ...currentData,
-      playlists: {
-        ...currentData.playlists,
-        [playlistUri]: updatedPlaylistData,
-      },
-    },
-    finalPlaylistData: updatedPlaylistData,
   };
 }

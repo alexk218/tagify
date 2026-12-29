@@ -2,6 +2,7 @@ import { normalizePrivateNotesBackup, type PrivateNotesBackup } from "@/services
 import packageJson from "@/package";
 import { isOnboardingPreviewActive } from "@/features/onboarding/preview/onboardingPreview";
 import type { TagDataStructure } from "@/types/tagData";
+import { TAG_DATA_SCHEMA_VERSION } from "@/utils/tagTaxonomy";
 import type {
   InstalledTaxonomyRecordV1,
   OwnerTaxonomyIdentityMappingV1,
@@ -127,8 +128,48 @@ function hasValidNormalizedTaxonomy(value: unknown): boolean {
   );
 }
 
+export const NEWER_BACKUP_MESSAGE = "This backup was made by a newer version of Tagify. Update Tagify, then import it again.";
+
+/** True when a newer Tagify saved this tag data in a format this version can't read safely. */
+export function isNewerTagData(tagData: unknown): boolean {
+  return isRecord(tagData) && typeof tagData.schemaVersion === "number" && tagData.schemaVersion > TAG_DATA_SCHEMA_VERSION;
+}
+
+/**
+ * Damage in what a backup carries besides tag data: notes, settings and Community details.
+ * An import checks this before it saves anything, so a damaged part never stops it halfway.
+ */
+export function findDamagedBackupDetails(backupData: unknown): string[] {
+  if (!isRecord(backupData) || backupData.format !== "tagify-backup") return [];
+  const problems: string[] = [];
+  try {
+    extractPrivateNotesFromBackup(backupData);
+  } catch {
+    problems.push("The file's private notes are damaged.");
+  }
+
+  const emptyOrRecord = (value: unknown) => value === undefined || value === null || isRecord(value);
+  const { appState, community } = backupData;
+  if (!emptyOrRecord(appState) || (isRecord(appState) &&
+      !(["preferences", "filter-formulas", "playlist-rules"] as const).every((domain) => emptyOrRecord(appState[domain])))) {
+    problems.push("The file's saved settings are damaged.");
+  }
+  if (isRecord(community)) {
+    const { publicationPolicy, ownerIdentityMapping, installations } = community;
+    const installationsAreFine = installations === undefined || installations === null || (Array.isArray(installations) &&
+      installations.every((item) => isRecord(item) && typeof item.installationId === "string"));
+    if (!emptyOrRecord(publicationPolicy) || !emptyOrRecord(ownerIdentityMapping) || !installationsAreFine) {
+      problems.push("The file's Community details are damaged.");
+    }
+  }
+  return problems;
+}
+
 export function validateTagDataBackup(backupData: unknown): void {
   const tagData = extractTagDataFromBackup(backupData);
+  if (isNewerTagData(tagData)) throw new Error(NEWER_BACKUP_MESSAGE);
+  const [damaged] = findDamagedBackupDetails(backupData);
+  if (damaged) throw new Error(damaged);
   if (!isSupportedTagDataBackup(tagData)) {
     throw new Error("Invalid backup file format");
   }
@@ -162,10 +203,53 @@ export function extractTagDataFromBackup(backupData: unknown): unknown {
   return backupData.tagData;
 }
 
-/** True when the file says whether the library has Smart Playlists, even an empty list. */
-export function backupIncludesSmartPlaylists(backupData: unknown): boolean {
-  const tagData = extractTagDataFromBackup(backupData);
-  return isRecord(tagData) && Array.isArray(tagData.smartPlaylists);
+/**
+ * Files made before Tagify saved playlists, artists or Smart Playlists say nothing about them.
+ * Returns the imported library with the current records for each part the file leaves out, so
+ * importing it doesn't clear them. A part that is in the file but empty still counts as empty.
+ */
+export function keepPartsMissingFromBackup(
+  backupData: unknown,
+  imported: TagDataStructure,
+  current: Pick<TagDataStructure, "playlists" | "artists" | "smartPlaylists">,
+): TagDataStructure {
+  const file = extractTagDataFromBackup(backupData);
+  const parts = isRecord(file) ? file : {};
+  return {
+    ...imported,
+    playlists: isRecord(parts.playlists) ? imported.playlists : current.playlists,
+    artists: isRecord(parts.artists) ? imported.artists : current.artists,
+    smartPlaylists: Array.isArray(parts.smartPlaylists)
+      ? keepDatesMissingFromBackup(parts.smartPlaylists, imported.smartPlaylists, current.smartPlaylists)
+      : current.smartPlaylists,
+  };
+}
+
+/** A Smart Playlist without dates is read as made now. One that is already saved keeps its own dates instead. */
+function keepDatesMissingFromBackup(
+  file: unknown[],
+  imported: TagDataStructure["smartPlaylists"],
+  current: TagDataStructure["smartPlaylists"],
+): TagDataStructure["smartPlaylists"] {
+  const savedById = new Map((current ?? []).map((playlist) => [playlist.id as string | undefined, playlist]));
+  const undated = file.filter((entry): entry is Record<string, unknown> =>
+    isRecord(entry) && (typeof entry.createdAt !== "number" || typeof entry.updatedAt !== "number"));
+  const missingById = new Map<string | undefined, { createdAt: boolean; updatedAt: boolean }>(undated.map((entry) => [
+    typeof entry.id === "string" && entry.id.trim()
+      ? entry.id
+      : `smart-playlist:${entry.playlistId || entry.playlistName}:${typeof entry.createdAt === "number" ? entry.createdAt : 0}`,
+    { createdAt: typeof entry.createdAt !== "number", updatedAt: typeof entry.updatedAt !== "number" },
+  ]));
+  return imported?.map((playlist) => {
+    const missing = missingById.get(playlist.id);
+    const saved = savedById.get(playlist.id);
+    if (!missing || !saved) return playlist;
+    return {
+      ...playlist,
+      createdAt: missing.createdAt ? saved.createdAt : playlist.createdAt,
+      updatedAt: missing.updatedAt ? saved.updatedAt : playlist.updatedAt,
+    };
+  });
 }
 
 export function extractAppStateFromBackup(backupData: unknown): BackupAppState | null {

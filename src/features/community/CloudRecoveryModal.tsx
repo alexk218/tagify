@@ -4,6 +4,7 @@ import { syncRuntime, type RecoveryPreview } from "@/services/sync/SyncRuntime";
 import { Portal } from "@/components/ui";
 import styles from "./CloudRecoveryModal.module.css";
 import { communityErrorMessage } from "./communitySyncCopy";
+import { SYNC_STATUS_EVENT, type SyncStatusDetail } from "@/constants/windowEvents";
 
 type RecoveryStatus = ReturnType<typeof syncRuntime.getStatus>;
 
@@ -19,14 +20,14 @@ export function CloudRecoveryModal({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     const handleStatus = (event: Event) => {
       const runtime = activeRuntime();
-      const next = (event as CustomEvent<{ status?: RecoveryStatus }>).detail?.status || runtime.getStatus();
+      const next = (event as CustomEvent<Partial<SyncStatusDetail>>).detail?.status || runtime.getStatus();
       const nextPreview = runtime.getRecoveryPreview();
       setStatus(next);
       setPreview(nextPreview);
       if (next === "idle" && !nextPreview) onClose();
     };
-    window.addEventListener("tagify:syncStatus", handleStatus);
-    return () => window.removeEventListener("tagify:syncStatus", handleStatus);
+    window.addEventListener(SYNC_STATUS_EVENT, handleStatus);
+    return () => window.removeEventListener(SYNC_STATUS_EVENT, handleStatus);
   }, [onClose]);
 
   const restore = async () => {

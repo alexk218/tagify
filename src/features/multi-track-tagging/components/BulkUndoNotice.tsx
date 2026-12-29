@@ -4,6 +4,7 @@ import { indexedDBStorage } from "@/services/storage/IndexedDBStorageService";
 import { getTagifyDatabaseName } from "@/services/sync/SyncLocalState";
 import type { BulkUndoEntry } from "../utils/bulkUndo";
 import styles from "./BulkUndoNotice.module.css";
+import { TAG_DATA_UPDATED_EVENT } from "@/constants/windowEvents";
 type Result = { restoredTracks: number; skippedFields: number };
 export function BulkUndoNotice({ onUndo, onRedo }: { onUndo: (id: string) => Promise<Result>; onRedo: (id: string) => Promise<Result> }) {
   const [history, setHistory] = useState<{ undo: BulkUndoEntry | null; redo: BulkUndoEntry | null }>({ undo: null, redo: null });
@@ -21,8 +22,8 @@ export function BulkUndoNotice({ onUndo, onRedo }: { onUndo: (id: string) => Pro
   }, [account]);
   useEffect(() => {
     void refresh();
-    window.addEventListener("tagify:dataUpdated", refresh);
-    return () => { generation.current++; window.removeEventListener("tagify:dataUpdated", refresh); };
+    window.addEventListener(TAG_DATA_UPDATED_EVENT, refresh);
+    return () => { generation.current++; window.removeEventListener(TAG_DATA_UPDATED_EVENT, refresh); };
   }, [refresh]);
   const run = async (kind: "undo" | "redo") => {
     const entry = history[kind];

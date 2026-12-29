@@ -1,5 +1,6 @@
 import { assertOptionalTagMembershipMethod, type TagMembershipMethod } from "./tagMethods";
 import type { LibraryHistoryBackfillCapabilityV1 } from "./libraryHistoryBackfill";
+import type { PastedTermsCapabilityV1 } from "./pastedTerms";
 
 export const LEGACY_PRIVATE_SYNC_PROTOCOL_VERSION = 1 as const;
 export const PRIVATE_SYNC_PROTOCOL_VERSION = 2 as const;
@@ -11,6 +12,7 @@ export const MAX_APP_STATE_DOCUMENT_BYTES = 512_000;
 
 export * from "./initialMerge";
 export * from "./privateNotes";
+export * from "./pastedTerms";
 export * from "./webEdits";
 export * from "./artistCredits";
 export * from "./songReleases";
@@ -303,6 +305,8 @@ export interface SyncCapabilitiesV2 extends SyncCapabilitiesV1 {
   };
   /** Present on servers that accept the library history catch-up (Community migration 9002). */
   historyBackfill?: LibraryHistoryBackfillCapabilityV1;
+  /** Present on servers that keep remembered pasted words as a private side document (Community migration private_pasted_terms). */
+  pastedTerms?: PastedTermsCapabilityV1;
 }
 
 export interface PublicationEntityRuleV2 {

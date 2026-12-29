@@ -9,7 +9,9 @@ import type { TagTaxonomy, TrackData } from "@/types/tagData";
 import styles from "./CloudSyncModal.module.css";
 import { COMMUNITY_PAGES_ORIGIN, openCommunityUrl } from "./communityLinks";
 import {
+  type AlbumAndArtistTags,
   changePublication,
+  hasPublicAlbumOrArtist,
   hiddenBranchNames,
   isRevisionConflict,
   keepTagsPrivate,
@@ -19,7 +21,7 @@ import {
   savePublicationPolicy,
   type SharingSurface,
 } from "./communityPublication";
-import { saveRatingSharing } from "./communityRatingSharing";
+import { fetchRatingSharing, publishKeepsRatingChoice, saveRatingSharing, type RatingSharing } from "./communityRatingSharing";
 import { CommunitySharingChoices, sameChoices, type SharingChoices } from "./CommunitySharingChoices";
 import { ALL_HIDDEN_LINE, communityErrorMessage, KEEP_PRIVATE_CONSEQUENCE, PRIVATE_LOCKS_LINE } from "./communitySyncCopy";
 import { claimCommunityHandle, handleProblem, HandleClaimError, normalizeHandle } from "./communityDevice";
@@ -46,10 +48,12 @@ export const COMMUNITY_FOLLOWING_URL = `${COMMUNITY_PAGES_ORIGIN}/feed`;
  * What appears on the member's Community profile, with one step to publish.
  * Hiding tags is optional and starts folded away.
  */
-export function CommunitySharePanel({ surface, sharing, tracks, taxonomy, waitingForLibrary = false, onSaved }: {
+export function CommunitySharePanel({ surface, sharing, tracks, albumsAndArtists, taxonomy, waitingForLibrary = false, onSaved }: {
   surface: SharingSurface;
   sharing: CommunitySharing;
   tracks: Record<string, TrackData>;
+  /** Tagged albums and artists, for members who have tagged those but no songs. */
+  albumsAndArtists?: AlbumAndArtistTags;
   taxonomy: TagTaxonomy;
   /** True while the first library combine or upload still has to finish. */
   waitingForLibrary?: boolean;
@@ -68,7 +72,11 @@ export function CommunitySharePanel({ surface, sharing, tracks, taxonomy, waitin
   // A member who connected before picking a handle picks it here, to publish (in-app sign-up, slice 2).
   const [handleDraft, setHandleDraft] = useState("");
   const [handleError, setHandleError] = useState("");
+  // What publishing does with their star ratings; null until Community says.
+  const [ratingSharing, setRatingSharing] = useState<RatingSharing | null>(null);
   const opened = useRef(false);
+  const notPublicYet = state === "review" || state === "private";
+  const revision = policy?.revision;
 
   useEffect(() => {
     if (opened.current || !state) return;
@@ -76,12 +84,23 @@ export function CommunitySharePanel({ surface, sharing, tracks, taxonomy, waitin
     recordProductInteraction("community_share_opened", { surface, sharing_state: state });
   }, [state, surface]);
 
+  useEffect(() => {
+    setRatingSharing(null);
+    if (!notPublicYet) return;
+    let current = true;
+    void fetchRatingSharing().then((sharing) => { if (current) setRatingSharing(sharing); });
+    return () => { current = false; };
+  }, [notPublicYet, revision]);
+
   const choices = draft ?? policy;
   const unsaved = Boolean(draft && policy && !sameChoices(draft, policy));
   const summary = useMemo(() => choices ? publicTagSummary(tracks, taxonomy, choices) : null, [choices, tracks, taxonomy]);
   const hiddenNames = useMemo(() => choices ? hiddenBranchNames(taxonomy, choices) : [], [choices, taxonomy]);
   // Hiding every tag on a tagged library counts as keeping tags private (Alex, 2026-11-23).
   const anyTagged = useMemo(() => publicTagSummary(tracks, taxonomy).songs > 0, [tracks, taxonomy]);
+
+  const albumOrArtistShown = useMemo(() => Boolean(policy && choices && albumsAndArtists
+    && hasPublicAlbumOrArtist(albumsAndArtists, taxonomy, { ...policy, ...choices })), [albumsAndArtists, choices, policy, taxonomy]);
 
   if (!policy || !state || !choices || !summary) {
     if (phase === "error") return <div className={styles.sharePanel}>
@@ -129,10 +148,12 @@ export function CommunitySharePanel({ surface, sharing, tracks, taxonomy, waitin
       }
     }
     await apply(async (current) => {
-      // Publishing shares the star ratings on the published songs too; no separate choice (Alex, 2026-11-22).
-      const saved = await publishTags(current, surface);
+      // A first publish shares the star ratings on the published songs too; no separate choice (Alex, 2026-11-22).
+      // Publishing again keeps their earlier choice (Alex, 2026-12-25).
+      const keepRatingChoice = publishKeepsRatingChoice(ratingSharing);
+      const saved = await publishTags(current, surface, keepRatingChoice);
       // Records the answer so the question after rating never asks again.
-      if (notPublicYet) void saveRatingSharing(true, "desktop_publish").catch(() => undefined);
+      if (notPublicYet && !keepRatingChoice) void saveRatingSharing(true, "desktop_publish").catch(() => undefined);
       return saved;
     }, "Publishing your tags. Your profile updates within a minute.", "Your tags couldn't be published. Please try again.", true);
   };
@@ -140,19 +161,23 @@ export function CommunitySharePanel({ surface, sharing, tracks, taxonomy, waitin
   const keepPrivate = () => apply(keepTagsPrivate, "Your tags stay private. You can publish them from Community in Tagify any time.", "Couldn't save your choice. Please try again.");
   const resume = () => apply((current) => changePublication(current, "resume"), "Updates resumed. Your profile catches up within a minute.", "Couldn't resume updates. Please try again.");
 
-  const notPublicYet = state === "review" || state === "private";
   const allHidden = anyTagged && summary.songs === 0;
   const choosing = choosingChoice ?? allHidden;
   const busy = saving || waitingForLibrary;
   const pickingHandle = notPublicYet && sharing.handleMissing;
   const typedHandle = normalizeHandle(handleDraft);
+  // Publishing again keeps the saved album choice; a first publish shares album ratings with the song ratings.
+  const albumRatingsShown = ratingSharing?.publishSharesRatings === true
+    && (!publishKeepsRatingChoice(ratingSharing) || policy.entities.album.rating);
 
   return <div className={styles.sharePanel}>
     {state === "review" || (allHidden && state === "public") ? null : <p>{LEADS[state]}</p>}
     {allHidden ? <p className={styles.warningText} role="status">{ALL_HIDDEN_LINE}</p>
       : notPublicYet ? <p className={styles.shareLead}>{summary.songs > 0
-        ? <><strong>{plural(summary.tags, "tag")}</strong> on <strong>{plural(summary.songs, "song")}</strong> would appear on your profile.</>
-        : "None of your songs have tags to share yet. Songs you tag later will appear."}</p> : null}
+        ? <><strong>{plural(summary.tags, "tag")}</strong> on <strong>{plural(summary.songs, "song")}</strong> would appear on your profile{ratingSharing?.publishSharesRatings === true ? ", with your star ratings" : ""}.</>
+        : albumOrArtistShown
+          ? `None of your songs have tags to share yet. Any albums or artists you've tagged would appear on your profile${albumRatingsShown ? ", with your album ratings" : ""}. Songs you tag later will appear too.`
+          : "None of your songs have tags to share yet. Songs you tag later will appear."}</p> : null}
     {notPublicYet ? <p>
       Something personal in there?{" "}
       <button type="button" className={styles.inlineLink} aria-expanded={choosing} aria-controls="community-sharing-choices" onClick={() => setChoosing(!choosing)}>Hide any tag or folder</button>
@@ -228,10 +253,12 @@ export function hiddenLine(names: string[]): string {
   return `${list} ${names.length === 1 ? "stays" : "stay"} private.`;
 }
 
-export function CommunityShareDialog({ surface, sharing, tracks, taxonomy, waitingForLibrary, onClose }: {
+export function CommunityShareDialog({ surface, sharing, tracks, albumsAndArtists, taxonomy, waitingForLibrary, onClose }: {
   surface: SharingSurface;
   sharing: CommunitySharing;
   tracks: Record<string, TrackData>;
+  /** Tagged albums and artists, for members who have tagged those but no songs. */
+  albumsAndArtists?: AlbumAndArtistTags;
   taxonomy: TagTaxonomy;
   waitingForLibrary?: boolean;
   onClose: () => void;
@@ -249,7 +276,7 @@ export function CommunityShareDialog({ surface, sharing, tracks, taxonomy, waiti
         <button type="button" aria-label="Close sharing" onClick={onClose}><X /></button>
       </header>
       <div className={styles.body}>
-        <CommunitySharePanel surface={surface} sharing={sharing} tracks={tracks} taxonomy={taxonomy} waitingForLibrary={waitingForLibrary} />
+        <CommunitySharePanel surface={surface} sharing={sharing} tracks={tracks} albumsAndArtists={albumsAndArtists} taxonomy={taxonomy} waitingForLibrary={waitingForLibrary} />
       </div>
     </section>
   </div></Portal>;

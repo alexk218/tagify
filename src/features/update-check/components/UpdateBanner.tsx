@@ -3,11 +3,9 @@ import styles from "./UpdateBanner.module.css";
 import { UpdateInfo } from "@/services/VersionCheckerService";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
-  faRocket,
   faCheckCircle,
   faBox,
   faDownload,
-  faLightbulb,
   faKeyboard,
   faCopy,
 } from "@fortawesome/free-solid-svg-icons";
@@ -175,9 +173,6 @@ const UpdateBanner: React.FC<UpdateBannerProps> = ({
       <div className={styles.bannerContent}>
         {/* Main banner content */}
         <div className={styles.mainContent}>
-          <div className={styles.iconSection}>
-            <FontAwesomeIcon icon={faRocket} className={styles.updateIcon} />
-          </div>
 
           <div className={styles.textSection}>
             <div className={styles.title}>
@@ -311,10 +306,6 @@ const UpdateBanner: React.FC<UpdateBannerProps> = ({
                       : <> click the <strong>"Update Tagify"</strong> button.</>}
                   </p>
                   <div className={styles.helpText}>
-                    <FontAwesomeIcon
-                      icon={faLightbulb}
-                      className={styles.helpIcon}
-                    />
                     The installer will automatically download and install the
                     latest version.
                   </div>
@@ -382,10 +373,6 @@ const UpdateBanner: React.FC<UpdateBannerProps> = ({
                     </div>
                   </div>
                   <div className={styles.helpText}>
-                    <FontAwesomeIcon
-                      icon={faLightbulb}
-                      className={styles.helpIcon}
-                    />
                     {currentOS === "windows"
                       ? "Open PowerShell and paste this command"
                       : "Open Terminal and paste this command"}

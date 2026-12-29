@@ -2,6 +2,7 @@ import {
   isUntouchedTastePackFolder,
   planTastePackInstall,
   sameTagNameKey,
+  STARTER_PACKS,
   TASTE_PACK_FOLDER_IDS,
   TASTE_PACK_HOME,
   TASTE_PACK_SAMPLE_TAGS,
@@ -141,16 +142,32 @@ export interface TastePackChoice {
   newTagCount: number;
 }
 
-/** The packs to offer, in Tagify's order, with what each would add to this taxonomy. */
-export function tastePackChoices(taxonomy: TagTaxonomy): TastePackChoice[] {
+/**
+ * The packs to offer, in Tagify's order, with what each would add to this taxonomy. With
+ * `starterPacks`, the starter categories that aren't about genre follow the genre packs.
+ */
+export function tastePackChoices(taxonomy: TagTaxonomy, { starterPacks = false }: { starterPacks?: boolean } = {}): TastePackChoice[] {
   const nodes = tastePackLibraryNodes(taxonomy);
-  return TASTE_PACKS.map((pack) => ({
+  const newTagCount = (key: string) => planTastePackInstall(nodes, [key]).packs[0]?.added.length ?? 0;
+  const choices: TastePackChoice[] = TASTE_PACKS.map((pack) => ({
     key: pack.key,
     name: pack.name,
     sampleTags: pack.tags.slice(0, TASTE_PACK_SAMPLE_TAGS).map((tag) => tag.name),
     tags: pack.tags.map((tag) => tag.name),
-    newTagCount: planTastePackInstall(nodes, [pack.key]).packs[0]?.added.length ?? 0,
+    newTagCount: newTagCount(pack.key),
   }));
+  if (!starterPacks) return choices;
+  for (const pack of STARTER_PACKS) {
+    choices.push({
+      key: pack.key,
+      name: pack.name,
+      // One tag from each folder shows what the category covers.
+      sampleTags: pack.folders.flatMap((folder) => folder.tags.slice(0, 1).map((tag) => tag.name)).slice(0, TASTE_PACK_SAMPLE_TAGS),
+      tags: pack.folders.flatMap((folder) => folder.tags.map((tag) => tag.name)),
+      newTagCount: newTagCount(pack.key),
+    });
+  }
+  return choices;
 }
 
 /**

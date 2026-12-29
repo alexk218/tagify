@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { DURABLE_STATE_RESTORED_EVENT } from "@/constants/windowEvents";
 
 export function useLocalStorage<T>(
   key: string,
@@ -64,8 +65,8 @@ export function useLocalStorage<T>(
         }
       } catch (error) { console.error(`Error reloading localStorage key "${key}":`, error); }
     };
-    window.addEventListener("tagify:durableStateRestored", reload);
-    return () => window.removeEventListener("tagify:durableStateRestored", reload);
+    window.addEventListener(DURABLE_STATE_RESTORED_EVENT, reload);
+    return () => window.removeEventListener(DURABLE_STATE_RESTORED_EVENT, reload);
   }, [key]);
 
   return [storedValue, setValue];

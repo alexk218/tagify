@@ -31,7 +31,10 @@ it("leaves conflicting, unconfirmed, and opted-out copies visible and collapses 
 });
 it("new playlists use one confirmed copy and full sync prefers a copy already in the playlist", () => {
   const criteria = { includeTagClauses: [], clauseConnectors: [], ratingFilters: [], energyMinFilter: null, energyMaxFilter: null, bpmMinFilter: null, bpmMaxFilter: null };
-  const tracks = { [a]: song, [b]: song, [c]: { ...song, recordingGroupId: undefined } };
+  const unlinked = { ...song, recordingGroupId: undefined };
+  // A copy Tagify hasn't linked yet is still the same song; one kept apart on purpose isn't.
+  expect(collectMatchingTrackUris({ [a]: song, [b]: song, [c]: unlinked }, criteria, null)).toEqual([a]);
+  const tracks = { [a]: song, [b]: song, [c]: { ...unlinked, recordingReuseDisabled: true as const } };
   expect(collectMatchingTrackUris(tracks, criteria, null)).toEqual([a, c]);
   expect(collectMatchingTrackUris(tracks, criteria, null, [b])).toEqual([b, c]);
 });

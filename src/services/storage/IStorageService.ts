@@ -5,7 +5,7 @@ import {
   TagTaxonomy,
   TrackData,
 } from "@/types/tagData";
-import type { SmartPlaylistCriteria } from "@/features/smart-playlists/model/smartPlaylist.types";
+import type { SmartPlaylistCriteria } from "@/types/smartPlaylist.types";
 
 /**
  * Abstract storage interface for tag data persistence.

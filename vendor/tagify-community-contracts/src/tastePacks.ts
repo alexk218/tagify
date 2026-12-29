@@ -1,3 +1,4 @@
+import { CURRENT_STARTER_TAG_VERSION, STARTER_TAG_SEEDS, type StarterTagRow } from "@tagify/sync-contracts";
 import data from "../fixtures/taste-packs.json";
 import { sameTagNameKey, tagSlug } from "./tagNames";
 
@@ -6,6 +7,10 @@ import { sameTagNameKey, tagSlug } from "./tagNames";
  * lives at the end of Genre & Style. Community (add_taste_packs_v1) and Tagify desktop install
  * them with the same rules, written once here as `planTastePackInstall` and checked against the
  * shared cases in fixtures/taste-pack-install-cases.json.
+ *
+ * Starter packs sit beside them: one per starter category that isn't about genre (Mood & Energy,
+ * Musical Elements, Usage & Context), made of the current starter tags under their own IDs, so a
+ * library that already has a starter tag, folder or category never gets a second one.
  */
 
 /** Tagify's node IDs: a kind prefix and up to 13 base-36 characters. */
@@ -160,6 +165,60 @@ export function findTastePack(key: string): TastePack | undefined {
   return TASTE_PACKS.find((pack) => pack.key === key);
 }
 
+export interface StarterPackFolder {
+  id: string;
+  name: string;
+  tags: readonly Pick<TastePackTag, "id" | "name">[];
+}
+
+/**
+ * A starter category offered as a pack: its folders and tags exactly as the current starter tags
+ * have them (@tagify/sync-contracts STARTER_TAG_SEEDS), under the same IDs.
+ */
+export interface StarterPack {
+  /** The category's readable starter ID ("mood-energy"). */
+  key: string;
+  /** The category's name, also the pack's name on screen. */
+  name: string;
+  categoryId: string;
+  folders: readonly StarterPackFolder[];
+}
+
+/** The starter categories offered as packs, in the order Tagify offers them. Genre & Style is left out: genre packs cover it. */
+export const STARTER_PACK_CATEGORY_IDS: readonly string[] = ["cat_4pcgqb", "cat_1heozhb", "cat_v7c060"];
+
+function buildStarterPacks(rows: readonly StarterTagRow[]): StarterPack[] {
+  const byPosition = (a: StarterTagRow, b: StarterTagRow) => a.position - b.position;
+  return STARTER_PACK_CATEGORY_IDS.map((categoryId) => {
+    const category = rows.find((row) => row.id === categoryId && row.kind === "category");
+    if (!category) throw new Error(`Starter category ${categoryId} is missing`);
+    const folders = rows
+      .filter((row) => row.kind === "folder" && row.parentId === categoryId)
+      .sort(byPosition)
+      .map((folder) => ({
+        id: folder.id,
+        name: folder.name,
+        tags: rows
+          .filter((row) => row.kind === "tag" && row.parentId === folder.id)
+          .sort(byPosition)
+          .map((tag) => ({ id: tag.id, name: tag.name })),
+      }));
+    return { key: category.legacyId, name: category.name, categoryId, folders };
+  });
+}
+
+/** The current starter tags' packs. They follow the starter tags: a new starter version changes them too. */
+export const STARTER_PACKS: readonly StarterPack[] = buildStarterPacks(STARTER_TAG_SEEDS[CURRENT_STARTER_TAG_VERSION]);
+
+export function findStarterPack(key: string): StarterPack | undefined {
+  return STARTER_PACKS.find((pack) => pack.key === key);
+}
+
+/** Whether `key` names a pack, taste or starter. */
+export function isPackKey(key: string): boolean {
+  return Boolean(findTastePack(key) || findStarterPack(key));
+}
+
 /** A node of the member's tags as the planner reads it. A deleted one can come back under its ID. */
 export interface TastePackLibraryNode {
   id: string;
@@ -181,7 +240,7 @@ export interface TastePackUpsert {
 
 export interface TastePackInstallResult {
   key: string;
-  /** Where the pack's new tags go, or null when it adds none. */
+  /** Where the pack's new tags go (a starter pack's first folder that gains tags), or null when it adds none. */
   folderId: string | null;
   /** IDs of the tags this pack adds, in the pack's order. */
   added: string[];
@@ -195,19 +254,20 @@ export interface TastePackInstallPlan {
 }
 
 /**
- * What adding these packs changes, in Tagify's pack order whatever order `keys` has:
+ * What adding these packs changes, taste packs first and then starter packs, each in Tagify's
+ * order whatever order `keys` has:
  * - A tag is skipped when a live node has its ID, wherever the member moved it, or when a live tag
  *   has the same name (`isSameTagName`), so "heavy-metal" keeps the member's own spelling.
  *   Otherwise it's added, and one the member deleted comes back under its old ID.
- * - New tags go at the end of the pack's folder. A live folder is reused wherever it is; a missing
- *   or deleted one goes at the end of Genre & Style, which comes back holding only pack folders
- *   when the member removed it.
- * - A pack with nothing new adds no folder, so adding packs again changes nothing.
- * - Nothing is renamed, moved or removed. New nodes get the pack's names.
+ * - New tags go at the end of their folder. A live folder is reused wherever it is. A missing or
+ *   deleted taste pack folder goes at the end of Genre & Style; a starter folder at the end of its
+ *   starter category. A missing category comes back at the end, holding only the new folders.
+ * - A folder with nothing new isn't added, so adding packs again changes nothing.
+ * - Nothing is renamed, moved or removed, and no tagged song is touched. New nodes get the pack's names.
  */
 export function planTastePackInstall(nodes: readonly TastePackLibraryNode[], keys: readonly string[]): TastePackInstallPlan {
   const wanted = new Set(keys);
-  for (const key of wanted) if (!findTastePack(key)) throw new Error(`Unknown taste pack: ${key}`);
+  for (const key of wanted) if (!isPackKey(key)) throw new Error(`Unknown taste pack: ${key}`);
 
   const live = new Set<string>();
   const takenNames = new Set<string>();
@@ -229,12 +289,9 @@ export function planTastePackInstall(nodes: readonly TastePackLibraryNode[], key
 
   const upserts: TastePackUpsert[] = [];
   const packs: TastePackInstallResult[] = [];
-  for (const pack of TASTE_PACKS) {
-    if (!wanted.has(pack.key)) continue;
-    const result: TastePackInstallResult = { key: pack.key, folderId: null, added: [], skipped: [] };
-    packs.push(result);
-    const adding: TastePackTag[] = [];
-    for (const tag of pack.tags) {
+  const pick = (tags: readonly Pick<TastePackTag, "id" | "name">[], result: TastePackInstallResult) => {
+    const adding: Array<Pick<TastePackTag, "id" | "name">> = [];
+    for (const tag of tags) {
       const nameKey = sameTagNameKey(tag.name);
       if (live.has(tag.id)) result.skipped.push({ id: tag.id, name: tag.name, reason: "has-id" });
       else if (takenNames.has(nameKey)) result.skipped.push({ id: tag.id, name: tag.name, reason: "same-name" });
@@ -244,21 +301,45 @@ export function planTastePackInstall(nodes: readonly TastePackLibraryNode[], key
         takenNames.add(nameKey);
       }
     }
-    if (adding.length === 0) continue;
-
-    if (!live.has(pack.folderId)) {
-      if (!live.has(TASTE_PACK_HOME.id)) {
-        upserts.push({ id: TASTE_PACK_HOME.id, kind: "category", parentId: null, name: TASTE_PACK_HOME.name, position: place(null) });
-        live.add(TASTE_PACK_HOME.id);
+    return adding;
+  };
+  const addFolder = (
+    home: TastePackHome,
+    folder: { id: string; name: string },
+    adding: readonly Pick<TastePackTag, "id" | "name">[],
+    result: TastePackInstallResult,
+  ) => {
+    if (!live.has(folder.id)) {
+      if (!live.has(home.id)) {
+        upserts.push({ id: home.id, kind: "category", parentId: null, name: home.name, position: place(null) });
+        live.add(home.id);
       }
-      upserts.push({ id: pack.folderId, kind: "folder", parentId: TASTE_PACK_HOME.id, name: pack.name, position: place(TASTE_PACK_HOME.id) });
-      live.add(pack.folderId);
+      upserts.push({ id: folder.id, kind: "folder", parentId: home.id, name: folder.name, position: place(home.id) });
+      live.add(folder.id);
     }
     for (const tag of adding) {
-      upserts.push({ id: tag.id, kind: "tag", parentId: pack.folderId, name: tag.name, position: place(pack.folderId) });
+      upserts.push({ id: tag.id, kind: "tag", parentId: folder.id, name: tag.name, position: place(folder.id) });
       result.added.push(tag.id);
     }
-    result.folderId = pack.folderId;
+    result.folderId = result.folderId ?? folder.id;
+  };
+
+  for (const pack of TASTE_PACKS) {
+    if (!wanted.has(pack.key)) continue;
+    const result: TastePackInstallResult = { key: pack.key, folderId: null, added: [], skipped: [] };
+    packs.push(result);
+    const adding = pick(pack.tags, result);
+    if (adding.length) addFolder(TASTE_PACK_HOME, { id: pack.folderId, name: pack.name }, adding, result);
+  }
+  for (const pack of STARTER_PACKS) {
+    if (!wanted.has(pack.key)) continue;
+    const result: TastePackInstallResult = { key: pack.key, folderId: null, added: [], skipped: [] };
+    packs.push(result);
+    const home = { id: pack.categoryId, name: pack.name };
+    for (const folder of pack.folders) {
+      const adding = pick(folder.tags, result);
+      if (adding.length) addFolder(home, folder, adding, result);
+    }
   }
   return { upserts, packs };
 }

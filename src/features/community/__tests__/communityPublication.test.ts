@@ -61,6 +61,10 @@ describe("community publication", () => {
     // Chose "Keep my tags private" earlier, publishes now.
     await publishTags(policyFixture({ enabled: false }), "workspace");
     expect(mocks.communityRequest.mock.calls[1][1].body.policy.entities).toEqual(ratingsOn);
+
+    // Publishes again after choosing to keep ratings private.
+    await publishTags(policyFixture({ enabled: false }), "workspace", true);
+    expect(mocks.communityRequest.mock.calls[2][1].body.policy).toMatchObject({ enabled: true, entities: policyFixture().entities });
   });
 
   it("leaves the saved rating choice of a member who is already public as it was", async () => {

@@ -24,6 +24,7 @@ import {
 import { SmartPlaylistCriteria } from "@/features/smart-playlists/model/smartPlaylist.types";
 import { TagTaxonomy, TrackData } from "@/types/tagData";
 import { recordProductInteraction } from "@/features/product-analytics/productAnalytics";
+import { SMART_PLAYLISTS_UPDATED_EVENT, type SmartPlaylistsUpdatedDetail } from "@/constants/windowEvents";
 
 interface UseSmartPlaylistActionsOptions {
   smartPlaylists: SmartPlaylistCriteria[];
@@ -160,7 +161,7 @@ export function useSmartPlaylistActions({
       checkAccount();
       const saved = await updateSmartPlaylistsInStorage((current) => { checkAccount(); return mergeImportedSmartPlaylists(current, playlistsToImport); });
       playlistsToImport.forEach(clearConfirmedMembershipBaseline);
-      window.dispatchEvent(new CustomEvent("tagify:smartPlaylistsUpdated", { detail: { playlists: saved } }));
+      window.dispatchEvent(new CustomEvent<SmartPlaylistsUpdatedDetail>(SMART_PLAYLISTS_UPDATED_EVENT, { detail: { playlists: saved } }));
       return summary;
     },
     [],

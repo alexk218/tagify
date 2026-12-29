@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getDesktopSyncConfiguration, type DesktopSyncConfiguration } from "@/services/sync/SyncLocalState";
+import { SYNC_STATUS_EVENT } from "@/constants/windowEvents";
 
 /** Asks Tagify to open Community setup. The phone apps only work with a Tagify account. */
 export const CONNECT_FOR_PHONE_EVENT = "tagify:connectForPhone";
@@ -32,9 +33,9 @@ export function usePhoneConnection(): PhoneConnection {
       const next = read();
       return next.connected === current.connected && next.accountLabel === current.accountLabel ? current : next;
     });
-    window.addEventListener("tagify:syncStatus", update);
+    window.addEventListener(SYNC_STATUS_EVENT, update);
     update();
-    return () => window.removeEventListener("tagify:syncStatus", update);
+    return () => window.removeEventListener(SYNC_STATUS_EVENT, update);
   }, []);
   return connection;
 }

@@ -1,11 +1,17 @@
 import type { DurableAppStateDocumentV2, DurableAppStateDomain } from "@tagify/sync-contracts";
+import {
+  DURABLE_STATE_RESTORED_EVENT,
+  KEYBOARD_SETTINGS_CHANGED_EVENT,
+  SETTINGS_CHANGED_EVENT,
+} from "@/constants/windowEvents";
+import type { RecordChange } from "@/types/importPlan.types";
 import { indexedDBStorage } from "@/services/storage/IndexedDBStorageService";
 import {
   clearConfirmedMembershipBaselines,
   clearExplicitSmartPlaylistClear,
 } from "@/features/smart-playlists/utils/smartPlaylist.storage";
-import { normalizeSmartPlaylistCriteriaList } from "@/features/tag-data/utils/tagData.schema";
-import { preserveSmartPlaylistMembership } from "@/features/smart-playlists/utils/smartPlaylist.membership";
+import { normalizeSmartPlaylistCriteriaList } from "@/utils/tagData.schema";
+import { preserveSmartPlaylistMembership } from "@/utils/smartPlaylist.membership";
 import { updateSmartPlaylistsInStorage } from "@/features/smart-playlists/utils/smartPlaylist.storage";
 
 const LEGACY_SMART_PLAYLIST_KEY = "tagify:smartPlaylists";
@@ -56,6 +62,65 @@ export async function restoreLocalDurableAppState(state: Partial<LocalDurableApp
   await applyDurableAppStateDocuments((["filter-formulas", "playlist-rules"] as const)
     .filter((domain) => domain in state)
     .map((domain) => ({ domain, value: state[domain], revision: 0, updatedAt })));
+}
+
+export type LocalSettingsChanges = Record<string, RecordChange<string>>;
+
+/** The stored settings that `restoreLocalDurableAppState(state)` would change, without changing them. */
+export function planLocalSettingsChanges(state: Partial<LocalDurableAppState>): LocalSettingsChanges {
+  const changes: LocalSettingsChanges = {};
+  const plan = (key: string, after: string | null) => {
+    const before = localStorage.getItem(key);
+    if (!sameStoredSetting(before, after)) changes[key] = { before, after };
+  };
+  if (state.preferences) {
+    const preferences = asRecord(state.preferences);
+    PREFERENCE_KEYS.forEach((key) => plan(key, toStoredValue(preferences[key])));
+  }
+  if ("filter-formulas" in state) {
+    const filters = asRecord(state["filter-formulas"]);
+    FILTER_KEYS.forEach((key) => {
+      const value = filters[key.split(":").at(-1)!];
+      plan(key, value === undefined ? null : JSON.stringify(value));
+    });
+  }
+  if ("playlist-rules" in state) plan(PLAYLIST_RULES_KEY, toStoredValue(state["playlist-rules"]));
+  return changes;
+}
+
+/**
+ * Saves settings changes: all of them, or none when one can't be saved. A setting changed since
+ * it was planned keeps the newer value; returns how many did. Repeating it changes nothing more.
+ */
+export function applyLocalSettingsChanges(changes: LocalSettingsChanges): number {
+  let kept = 0;
+  const write = (key: string, value: string | null) =>
+    value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value);
+  const writes: Array<{ key: string; previous: string | null; next: string | null }> = [];
+  for (const [key, { before, after }] of Object.entries(changes)) {
+    const previous = localStorage.getItem(key);
+    if (sameStoredSetting(previous, after)) continue;
+    if (sameStoredSetting(previous, before)) writes.push({ key, previous, next: after });
+    else kept++;
+  }
+  // Shrinking values first leaves room for the ones that grow.
+  writes.sort((left, right) => growth(left) - growth(right));
+  const done: typeof writes = [];
+  try {
+    for (const change of writes) { write(change.key, change.next); done.push(change); }
+  } catch (error) {
+    done.reverse().forEach(({ key, previous }) => write(key, previous));
+    throw error;
+  }
+  if (writes.length) announceRestoredSettings();
+  return kept;
+}
+
+const growth = ({ previous, next }: { previous: string | null; next: string | null }) => (next?.length ?? 0) - (previous?.length ?? 0);
+
+function sameStoredSetting(left: string | null, right: string | null): boolean {
+  if (left === right) return true;
+  return left !== null && right !== null && durableStateEquals(parseStoredValue(left), parseStoredValue(right));
 }
 
 export async function readDurableAppState(): Promise<Omit<Record<DurableAppStateDomain, unknown>, "preferences">> {
@@ -121,9 +186,9 @@ export async function applyDurableAppStateDocuments(
       installations: Array.isArray(provenance.installations) ? provenance.installations as never[] : [],
     });
   }
-  window.dispatchEvent(new CustomEvent("tagify:durableStateRestored"));
-  window.dispatchEvent(new CustomEvent("tagify:settingsChanged"));
-  window.dispatchEvent(new CustomEvent("tagify:keyboardSettingsChanged"));
+  window.dispatchEvent(new CustomEvent(DURABLE_STATE_RESTORED_EVENT));
+  window.dispatchEvent(new CustomEvent(SETTINGS_CHANGED_EVENT));
+  window.dispatchEvent(new CustomEvent(KEYBOARD_SETTINGS_CHANGED_EVENT));
 }
 
 export function durableStateEquals(left: unknown, right: unknown): boolean {
@@ -133,7 +198,7 @@ export function durableStateEquals(left: unknown, right: unknown): boolean {
 export function clearDurableLocalStateForAccountSwitch(): void {
   [LEGACY_SMART_PLAYLIST_KEY, ...FILTER_KEYS, PLAYLIST_RULES_KEY, ...PREFERENCE_KEYS].forEach((key) => localStorage.removeItem(key));
   clearConfirmedMembershipBaselines();
-  window.dispatchEvent(new CustomEvent("tagify:durableStateRestored"));
+  window.dispatchEvent(new CustomEvent(DURABLE_STATE_RESTORED_EVENT));
 }
 
 export function captureDurableLocalState(): Record<string, unknown> {
@@ -157,9 +222,9 @@ export function applyDurableLocalState(snapshot: Record<string, unknown>): void 
   const preferences = asRecord(snapshot.preferences);
   PREFERENCE_KEYS.forEach((key) => writeStoredValue(key, preferences[key]));
 
-  window.dispatchEvent(new CustomEvent("tagify:durableStateRestored"));
-  window.dispatchEvent(new CustomEvent("tagify:settingsChanged"));
-  window.dispatchEvent(new CustomEvent("tagify:keyboardSettingsChanged"));
+  window.dispatchEvent(new CustomEvent(DURABLE_STATE_RESTORED_EVENT));
+  window.dispatchEvent(new CustomEvent(SETTINGS_CHANGED_EVENT));
+  window.dispatchEvent(new CustomEvent(KEYBOARD_SETTINGS_CHANGED_EVENT));
 }
 
 export function stashDurableLocalStateForAccount(accountId: string): void {
@@ -211,13 +276,28 @@ function readJson(key: string, fallback: unknown): unknown {
 
 function readStoredValue(key: string): unknown {
   const raw = localStorage.getItem(key);
-  if (raw === null) return null;
+  return raw === null ? null : parseStoredValue(raw);
+}
+
+function parseStoredValue(raw: string): unknown {
   try { return JSON.parse(raw); } catch { return raw; }
 }
 
+function toStoredValue(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
 function writeStoredValue(key: string, value: unknown): void {
-  if (value === null || value === undefined) localStorage.removeItem(key);
-  else localStorage.setItem(key, typeof value === "string" ? value : JSON.stringify(value));
+  const stored = toStoredValue(value);
+  if (stored === null) localStorage.removeItem(key);
+  else localStorage.setItem(key, stored);
+}
+
+function announceRestoredSettings(): void {
+  window.dispatchEvent(new CustomEvent(DURABLE_STATE_RESTORED_EVENT));
+  window.dispatchEvent(new CustomEvent(SETTINGS_CHANGED_EVENT));
+  window.dispatchEvent(new CustomEvent(KEYBOARD_SETTINGS_CHANGED_EVENT));
 }
 
 function asRecord(value: unknown): Record<string, unknown> { return isObject(value) ? value : {}; }

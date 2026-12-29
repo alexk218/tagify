@@ -30,9 +30,14 @@ import {
   type AnnotationEdit,
 } from "@/extensions/extensionEdits";
 import { isTypingOrDialogTarget } from "@/utils/keyboardTargets";
+import {
+  PLAYLIST_CHANGED_EVENT,
+  ARTIST_CHANGED_EVENT,
+  KEYBOARD_SETTINGS_CHANGED_EVENT,
+  type ArtistChangedDetail,
+  type PlaylistChangedDetail,
+} from "@/constants/windowEvents";
 
-const PLAYLIST_CHANGED_EVENT = "tagify:playlistChanged";
-const ARTIST_CHANGED_EVENT = "tagify:artistChanged";
 const LOCK_STATE_KEY = "tagify:lockState";
 const LOCKED_TRACK_KEY = "tagify:lockedTrack";
 const APP_MOUNTED_KEY = "tagify:appMounted";
@@ -190,7 +195,7 @@ class KeyboardShortcutService {
     };
 
     window.addEventListener(
-      "tagify:keyboardSettingsChanged",
+      KEYBOARD_SETTINGS_CHANGED_EVENT,
       this.boundSettingsHandler
     );
   }
@@ -215,7 +220,7 @@ class KeyboardShortcutService {
     }
     if (this.boundSettingsHandler) {
       window.removeEventListener(
-        "tagify:keyboardSettingsChanged",
+        KEYBOARD_SETTINGS_CHANGED_EVENT,
         this.boundSettingsHandler
       );
       this.boundSettingsHandler = null;
@@ -367,10 +372,10 @@ class KeyboardShortcutService {
     dispatchTagDataUpdatedEvent("save", { recordsAnnounced: true });
     window.dispatchEvent(
       target.type === "playlist"
-        ? new CustomEvent(PLAYLIST_CHANGED_EVENT, {
+        ? new CustomEvent<PlaylistChangedDetail>(PLAYLIST_CHANGED_EVENT, {
             detail: { playlistUri: target.uri, playlistData: saved[target.uri], timestamp: Date.now() },
           })
-        : new CustomEvent(ARTIST_CHANGED_EVENT, {
+        : new CustomEvent<ArtistChangedDetail>(ARTIST_CHANGED_EVENT, {
             detail: { artistUri: target.uri, artistData: saved[target.uri], timestamp: Date.now() },
           })
     );

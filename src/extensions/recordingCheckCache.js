@@ -8,8 +8,13 @@ import "../features/onboarding/preview/installSandbox";
  * freed. Whether an element still shows the song is asked of the caller passing that element
  * now: each caller's check depends only on the element and the song, so it answers exactly as
  * the earlier caller's would.
+ *
+ * A song can show in several elements at once (twice in one playlist, in a row and the
+ * now-playing bar). Each is remembered, so they don't take turns replacing each other: every
+ * check redraws the song's editors, and the redraw asks each element again, which would
+ * otherwise start a check on every frame.
  */
-export function createRecordingCheckCache({ limit = 500, keepForMs = 5 * 60_000 } = {}) {
+export function createRecordingCheckCache({ limit = 500, keepForMs = 5 * 60_000, targetsPerSong = 8 } = {}) {
   const checks = new Map();
   return {
     /**
@@ -18,11 +23,21 @@ export function createRecordingCheckCache({ limit = 500, keepForMs = 5 * 60_000 
      */
     isFresh(uri, signature, target, isCurrent) {
       const previous = checks.get(uri);
-      return previous?.signature === signature && previous.target.deref() === target && isCurrent() && previous.until > Date.now();
+      return previous?.signature === signature && previous.until > Date.now() &&
+        previous.targets.some((ref) => ref.deref() === target) && isCurrent();
     },
     remember(uri, signature, target) {
-      if (checks.size >= limit) checks.delete(checks.keys().next().value);
-      checks.set(uri, { signature, target: new WeakRef(target), until: Date.now() + keepForMs });
+      const previous = checks.get(uri);
+      if (previous?.signature === signature && previous.until > Date.now()) {
+        // Same saved songs, still within five minutes: add this element and keep the deadline.
+        const targets = previous.targets.filter((ref) => { const element = ref.deref(); return element && element !== target; });
+        targets.push(new WeakRef(target));
+        previous.targets = targets.slice(-targetsPerSong);
+        return;
+      }
+      if (previous) checks.delete(uri);
+      else if (checks.size >= limit) checks.delete(checks.keys().next().value);
+      checks.set(uri, { signature, targets: [new WeakRef(target)], until: Date.now() + keepForMs });
     },
     delete(uri) {
       return checks.delete(uri);

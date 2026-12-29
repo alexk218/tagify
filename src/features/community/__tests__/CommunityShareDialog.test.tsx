@@ -1,6 +1,6 @@
 import React from "react";
 import type { PublicationPolicyV2 } from "@tagify/sync-contracts";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getDesktopSyncConfiguration, setDesktopSyncConfiguration } from "@/services/sync/SyncLocalState";
 import { CommunityShareDialog, CommunitySharePanel, hiddenLine } from "../CommunityShareDialog";
@@ -28,11 +28,12 @@ function Harness({ surface = "workspace" }: { surface?: SharingSurface }) {
 }
 
 /** Community answers GET with `current` and every save with the saved result, like the real routes. */
-function serve(initial: PublicationPolicyV2) {
+function serve(initial: PublicationPolicyV2, ratings: Record<string, boolean> = { answered: false, shared: false, publishSharesRatings: true }) {
   let current = initial;
   mocks.communityRequest.mockImplementation(async (path: string, options?: { method?: string; body?: { policy?: PublicationPolicyV2; share?: boolean } }) => {
     if (path === "/api/v2/rating-sharing") {
-      const share = Boolean(options?.body?.share);
+      if (options?.method !== "POST") return { ratingSharing: { available: true, profilePublic: false, rated: true, askOnDesktop: false, ...ratings } };
+      const share = Boolean(options.body?.share);
       return { ratingSharing: { available: true, shared: share, answered: true, profilePublic: true, rated: true, askOnDesktop: false } };
     }
     if (options?.method === "PUT") current = { ...current, ...options.body?.policy, revision: current.revision + 1 };
@@ -45,7 +46,13 @@ function serve(initial: PublicationPolicyV2) {
 
 const policyCalls = () => mocks.communityRequest.mock.calls.filter(([path]) => String(path).startsWith("/api/v2/publication-policy"));
 const lastBody = () => policyCalls().at(-1)?.[1]?.body as { policy: PublicationPolicyV2; expectedRevision: number };
-const ratingCalls = () => mocks.communityRequest.mock.calls.filter(([path]) => path === "/api/v2/rating-sharing");
+/** Saved ratings answers; reading the current one isn't a save. */
+const ratingCalls = () => mocks.communityRequest.mock.calls.filter(([path, options]) => path === "/api/v2/rating-sharing" && options?.method === "POST");
+/** Every request that changes something on Community. */
+const saveCalls = () => mocks.communityRequest.mock.calls.filter(([, options]) => options?.method);
+const line = (text: string) => (_: string, node: Element | null) => node?.textContent === text;
+const WITH_RATINGS = "3 tags on 3 songs would appear on your profile, with your star ratings.";
+const WITHOUT_RATINGS = "3 tags on 3 songs would appear on your profile.";
 /** Sharing events; the rating sharing question's own events are checked in their own tests. */
 const events = () => mocks.recordProductInteraction.mock.calls.filter(([event]) => !String(event).startsWith("community_rating_sharing_"));
 const ratingEvents = () => mocks.recordProductInteraction.mock.calls.filter(([event]) => String(event).startsWith("community_rating_sharing_"));
@@ -66,7 +73,7 @@ describe("CommunitySharePanel", () => {
     serve(policyFixture({ reviewedAt: null, revision: 0 }));
     render(<Harness />);
 
-    expect(await screen.findByText((_, node) => node?.textContent === "3 tags on 3 songs would appear on your profile.")).toBeInTheDocument();
+    expect(await screen.findByText((_, node) => node?.textContent === "3 tags on 3 songs would appear on your profile, with your star ratings.")).toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(screen.getByText(/Private notes always stay private\./)).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Choose which tags are public" })).not.toBeInTheDocument();
@@ -101,7 +108,7 @@ describe("CommunitySharePanel", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^(Choose what's hidden|Hide any tag or folder)$/ }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Hide Workout from your profile" }));
 
-    expect(screen.getByText((_, node) => node?.textContent === "2 tags on 2 songs would appear on your profile.")).toBeInTheDocument();
+    expect(await screen.findByText((_, node) => node?.textContent === "2 tags on 2 songs would appear on your profile, with your star ratings.")).toBeInTheDocument();
     expect(screen.getByText("Workout stays private.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Publish my tags" }));
     await screen.findByText("Publishing your tags. Your profile updates within a minute.");
@@ -194,6 +201,114 @@ describe("CommunitySharePanel", () => {
 
     await screen.findByText("Publishing your tags. Your profile updates within a minute.");
     expect(lastBody().policy).toMatchObject({ enabled: true, entities: { track: { rating: true }, album: { rating: true }, artist: { rating: false } } });
+  });
+
+  it("promises star ratings only once Community says publishing shares them", async () => {
+    serve(policyFixture({ enabled: false }));
+    const props = { surface: "workspace" as const, tracks: tracksFixture(), taxonomy: taxonomyFixture() };
+    const { rerender } = render(<CommunitySharePanel sharing={sharingStub(policyFixture({ enabled: false }))} {...props} />);
+    // Nothing is promised while Community is still being asked.
+    expect(screen.getByText(line(WITHOUT_RATINGS))).toBeInTheDocument();
+    expect(await screen.findByText(line(WITH_RATINGS))).toBeInTheDocument();
+
+    // A member who is already public keeps their own rating choice, so the panel promises nothing about it.
+    for (const policy of [policyFixture(), policyFixture({ paused: true })]) {
+      rerender(<CommunitySharePanel sharing={sharingStub(policy)} {...props} />);
+      expect(screen.queryByText(/star ratings/)).not.toBeInTheDocument();
+    }
+  });
+
+  it.each([
+    ["said No to sharing ratings", { answered: true, shared: false, publishSharesRatings: false }],
+    ["shared tags before ratings existed", { answered: false, shared: false, publishSharesRatings: false }],
+    ["said No, on a Community that doesn't say what publishing shares yet", { answered: true, shared: false }],
+  ])("publishes again without the star ratings of a member who %s", async (_, ratings) => {
+    serve(policyFixture({ enabled: false }), ratings as Record<string, boolean>);
+    render(<Harness />);
+    const publish = await screen.findByRole("button", { name: "Publish my tags" });
+    await act(async () => {});
+    expect(screen.getByText(line(WITHOUT_RATINGS))).toBeInTheDocument();
+    fireEvent.click(publish);
+    await screen.findByText("Publishing your tags. Your profile updates within a minute.");
+
+    expect(lastBody().policy).toMatchObject({ enabled: true, entities: policyFixture().entities });
+    expect(ratingCalls()).toEqual([]);
+    expect(ratingEvents()).toEqual([]);
+  });
+
+  it("keeps sharing the star ratings of a member who said Yes, and says so", async () => {
+    const entities = { ...policyFixture().entities, track: { tags: true, rating: true }, album: { tags: true, rating: true } };
+    serve(policyFixture({ enabled: false, entities } as never), { answered: true, shared: true, publishSharesRatings: true });
+    render(<Harness />);
+    expect(await screen.findByText(line(WITH_RATINGS))).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Publish my tags" }));
+    await screen.findByText("Publishing your tags. Your profile updates within a minute.");
+    expect(lastBody().policy.entities).toEqual(entities);
+    expect(ratingCalls()).toEqual([]);
+  });
+
+  describe("a member with tagged albums or artists but no tagged songs", () => {
+    const ALBUM = "spotify:album:0000000000000000000001";
+    const ARTIST = "spotify:artist:0000000000000000000002";
+    const PLAYLIST = "spotify:playlist:0000000000000000000003";
+    const tagged = (tagId: string) => ({ tagIds: [tagId] });
+    const SONGS_ONLY = "None of your songs have tags to share yet. Songs you tag later will appear.";
+    const ALBUMS = "None of your songs have tags to share yet. Any albums or artists you've tagged would appear on your profile. Songs you tag later will appear too.";
+    const ALBUMS_WITH_RATINGS = "None of your songs have tags to share yet. Any albums or artists you've tagged would appear on your profile, with your album ratings. Songs you tag later will appear too.";
+    const albumRating = (rating: boolean) => ({ ...policyFixture().entities, album: { tags: true, rating } });
+    const show = async (
+      library: { playlists?: Record<string, { tagIds: string[] }>; artists?: Record<string, { tagIds: string[] }> },
+      { policy = {}, ratings }: { policy?: Partial<PublicationPolicyV2>; ratings?: Record<string, boolean> } = {},
+    ) => {
+      const saved = policyFixture({ enabled: false, ...policy });
+      serve(saved, ratings);
+      const albumsAndArtists = { playlists: {}, artists: {}, ...library };
+      render(<CommunitySharePanel surface="workspace" sharing={sharingStub(saved)} tracks={{}} albumsAndArtists={albumsAndArtists} taxonomy={taxonomyFixture()} />);
+      await act(async () => {});
+    };
+
+    it.each([
+      ["an album", { playlists: { [ALBUM]: tagged("rain") } }],
+      ["an artist", { artists: { [ARTIST]: tagged("run") } }],
+    ])("says %s they tagged would appear, with their album ratings", async (_, library) => {
+      await show(library);
+      expect(screen.getByText(ALBUMS_WITH_RATINGS)).toBeInTheDocument();
+    });
+
+    it.each([
+      ["they said No to sharing ratings", { answered: true, shared: false, publishSharesRatings: false }, false],
+      ["they share song ratings but keep album ratings private", { answered: true, shared: true, publishSharesRatings: true }, false],
+      ["Community can't say yet", { answered: false, shared: false }, true],
+    ])("leaves the album ratings out when %s", async (_, ratings, albumRatings) => {
+      await show({ playlists: { [ALBUM]: tagged("rain") } }, { policy: { entities: albumRating(albumRatings) }, ratings: ratings as Record<string, boolean> });
+      expect(screen.getByText(ALBUMS)).toBeInTheDocument();
+    });
+
+    it("keeps naming the album ratings of a member who already shares them", async () => {
+      await show({ playlists: { [ALBUM]: tagged("rain") } }, { policy: { entities: albumRating(true) }, ratings: { answered: true, shared: true, publishSharesRatings: true } });
+      expect(screen.getByText(ALBUMS_WITH_RATINGS)).toBeInTheDocument();
+    });
+
+    it.each([
+      ["nothing is tagged", {}, {}],
+      ["only a playlist is tagged", { playlists: { [PLAYLIST]: tagged("rain") } }, {}],
+      ["the album's tag is hidden", { playlists: { [ALBUM]: tagged("rain") } }, { hiddenNodeIds: ["mood"] }],
+      ["album tags aren't shared", { playlists: { [ALBUM]: tagged("rain") } }, { entities: { ...policyFixture().entities, album: { tags: false, rating: false } } }],
+    ])("promises no albums or artists when %s", async (_, library, policy) => {
+      await show(library, { policy: policy as Partial<PublicationPolicyV2> });
+      expect(screen.getByText(SONGS_ONLY)).toBeInTheDocument();
+    });
+  });
+
+  it("promises nothing about star ratings when Community can't say, and leaves the choice to Community", async () => {
+    serve(policyFixture({ enabled: false }), { answered: false, shared: false });
+    render(<Harness />);
+    const publish = await screen.findByRole("button", { name: "Publish my tags" });
+    await act(async () => {});
+    expect(screen.getByText(line(WITHOUT_RATINGS))).toBeInTheDocument();
+    fireEvent.click(publish);
+    await screen.findByText("Publishing your tags. Your profile updates within a minute.");
+    expect(ratingCalls()).toHaveLength(1);
   });
 
   it("sends a public member's rating choice unchanged when they change what's hidden", async () => {
@@ -338,7 +453,7 @@ describe("CommunitySharePanel for a member who connected before picking a handle
 
     await waitFor(() => expect(mocks.communityRequest.mock.calls.some(([, options]) => options?.method === "PUT")).toBe(true));
     expect(policy().enabled).toBe(true);
-    expect(mocks.communityRequest.mock.calls[0]).toEqual(["/api/v2/device/profile", { method: "POST", body: { handle: "new_member", acceptTerms: true } }]);
+    expect(saveCalls()[0]).toEqual(["/api/v2/device/profile", { method: "POST", body: { handle: "new_member", acceptTerms: true } }]);
     expect(getDesktopSyncConfiguration()?.profile?.handle).toBe("new_member");
   });
 
@@ -351,12 +466,12 @@ describe("CommunitySharePanel for a member who connected before picking a handle
     fireEvent.change(screen.getByLabelText("Your handle"), { target: { value: "ab" } });
     fireEvent.click(screen.getByRole("button", { name: "Publish my tags" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Use 3–30 lowercase letters, numbers, or underscores.");
-    expect(mocks.communityRequest).not.toHaveBeenCalled();
+    expect(saveCalls()).toEqual([]);
 
     fireEvent.change(screen.getByLabelText("Your handle"), { target: { value: "taken" } });
     fireEvent.click(screen.getByRole("button", { name: "Publish my tags" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Someone already has that handle. Try another one.");
-    expect(mocks.communityRequest).toHaveBeenCalledTimes(1);
+    expect(saveCalls()).toHaveLength(1);
   });
 
   it("keeps tags private without a handle", async () => {

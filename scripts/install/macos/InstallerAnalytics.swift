@@ -33,7 +33,7 @@ final class InstallerAnalytics {
     }
     typealias Transport = (URLRequest, @escaping (Int?, Data?) -> Void) -> (() -> Void)
     static let events: Set<String> = ["installer_opened", "installer_operation_started", "installer_stage_reached", "installer_operation_finished", "installer_help_opened"]
-    static let properties: Set<String> = ["platform", "installer_version", "os_version", "architecture", "spotify_version", "spicetify_version", "tagify_version", "spicetify_source", "setup_present", "first_observed_open", "session_id", "operation_id", "operation", "stage", "outcome", "failure_reason", "duration_seconds", "recovery_needed", "help"]
+    static let properties: Set<String> = ["platform", "installer_version", "os_version", "architecture", "spotify_version", "spicetify_version", "tagify_version", "spicetify_source", "setup_present", "first_observed_open", "session_id", "operation_id", "operation", "stage", "outcome", "failure_reason", "failure_step", "duration_seconds", "recovery_needed", "help"]
     let configuration: InstallerAnalyticsConfiguration?
     let file: URL
     private let queue = DispatchQueue(label: "fm.tagify.installer.analytics", qos: .utility)
@@ -213,6 +213,8 @@ enum InstallerAnalyticsFailure {
     static func reason(_ error: Error) -> String {
         if let failure = error as? InstallerFailure { return failure.reason }
         let error = error as NSError
+        // A restore that could not put files back says why, instead of landing in "unexpected".
+        if error.domain == "TagifyRestore", let reason = error.userInfo["tagify_reason"] as? String { return reason }
         if error.domain == NSURLErrorDomain { return "network" }
         if error.domain == NSCocoaErrorDomain && [NSFileWriteOutOfSpaceError].contains(error.code) { return "disk_space" }
         if error.domain == NSPOSIXErrorDomain && error.code == Int(ENOSPC) { return "disk_space" }

@@ -30,8 +30,8 @@ const DETAILS = {
   liked_songs: ["0", "1+"],
   first_run_source: ["liked", "playing"],
   payoff_action: ["filter", "playlist"],
-  // Taste pack keys from @tagify/community-contracts. A test fails when a pack is added there but not here.
-  taste_pack: ["metal", "indie", "rock", "punk", "pop", "hip-hop", "electronic", "new-wave-goth", "chill", "experimental", "rnb-soul", "jazz-soul", "country-folk", "reggae-latin", "k-pop-j-pop", "classical"],
+  // Taste and starter pack keys from @tagify/community-contracts. A test fails when a pack is added there but not here.
+  taste_pack: ["metal", "indie", "rock", "punk", "pop", "hip-hop", "electronic", "new-wave-goth", "chill", "experimental", "rnb-soul", "jazz-soul", "country-folk", "reggae-latin", "k-pop-j-pop", "classical", "mood-energy", "musical-elements", "usage-context"],
   members_matches: ["0", "1-4", "5-14", "15+"],
   members_add: ["tag", "all"],
   songs_checked: ["0", "1-99", "100-999", "1000-9999", "10000+"],

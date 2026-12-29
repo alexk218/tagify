@@ -19,9 +19,11 @@ import {
   findTagNameInTaxonomy,
   isArtistEmpty,
   isPlaylistEmpty,
+  isSameTrackTag,
   isTrackEmpty,
   withoutRemovedTags,
 } from "../utils/tagData.helpers";
+import { buildValidTagIdSet } from "@/utils/tagTaxonomy";
 import { mergeTaxonomy } from "../utils/tagData.taxonomyMerge";
 import {
   commitTrackMutation,
@@ -395,6 +397,41 @@ export function useTagDataTrackActions({
     ],
   );
 
+  // A pasted list: every tag added in one step, so a single Undo takes them all back off.
+  const addTagsSingleTrack = useCallback(
+    (trackUri: string, tagIds: readonly string[], metadata?: TrackMetadata) => {
+      const session = trackEditHistory.capture("single", [trackUri]);
+      if (session && isHistoryBusy()) return;
+      const createdTrack = ensureTrackData(trackUri, metadata);
+      const currentData = latestTagDataRef.current;
+      const trackData = currentData.tracks[trackUri];
+      if (!trackData) return;
+      const now = Date.now();
+      const valid = buildValidTagIdSet(currentData.taxonomy);
+      const added = [...new Set(tagIds)].filter(
+        (tagId) => valid.has(tagId) && !trackData.tagIds.some((tag) => isSameTrackTag(tag, tagId)),
+      );
+      if (!added.length) return;
+      const nextTrackData = added.reduce((data, tagId) => withToggledTrackTag(data, tagId, now), trackData);
+      const { nextData, finalTrackData } = commitTrackMutation(currentData, trackUri, nextTrackData);
+
+      commitDataSnapshot(nextData, session, "typed");
+      void recordMeaningfulAction("tagging", undefined, added.length);
+      syncTrackAfterDelay(trackUri);
+
+      if (createdTrack && finalTrackData !== null) {
+        emitUserTrackAddedEvent([trackUri]);
+      }
+    },
+    [
+      commitDataSnapshot,
+      emitUserTrackAddedEvent,
+      ensureTrackData,
+      latestTagDataRef,
+      syncTrackAfterDelay,
+    ],
+  );
+
   // One step, so a single Undo brings back every tag that was cleared.
   const clearTrackTags = useCallback(
     (trackUri: string) => {
@@ -509,6 +546,7 @@ export function useTagDataTrackActions({
     fillMissingAudioFeatures,
     updateBpm,
     toggleTagSingleTrack,
+    addTagsSingleTrack,
     clearTrackTags,
     setRating,
     setEnergy,

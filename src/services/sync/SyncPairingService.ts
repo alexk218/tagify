@@ -40,6 +40,7 @@ import { addMissingTaxonomy } from "./PreserveLocalTaxonomyMetadata";
 import { enrollDesktopRecovery } from "./SyncInstallRecovery";
 import { getDeviceLinkSecret } from "./SyncDeviceLinkIdentity";
 import { wereSmartPlaylistsExplicitlyCleared } from "@/features/smart-playlists/utils/smartPlaylist.storage";
+import { SYNC_STATUS_EVENT, type SyncStatusDetail } from "@/constants/windowEvents";
 
 export const PENDING_PAIRING_STORAGE_KEY = "tagify:sync:pending-pairing";
 const LEGACY_DATABASE_NAME = "tagify-db";
@@ -53,6 +54,8 @@ interface PendingPairing {
   verificationUri: string;
   expiresAt: number;
   interval: number;
+  /** The website's sign-in page offers Continue with Apple. Missing from older answers, which means no. */
+  appleSignIn?: boolean;
 }
 
 export type PairingRelationship = "first-link" | "reconnect" | "account-switch";
@@ -87,6 +90,7 @@ export class SyncPairingService {
       apiBaseUrl: trimSlash(apiBaseUrl), deviceCode: body.deviceCode, verifier,
       userCode: body.userCode, verificationUri: body.verificationUriComplete || body.verificationUri,
       expiresAt: Date.now() + body.expiresIn * 1000, interval: body.interval,
+      appleSignIn: body.appleSignIn === true,
     };
     localStorage.setItem(PENDING_PAIRING_STORAGE_KEY, JSON.stringify(pending));
     return pending;
@@ -223,7 +227,7 @@ export class SyncPairingService {
       // Recovery would tie this installation to the preview account; Community refuses it anyway.
       if (!preview) void enrollDesktopRecovery(approval.configuration);
       this.cancelPending();
-      window.dispatchEvent(new CustomEvent("tagify:syncStatus", {
+      window.dispatchEvent(new CustomEvent<SyncStatusDetail>(SYNC_STATUS_EVENT, {
         detail: { status: window.TagifySync?.getStatus() || "unlinked" },
       }));
       return {

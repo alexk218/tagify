@@ -1,5 +1,5 @@
 import type { PublicationPolicyV2 } from "@tagify/sync-contracts";
-import type { TagTaxonomy, TaxonomyTag, TrackData } from "@/types/tagData";
+import type { ArtistData, PlaylistData, TagTaxonomy, TaxonomyTag, TrackData } from "@/types/tagData";
 import { recordProductInteraction } from "@/features/product-analytics/productAnalytics";
 import { syncRuntime } from "@/services/sync/SyncRuntime";
 import { normalizeTaxonomyTree } from "@/utils/tagTaxonomy";
@@ -80,12 +80,13 @@ export async function savePublicationPolicy(
 /**
  * "Publish my tags": public with the member's hidden tags, and updates running again if they were paused.
  * For a member who isn't public yet it also shares their song and album ratings with their tags
- * (Alex, 2026-11-22: no separate choice). A member who is already public keeps their saved rating choice.
+ * (Alex, 2026-11-22: no separate choice). A member who is already public keeps their saved rating choice,
+ * and so does one publishing again (`keepRatingChoice`; Alex, 2026-12-25).
  */
-export function publishTags(policy: PublicationPolicyV2, surface: SharingSurface): Promise<PublicationPolicyV2> {
+export function publishTags(policy: PublicationPolicyV2, surface: SharingSurface, keepRatingChoice = false): Promise<PublicationPolicyV2> {
   const state = publicationState(policy);
   const notPublicYet = state === "review" || state === "private";
-  const next: PublicationPolicyV2 = notPublicYet ? {
+  const next: PublicationPolicyV2 = notPublicYet && !keepRatingChoice ? {
     ...policy,
     entities: {
       ...policy.entities,
@@ -161,25 +162,30 @@ function isRootTag(tag: TaxonomyTag): boolean {
 
 type HiddenChoices = Pick<PublicationPolicyV2, "hiddenTagIds" | "hiddenNodeIds">;
 
+/** Tags whose own switch and every folder above them are shown. */
+function shownTagIds(taxonomy: TagTaxonomy, policy: HiddenChoices): Set<string> {
+  const shown = new Set<string>();
+  const hiddenTags = new Set(policy.hiddenTagIds);
+  const hiddenNodes = new Set(policy.hiddenNodeIds);
+  const collect = (node: VisibilityBranch, hidden: boolean) => {
+    const branchHidden = hidden || hiddenNodes.has(node.id);
+    if (node.kind === "tag") {
+      if (!branchHidden && !hiddenTags.has(node.id)) shown.add(node.id);
+      return;
+    }
+    node.children.forEach((child) => collect(child, branchHidden));
+  };
+  buildVisibilityTree(taxonomy).forEach((node) => collect(node, false));
+  return shown;
+}
+
 /**
  * What publishing would show today: tags the member hasn't hidden, and the
  * Spotify songs carrying them. Local files never leave this device, so they
  * aren't counted.
  */
 export function publicTagSummary(tracks: Record<string, TrackData>, taxonomy: TagTaxonomy, policy: HiddenChoices = { hiddenTagIds: [], hiddenNodeIds: [] }): { tags: number; songs: number } {
-  const visibleTagIds = new Set<string>();
-  const hiddenTags = new Set(policy.hiddenTagIds);
-  const hiddenNodes = new Set(policy.hiddenNodeIds);
-  const collect = (node: VisibilityBranch, hidden: boolean) => {
-    const branchHidden = hidden || hiddenNodes.has(node.id);
-    if (node.kind === "tag") {
-      if (!branchHidden && !hiddenTags.has(node.id)) visibleTagIds.add(node.id);
-      return;
-    }
-    node.children.forEach((child) => collect(child, branchHidden));
-  };
-  buildVisibilityTree(taxonomy).forEach((node) => collect(node, false));
-
+  const visibleTagIds = shownTagIds(taxonomy, policy);
   const usedTags = new Set<string>();
   let songs = 0;
   for (const [uri, track] of Object.entries(tracks)) {
@@ -190,6 +196,21 @@ export function publicTagSummary(tracks: Record<string, TrackData>, taxonomy: Ta
     visible.forEach((id) => usedTags.add(id));
   }
   return { tags: usedTags.size, songs };
+}
+
+/** Where tagged albums and artists live in the library. Tagged albums are kept with playlists, under their album address. */
+export type AlbumAndArtistTags = {
+  playlists: Record<string, Pick<PlaylistData, "tagIds">>;
+  artists: Record<string, Pick<ArtistData, "tagIds">>;
+};
+
+/** Whether publishing would show an album or artist, by the same shown tags as songs. Playlists are never published here. */
+export function hasPublicAlbumOrArtist({ playlists, artists }: AlbumAndArtistTags, taxonomy: TagTaxonomy, policy: PublicationPolicyV2): boolean {
+  const visibleTagIds = shownTagIds(taxonomy, policy);
+  const shows = (entries: Record<string, { tagIds?: string[] }>, prefix: string) => Object.entries(entries)
+    .some(([uri, entry]) => uri.startsWith(prefix) && (entry.tagIds || []).some((id) => visibleTagIds.has(id)));
+  return (policy.entities.album.tags && shows(playlists, "spotify:album:"))
+    || (policy.entities.artist.tags && shows(artists, "spotify:artist:"));
 }
 
 /** Names of the top-most hidden folders and tags, in the order the member sees them. */

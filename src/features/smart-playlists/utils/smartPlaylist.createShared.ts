@@ -4,6 +4,7 @@ import { storageService } from "@/services/storage/StorageService";
 import { smartPlaylistSyncService } from "@/services/SmartPlaylistSyncService";
 import { flushLocalPersistence, getTagifyDatabaseName } from "@/services/sync/SyncLocalState";
 import { clearExplicitSmartPlaylistClear, updateSmartPlaylistsInStorage } from "./smartPlaylist.storage";
+import { SMART_PLAYLISTS_UPDATED_EVENT } from "@/constants/windowEvents";
 
 const inFlight = new Map<string, Promise<SmartPlaylistCriteria>>();
 const unsavedConnections = new Map<string, string>();
@@ -48,11 +49,11 @@ export function createSharedSmartPlaylist(setupId: string): Promise<SmartPlaylis
     try { summary = await smartPlaylistSyncService.reconcilePlaylist(bound.playlistId); }
     catch (cause) {
       console.error("Could not fill a newly created shared playlist", cause);
-      window.dispatchEvent(new CustomEvent("tagify:smartPlaylistsUpdated"));
+      window.dispatchEvent(new CustomEvent(SMART_PLAYLISTS_UPDATED_EVENT));
       Spicetify.showNotification("Your new playlist is saved. Songs couldn’t be added yet; use Sync Now when Spotify is available.", true);
       return bound;
     }
-    window.dispatchEvent(new CustomEvent("tagify:smartPlaylistsUpdated"));
+    window.dispatchEvent(new CustomEvent(SMART_PLAYLISTS_UPDATED_EVENT));
     if (summary.failedPlaylistNames.length) {
       Spicetify.showNotification("Your new playlist is saved. Some songs couldn’t be added yet; use Sync Now when Spotify is available.", true);
     } else {

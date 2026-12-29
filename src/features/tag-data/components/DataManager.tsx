@@ -4,6 +4,11 @@ import { initializeStatsIntroduction, dismissStatsIntroduction } from "@/feature
 import styles from "./DataManager.module.css";
 import "../../../styles/globals.css";
 import { TagDataStructure } from "@/types/tagData";
+import ImportPreviewDialog from "./ImportPreviewDialog";
+import UndoImportDialog from "./UndoImportDialog";
+import type { LastImport } from "../hooks/useImportUndo";
+import type { PreparedImport, ReadyImport } from "../hooks/useTagData";
+import { isImportGuardrailsEnabled } from "../importGuardrails";
 import MainSettingsModal from "./MainSettingsModal";
 import InfoModal from "./InfoModal";
 import SpotifyUpdateHelpModal from "./SpotifyUpdateHelpModal";
@@ -17,6 +22,7 @@ import {
   faInfo,
   faLightbulb,
   faMobileScreenButton,
+  faRotateLeft,
   faShieldHalved,
   faUpload,
   faUserPlus,
@@ -45,6 +51,12 @@ import {
 interface DataManagerProps {
   onExportTagData: () => Promise<void>;
   onImportTagData: (data: unknown) => Promise<void>;
+  /** Checked import: preview the changes, save only the differences, offer Undo. */
+  onPrepareImport?: (data: unknown) => Promise<PreparedImport>;
+  onConfirmImport?: (prepared: ReadyImport) => Promise<{ undoId: string }>;
+  onUndoImport?: (undoId: string) => Promise<void>;
+  /** The last import while it can still be undone; shows Undo last import beside Import. */
+  lastImport?: LastImport | null;
   /** Opens or closes the full-size Stats view. */
   onOpenStats: () => void;
   statsOpen?: boolean;
@@ -78,6 +90,10 @@ const readLegacyShowOptionalButtons = (): boolean => {
 const DataManager: React.FC<DataManagerProps> = ({
   onExportTagData,
   onImportTagData,
+  onPrepareImport,
+  onConfirmImport,
+  onUndoImport,
+  lastImport = null,
   onOpenStats,
   statsOpen = false,
   onResetTagifyData,
@@ -94,6 +110,9 @@ const DataManager: React.FC<DataManagerProps> = ({
   };
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [importPreview, setImportPreview] = useState<PreparedImport | null>(null);
+  // Held while the box is open, so it stays put when the button goes away.
+  const [importToUndo, setImportToUndo] = useState<LastImport | null>(null);
 
   const [showMainSettings, setShowMainSettings] = useState(false);
   useProductAnalyticsView(showMainSettings ? "settings_opened" : null);
@@ -150,6 +169,8 @@ const DataManager: React.FC<DataManagerProps> = ({
   ) => {
     const file = event.target.files && event.target.files[0];
     if (!file) return;
+    // Cleared right away so choosing the same file again always works, even after it couldn't be read.
+    event.target.value = "";
 
     const reader = new FileReader();
     reader.onload = async (e) => {
@@ -172,13 +193,16 @@ const DataManager: React.FC<DataManagerProps> = ({
         }
 
         recordProductInteraction("import_submitted");
+        if (onPrepareImport && onConfirmImport && onUndoImport && isImportGuardrailsEnabled()) {
+          setImportPreview(await onPrepareImport(data));
+          return;
+        }
         await onImportTagData(data as TagDataStructure);
         // Notification is handled by the importer.
       } catch (error) {
         console.error("Error importing backup file:", error);
-      } finally {
-        if (fileInputRef.current) {
-          fileInputRef.current.value = "";
+        if (onPrepareImport && isImportGuardrailsEnabled()) {
+          Spicetify.showNotification(error instanceof Error ? error.message : "Tagify couldn't read this backup file.", true);
         }
       }
     };
@@ -208,6 +232,17 @@ const DataManager: React.FC<DataManagerProps> = ({
         >
           <FontAwesomeIcon icon={faUpload} />
         </button>
+        {lastImport && onUndoImport && (
+          <button
+            className={`${styles.pillButton} ${styles.importButton}`}
+            onClick={() => setImportToUndo(lastImport)}
+            title="Undo last import"
+            aria-label="Undo last import"
+            aria-haspopup="dialog"
+          >
+            <FontAwesomeIcon icon={faRotateLeft} />
+          </button>
+        )}
         <button
           className={`${styles.pillButton} ${styles.statsButton} ${highlightStats && !statsOpen ? styles.statsIntroduction : ""}`}
           onClick={openStats}
@@ -375,6 +410,17 @@ const DataManager: React.FC<DataManagerProps> = ({
         <SpotifyUpdateHelpModal
           onClose={() => setShowSpotifyUpdateHelp(false)}
         />
+      )}
+      {importPreview && onConfirmImport && onUndoImport && (
+        <ImportPreviewDialog
+          prepared={importPreview}
+          onConfirm={onConfirmImport}
+          onUndo={onUndoImport}
+          onClose={() => setImportPreview(null)}
+        />
+      )}
+      {importToUndo && onUndoImport && (
+        <UndoImportDialog lastImport={importToUndo} onUndo={onUndoImport} onClose={() => setImportToUndo(null)} />
       )}
     </div>
   );

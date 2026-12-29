@@ -10,20 +10,25 @@ extension InstallerApp {
     }
     func beginTracking(_ kind: String) {
         analyticsStages = []
+        analyticsFailureStep = nil
         guard analytics?.enabled == true else { analyticsOperation = nil; return }
         analyticsOperation = (UUID().uuidString, kind, Date())
         track("installer_operation_started")
     }
     func trackStage(_ stage: String) {
         guard analyticsOperation != nil, analyticsStages.insert(stage).inserted else { return }
+        // The step an operation failed in is the last forward stage, not the rollback that follows it.
+        if stage != "rollback" { analyticsFailureStep = stage }
         track("installer_stage_reached", extra: ["stage": stage])
     }
     func finishTracking(error: Error?) {
         guard let operation = analyticsOperation else { return }
         let reason = error.map(InstallerAnalyticsFailure.reason) ?? "none"
-        track("installer_operation_finished", extra: ["outcome": error == nil ? "success" : reason == "cancelled" ? "cancelled" : "failure",
+        var extra = ["outcome": error == nil ? "success" : reason == "cancelled" ? "cancelled" : "failure",
             "failure_reason": reason, "duration_seconds": String(max(0, Int(Date().timeIntervalSince(operation.started)))),
-            "recovery_needed": recoveryNeeded ? "true" : "false"])
+            "recovery_needed": recoveryNeeded ? "true" : "false"]
+        if error != nil, let step = analyticsFailureStep { extra["failure_step"] = step }
+        track("installer_operation_finished", extra: extra)
         analyticsOperation = nil
     }
     private func track(_ event: String, extra: [String: String] = [:]) {

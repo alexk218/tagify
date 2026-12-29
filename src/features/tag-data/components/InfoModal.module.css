@@ -224,8 +224,8 @@
 }
 
 .stepNumber {
-  background: linear-gradient(135deg, #656565, #302f2c);
-  color: #fff;
+  background: rgb(255 255 255 / 8%);
+  color: var(--spice-text);
   width: 32px;
   height: 32px;
   border-radius: 50%;
@@ -252,8 +252,7 @@
 }
 
 .tip {
-  background: rgb(255 193 7 / 10%);
-  border: 1px solid rgb(255 193 7 / 30%);
+  background: rgb(0 0 0 / 20%);
   border-radius: 8px;
   padding: 14px;
   margin: 20px 0;
@@ -707,31 +706,6 @@
   line-height: 1.45;
 }
 
-.primaryFeatureGroup {
-  position: relative;
-  min-height: 190px;
-  padding: 28px;
-  overflow: hidden;
-  background:
-    radial-gradient(circle at 100% 0%, rgb(29 185 84 / 22%), transparent 52%),
-    linear-gradient(145deg, rgb(29 185 84 / 10%), rgb(255 255 255 / 3%));
-  border-color: rgb(29 185 84 / 42%);
-  box-shadow: 0 14px 36px rgb(0 0 0 / 24%);
-}
-
-.primaryFeatureGroup .featureIcon {
-  color: #1ed760;
-}
-
-.primaryFeatureGroup .featureTitle {
-  font-size: 22px;
-}
-
-.primaryFeatureGroup .featureDescription {
-  max-width: 680px;
-  font-size: 15px;
-}
-
 .primaryFeatureContent {
   display: grid;
   grid-template-columns: minmax(260px, 0.9fr) minmax(340px, 1.1fr);
@@ -896,14 +870,9 @@
 }
 
 .primaryFeatureBadge {
-  padding: 4px 9px;
-  border-radius: 999px;
-  background: rgb(29 185 84 / 18%);
-  color: #7ee2a3;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  color: var(--spice-subtext);
+  font-size: 12px;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -913,9 +882,9 @@
   align-self: flex-start;
   gap: 8px;
   padding: 9px 14px;
-  border-radius: 999px;
-  background: #1ed760;
-  color: #08120c;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 8%);
+  color: var(--spice-text);
   font-size: 13px;
   font-weight: 700;
   text-decoration: none;
@@ -925,9 +894,7 @@
 }
 
 .primaryFeatureLink:hover {
-  background: #3be477;
-  color: #08120c;
-  transform: translateY(-1px);
+  background: rgb(255 255 255 / 14%);
 }
 
 .featureIcon {
@@ -1041,28 +1008,6 @@
   flex: 1;
 }
 
-.comingSoonBadge {
-  background: linear-gradient(135deg, #8b5cf6, #a78bfa);
-  color: #fff;
-  padding: 2px 8px;
-  border-radius: 12px;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.plannedBadge {
-  background: linear-gradient(135deg, #64748b, #94a3b8);
-  color: #fff;
-  padding: 2px 8px;
-  border-radius: 12px;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
 .roadmapDescription {
   color: var(--spice-subtext);
   line-height: 1.6;
@@ -1071,13 +1016,8 @@
 
 .communitySection {
   padding: 24px;
-  background: linear-gradient(
-    135deg,
-    rgb(29 185 84 / 10%),
-    rgb(30 215 96 / 5%)
-  );
-  border-radius: 16px;
-  border: 1px solid rgb(29 185 84 / 20%);
+  background: rgb(255 255 255 / 4%);
+  border-radius: 8px;
 }
 
 .communityHeader {
@@ -1134,10 +1074,9 @@
   align-items: center;
   gap: 12px;
   padding: 14px 18px;
-  background: rgb(255 165 0 / 10%);
-  border: 1px solid rgb(255 165 0 / 30%);
+  background: rgb(255 255 255 / 8%);
   border-radius: 8px;
-  color: orange;
+  color: var(--spice-text);
   text-decoration: none;
   font-size: 14px;
   font-weight: 500;
@@ -1145,9 +1084,7 @@
 }
 
 .surveyLink:hover {
-  background: rgb(255 165 0 / 15%);
-  border-color: rgb(255 165 0 / 50%);
-  color: #ffb84d;
+  background: rgb(255 255 255 / 14%);
   text-decoration: none;
 }
 
@@ -1158,20 +1095,20 @@
 .discussionsLink {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  padding: 12px 24px;
-  background: linear-gradient(135deg, var(--spice-accent), #1ed760);
-  color: #fff;
+  padding: 10px 16px;
+  background: rgb(255 255 255 / 8%);
+  color: var(--spice-text);
   text-decoration: none;
-  border-radius: 24px;
+  border-radius: 4px;
+  font-size: 14px;
   font-weight: 600;
-  transition: all 0.2s ease;
-  text-align: center;
+  transition: background-color 0.2s ease;
 }
 
 .discussionsLink:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 25px rgb(29 185 84 / 30%);
+  background: rgb(255 255 255 / 14%);
 }
 
 .discussionsIcon {
@@ -1207,77 +1144,11 @@
   }
 }
 
-.whatsNewButton {
-  position: relative;
-  background: linear-gradient(
-    135deg,
-    rgb(255 107 107 / 15%),
-    rgb(255 142 83 / 15%)
-  ) !important;
-  border: 1px solid rgb(255 107 107 / 30%) !important;
-  box-shadow: 0 0 20px rgb(255 107 107 / 15%);
-  animation: whatsNewGlow 2s ease-in-out infinite alternate;
-  overflow: visible !important;
-}
-
-.whatsNewButton:hover {
-  background: linear-gradient(
-    135deg,
-    rgb(255 107 107 / 25%),
-    rgb(255 142 83 / 25%)
-  ) !important;
-  border-color: rgb(255 107 107 / 50%) !important;
-  box-shadow: 0 0 25px rgb(255 107 107 / 25%);
-  transform: translateX(2px);
-}
-
-.whatsNewButton.navButtonActive {
-  background: linear-gradient(
-    135deg,
-    rgb(255 107 107 / 30%),
-    rgb(255 142 83 / 30%)
-  ) !important;
-  border-color: rgb(255 107 107 / 60%) !important;
-  box-shadow: 0 0 30px rgb(255 107 107 / 30%);
-}
-
 .newIndicator {
-  position: absolute;
-  top: -6px;
-  right: -8px;
-  background: linear-gradient(135deg, #ff6b6b, #ff8e53);
-  color: #fff;
-  font-size: 9px;
-  font-weight: 700;
-  padding: 2px 6px;
-  border-radius: 8px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  box-shadow: 0 2px 8px rgb(255 107 107 / 40%);
-  animation: pulse 1.5s ease-in-out infinite;
-}
-
-@keyframes whatsNewGlow {
-  0% {
-    box-shadow: 0 0 20px rgb(255 107 107 / 15%);
-  }
-
-  100% {
-    box-shadow: 0 0 25px rgb(255 107 107 / 25%);
-  }
-}
-
-@keyframes pulse {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-
-  50% {
-    transform: scale(1.05);
-    opacity: 0.9;
-  }
+  margin-left: auto;
+  color: var(--spice-subtext);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .visualTutorial {
@@ -1302,19 +1173,10 @@
 }
 
 .stepBadge {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 60px;
-  height: 28px;
-  background: linear-gradient(135deg, var(--spice-accent), #1ed760);
-  color: #fff;
-  border-radius: 14px;
-  font-size: 12px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
   flex-shrink: 0;
+  color: var(--spice-text);
+  font-size: 14px;
+  font-weight: 700;
 }
 
 .stepDetails {
@@ -1353,15 +1215,10 @@
 }
 
 .gifCaption {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  background: linear-gradient(to top, rgb(0 0 0 / 80%), transparent);
-  color: #fff;
-  padding: 12px 16px;
+  padding: 10px 16px;
+  background: rgb(255 255 255 / 8%);
+  color: var(--spice-text);
   font-size: 13px;
-  font-weight: 500;
   text-align: center;
 }
 
@@ -1397,21 +1254,21 @@
 .discordLink {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px 20px;
-  background: linear-gradient(135deg, #5865f2, #7289da);
-  color: #fff;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  background: rgb(255 255 255 / 8%);
+  color: var(--spice-text);
   text-decoration: none;
-  border-radius: 8px;
-  font-weight: 600;
+  border-radius: 4px;
   font-size: 14px;
-  transition: all 0.2s ease;
+  font-weight: 600;
+  transition: background-color 0.2s ease;
   margin-top: 12px;
 }
 
 .discordLink:hover {
-  transform: translateY(-2px);
-  text-decoration: none;
+  background: rgb(255 255 255 / 14%);
 }
 
 /* Installer styles */
@@ -1729,11 +1586,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  background: linear-gradient(135deg, var(--spice-accent), #1ed760);
-  border-radius: 10px;
-  color: #fff;
+  width: 24px;
+  height: 24px;
+  color: var(--spice-text);
   font-size: 16px;
   flex-shrink: 0;
 }
@@ -1753,8 +1608,7 @@
 }
 
 .installerWarning {
-  background: rgb(255 107 107 / 8%);
-  border: 1px solid rgb(255 107 107 / 25%);
+  background: rgb(0 0 0 / 20%);
   border-radius: 12px;
   padding: 20px;
   margin-bottom: 20px;
@@ -1854,34 +1708,6 @@
   .learnMoreLink {
     justify-content: center;
   }
-}
-
-.sourceCodeLink {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 16px;
-  background: rgb(255 255 255 / 3%);
-  border: 1px solid rgb(255 255 255 / 10%);
-  border-radius: 8px;
-  font-size: 13px;
-  color: var(--spice-subtext);
-  margin-bottom: 20px;
-}
-
-.sourceCodeLink a {
-  color: var(--spice-text);
-  text-decoration: none;
-  font-weight: 500;
-  transition: color 0.2s ease;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.sourceCodeLink a:hover {
-  color: var(--spice-accent);
-  text-decoration: underline;
 }
 
 /* "Show tips again" in Getting Started: a line of text and a plain outlined button. */

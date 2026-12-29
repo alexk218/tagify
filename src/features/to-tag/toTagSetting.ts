@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { readToTagList, subscribeToTag } from "./toTagStore";
+import { SETTINGS_CHANGED_EVENT, SYNC_OUTBOX_CHANGED_EVENT } from "@/constants/windowEvents";
 
 /**
  * The Settings switch for the To Tag list. Off hides the To Tag tab, the row icon in
@@ -32,8 +33,8 @@ function store(enabled: boolean): void {
     window.localStorage.setItem(TO_TAG_ENABLED_KEY, String(enabled));
   } catch { /* Applies until Spotify restarts when storage is unavailable. */ }
   window.dispatchEvent(new Event(TO_TAG_ENABLED_EVENT));
-  window.dispatchEvent(new Event("tagify:settingsChanged"));
-  window.dispatchEvent(new Event("tagify:syncOutboxChanged"));
+  window.dispatchEvent(new Event(SETTINGS_CHANGED_EVENT));
+  window.dispatchEvent(new Event(SYNC_OUTBOX_CHANGED_EVENT));
 }
 
 export function setToTagEnabled(enabled: boolean): void {

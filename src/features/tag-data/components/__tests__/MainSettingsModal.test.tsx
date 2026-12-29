@@ -80,6 +80,15 @@ describe("MainSettingsModal display settings", () => {
   });
 });
 
+describe("MainSettingsModal reset", () => {
+  it("says what Reset clears and what stays", async () => {
+    renderSettings();
+    expect(await screen.findByText(
+      "Restore default categories and clear tagged tracks, albums/playlists, artists, and smart playlists. Your private notes, settings and Community details stay.",
+    )).toBeInTheDocument();
+  });
+});
+
 describe("MainSettingsModal when changes can't be saved", () => {
   it("explains that saving is paused and offers a retry in plain words", async () => {
     localStorage.setItem("tagify:fallbackMode", JSON.stringify({ active: true, reason: "VersionError", failedAt: 1, retryCount: 1 }));
@@ -138,4 +147,14 @@ describe("MainSettingsModal To Tag switch", () => {
     expect(await screen.findByLabelText("Show the To Tag list")).toBeChecked();
     localStorage.removeItem("tagify:toTagList");
   });
+});
+
+it("the Keyboard Shortcuts switch has a name a screen reader can say, like every other switch", async () => {
+  renderSettings();
+  const toggle = await screen.findByRole("checkbox", { name: "Enable keyboard shortcuts" });
+  expect(toggle).toBeChecked();
+  fireEvent.click(toggle);
+  expect(toggle).not.toBeChecked();
+  for (const control of screen.getAllByRole("checkbox")) expect(control).toHaveAccessibleName();
+  localStorage.removeItem("tagify:keyboardShortcutSettings");
 });

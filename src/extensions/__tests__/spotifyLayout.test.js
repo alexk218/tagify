@@ -37,6 +37,20 @@ function layoutColumnIndexReset(row) {
 }
 
 describe("Spotify tracklist layouts", () => {
+  it("returns each song row once when Spotify wraps its classed row in another row", () => {
+    // Matching both made every song's check run twice per pass, with two elements that kept
+    // replacing each other's skip entry: a check, event and redraw on every frame (2026-12-19).
+    const cells = [1, 2, 3].map((index) => `<div role="gridcell" aria-colindex="${index}">${index}</div>`).join("");
+    document.body.innerHTML = `<main id="main-view"><div role="grid" class="main-trackList-indexable">
+      <div role="row" aria-rowindex="2"><div class="main-trackList-trackListRow" role="presentation">${cells}</div></div>
+      <div role="row" aria-rowindex="3"><div class="main-trackList-trackListRow" role="presentation">${cells}</div></div>
+    </div></main>`;
+    const [grid] = getSpotifyTracklists();
+    const rows = getSpotifyTrackRows(grid);
+    expect(rows).toHaveLength(2);
+    rows.forEach((row) => expect(row.classList.contains("main-trackList-trackListRow")).toBe(true));
+  });
+
   it.each(["legacy", "modern", "aliased"])("finds and enhances %s rows without changing other Spotify styles", (mode) => {
     const grid = tracklist(mode);
     expect(getSpotifyTracklists()).toEqual([grid]);

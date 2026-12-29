@@ -12,10 +12,22 @@ export const SPOTIFY_TRACK_HEADER_SELECTOR = [
   '[role="row"]:has(> [role="presentation"] > [role="columnheader"][aria-colindex])',
 ].join(", ");
 
+/**
+ * One element per song row. Spotify (seen in 1.2.x) can wrap its classed row in a `[role="row"]` whose
+ * child holds the cells, so both match the selector; only the innermost is the row.
+ */
 export function getSpotifyTrackRows(tracklist) {
-  return Array.from(tracklist.querySelectorAll(SPOTIFY_TRACK_ROW_SELECTOR)).filter(
+  const rows = Array.from(tracklist.querySelectorAll(SPOTIFY_TRACK_ROW_SELECTOR)).filter(
     (row) => row.closest('.main-trackList-indexable, [role="grid"]') === tracklist,
   );
+  const matched = new Set(rows);
+  const wrappers = new Set();
+  rows.forEach((row) => {
+    for (let parent = row.parentElement; parent && parent !== tracklist; parent = parent.parentElement) {
+      if (matched.has(parent)) wrappers.add(parent);
+    }
+  });
+  return wrappers.size ? rows.filter((row) => !wrappers.has(row)) : rows;
 }
 
 export function getSpotifyTracklistHeader(tracklist) {

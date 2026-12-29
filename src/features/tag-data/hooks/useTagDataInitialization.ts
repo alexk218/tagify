@@ -1,3 +1,4 @@
+import { finishImportSettings } from "../utils/tagData.importDetails";
 import { Dispatch, MutableRefObject, SetStateAction, useCallback, useEffect } from "react";
 import {
   migrationOrchestrator,
@@ -87,6 +88,13 @@ export function useTagDataInitialization({
       console.error("[useTagData] Saved library not opened:", result.fallbackReason || result.error);
     }
     applyResult(result);
+
+    if (showsSavedLibrary(result)) {
+      // An import that was cut short after saving the library still has settings to put in place.
+      await finishImportSettings().catch((error) => {
+        console.error("[useTagData] Could not finish an import's settings", error);
+      });
+    }
 
     setIsLoading(false);
 

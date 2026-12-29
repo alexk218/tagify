@@ -25,6 +25,7 @@ import type {
   InitialMergeResultV1,
   InitialMergeSource,
 } from "@tagify/sync-contracts";
+import type { PastedTermsCapabilityV1 } from "@tagify/sync-contracts";
 import { assertLibrarySnapshotV1, assertLibrarySnapshotV2, assertSyncMutationV1, DURABLE_APP_STATE_DOMAINS, entityKeyV1, INITIAL_MERGE_REVIEW_VERSION, MAX_APP_STATE_DOCUMENT_BYTES, MAX_SYNC_BATCH_OPERATIONS, planInitialLibraryMerge, PLAYLIST_WRITE_REQUEST_EVENT, PRIVATE_SYNC_PROTOCOL_VERSION, SPOTIFY_LIST_CATALOG_REQUEST_EVENT, SPOTIFY_LIST_CHOICE_FEATURE } from "@tagify/sync-contracts";
 import { isNewCatalogRequest, markCatalogRequestHandled, sendSpotifyListCatalog } from "./SpotifyListCatalog";
 import { createClient, type RealtimeChannel, type SupabaseClient } from "@supabase/supabase-js";
@@ -54,6 +55,7 @@ import {
   entityEdits,
   hasEntityEdits,
   mergedTagMethods,
+  makeEntityDeleteIntent,
   makeEntityReplaceIntent,
   syncTimestamps,
   LOCAL_FILES_CHANGED_EVENT,
@@ -81,6 +83,8 @@ import {
 import { knownCloudTaxonomy, rebuildDeviceTaxonomy } from "./PreserveLocalTaxonomyMetadata";
 import { pendingHistoryBackfill, runHistoryBackfill, type HistoryBackfillRecord } from "./LibraryHistoryBackfill";
 import { privateNoteBackupStatus, syncPrivateNotes } from "./PrivateNotes";
+import { syncFetch, SyncTimeoutError } from "./SyncFetch";
+import { PASTED_TERMS_SHADOW_KEY, syncPastedTerms, type PastedTermsShadow, type PastedTermsSyncStore } from "./PastedTermsSync";
 import { canReadSpotifyLibrary, isNewSpotifyLibraryRequest, markSpotifyLibraryRequestHandled, reportDesktopFeatures, runSpotifyLibrarySend, SPOTIFY_LISTS_FEATURE, type SendSession, type SpotifySendFailure, type SpotifySendOutcome } from "./SpotifyLibrarySender";
 import { canSaveToLikedSongs, runSpotifySaves, SPOTIFY_SAVES_FEATURE, spotifySaveNotice } from "./SpotifySaveRunner";
 import { canWritePlaylists, localCreatedPlaylists, PLAYLIST_WRITES_FEATURE, PlaylistWriteScheduler, playlistWriteNotice, runPlaylistWrites } from "./PlaylistWriteRunner";
@@ -350,17 +354,20 @@ export interface PullSideDocuments {
   spotifyLibraryCatalogRequestedAt?: string | null;
   /** Songs the member asked on Community to save to their Liked Songs are waiting, only when some are. */
   spotifySavesWaiting?: boolean;
+  /** Revision of the member's remembered pasted words (Community's private_pasted_terms migration); 0 before the first save. */
+  pastedTermsRevision?: number;
 }
 
 /** Revisions of the separately stored backups, reported by newer Community pull responses. */
 export function pullSideDocuments(response: unknown): PullSideDocuments | null {
-  const value = (response as { sideDocuments?: { localFilesRevision?: unknown; privateNotesCursor?: unknown; spotifyLibraryRequestedAt?: unknown; spotifyLibraryCatalogRequestedAt?: unknown; spotifySavesWaiting?: unknown } } | null)?.sideDocuments;
+  const value = (response as { sideDocuments?: { localFilesRevision?: unknown; privateNotesCursor?: unknown; spotifyLibraryRequestedAt?: unknown; spotifyLibraryCatalogRequestedAt?: unknown; spotifySavesWaiting?: unknown; pastedTermsRevision?: unknown } } | null)?.sideDocuments;
   if (!value || !Number.isSafeInteger(value.localFilesRevision) || !Number.isSafeInteger(value.privateNotesCursor)) return null;
   return {
     localFilesRevision: Number(value.localFilesRevision), privateNotesCursor: Number(value.privateNotesCursor),
     ...(typeof value.spotifyLibraryRequestedAt === "string" ? { spotifyLibraryRequestedAt: value.spotifyLibraryRequestedAt } : {}),
     ...(typeof value.spotifyLibraryCatalogRequestedAt === "string" ? { spotifyLibraryCatalogRequestedAt: value.spotifyLibraryCatalogRequestedAt } : {}),
     ...(value.spotifySavesWaiting === true ? { spotifySavesWaiting: true } : {}),
+    ...(Number.isSafeInteger(value.pastedTermsRevision) && Number(value.pastedTermsRevision) >= 0 ? { pastedTermsRevision: Number(value.pastedTermsRevision) } : {}),
   };
 }
 
@@ -699,6 +706,7 @@ class SyncRuntime extends EventTarget {
   private liveSyncHintSaved: { libraryId: string; realtime: boolean; at: number } | null = null;
   private readonly localFileBackoff = new SideSyncBackoff();
   private readonly privateNotesBackoff = new SideSyncBackoff();
+  private readonly pastedTermsBackoff = new SideSyncBackoff();
   /** Set when Community stopped accepting the cursor in a pull's body during this session. */
   private pullRequestBodyUnavailable = false;
   /** Set when a direct read failed but Community's address worked, for the rest of the session. */
@@ -1053,6 +1061,7 @@ class SyncRuntime extends EventTarget {
     // Another account's failed backups say nothing about this one.
     this.localFileBackoff.succeeded();
     this.privateNotesBackoff.succeeded();
+    this.pastedTermsBackoff.succeeded();
     this.conditionalLocalFileReads = true;
     this.pullRequestBodyUnavailable = false;
     this.directPullUnavailable = false;
@@ -1434,7 +1443,7 @@ class SyncRuntime extends EventTarget {
    * website request. The function checks this device's session itself.
    */
   private async pullDirectly(configuration: DesktopSyncConfiguration, cursor: number): Promise<PullPage> {
-    const response = await fetch(`${configuration.supabaseUrl}/rest/v1/rpc/${DIRECT_PULL_FUNCTION}`, {
+    const response = await syncFetch(`${configuration.supabaseUrl}/rest/v1/rpc/${DIRECT_PULL_FUNCTION}`, {
       method: "POST",
       headers: { apikey: configuration.supabasePublishableKey, authorization: `Bearer ${configuration.accessToken}`, "content-type": "application/json" },
       body: JSON.stringify({ p_device_id: configuration.deviceId, p_after_cursor: cursor, p_limit: PULL_PAGE_SIZE, p_direct: true }),
@@ -1464,8 +1473,8 @@ class SyncRuntime extends EventTarget {
     try {
       return await this.request(configuration, "/api/v2/sync/pull", { deviceId: configuration.deviceId, after: cursor, limit: PULL_PAGE_SIZE }, ifNoneMatch);
     } catch (error) {
-      // Community answered, and not because the route is missing or refuses POST.
-      if (error instanceof SyncHttpError && error.status !== 404 && error.status !== 405) throw error;
+      // Community answered, and not because the route is missing or refuses POST; or it isn't answering at all.
+      if (error instanceof SyncTimeoutError || (error instanceof SyncHttpError && error.status !== 404 && error.status !== 405)) throw error;
       // A Community rolled back after advertising it (a refused POST may also
       // surface as a failed request): read changes the older way this session.
       const response = await this.request(configuration, query, undefined, ifNoneMatch);
@@ -1594,7 +1603,8 @@ class SyncRuntime extends EventTarget {
     // ask the open views to reload.
     if (!own) {
       dispatchSyncEvent("remote", batch.batchId, batch.operations);
-      this.updateSmartPlaylists(urisFor("tracks"));
+      // Includes linked releases this change reached.
+      this.updateSmartPlaylists([...urisFor("tracks"), ...(outcome.changedTracks ?? [])]);
     }
     return true;
   }
@@ -1754,6 +1764,11 @@ class SyncRuntime extends EventTarget {
       if (this.privateNotesBackoff.shouldRun(Date.now(), explicit)) {
         if (await syncPrivateNotes(configuration, (this.capabilities as { privateNotes?: { enabled?: boolean } })?.privateNotes?.enabled === true, { remoteCursor: sideDocuments?.privateNotesCursor })) this.privateNotesBackoff.succeeded();
         else this.privateNotesBackoff.failed();
+      }
+      const pastedTerms = (this.capabilities as { pastedTerms?: PastedTermsCapabilityV1 } | null)?.pastedTerms;
+      if (pastedTerms?.enabled && this.pastedTermsBackoff.shouldRun(Date.now(), explicit)) {
+        if (await syncPastedTerms(configuration, pastedTerms, sideDocuments?.pastedTermsRevision, pastedTermsSyncStore)) this.pastedTermsBackoff.succeeded();
+        else this.pastedTermsBackoff.failed();
       }
       this.notifyBackupHealthChanged();
       await flushLocalPersistence();
@@ -2016,14 +2031,14 @@ class SyncRuntime extends EventTarget {
         const conditional = after === null && knownRevision >= 0 && !knownRevisionQuery && this.conditionalLocalFileReads;
         let response: Response;
         try {
-          response = await fetch(url, {
+          response = await syncFetch(url, {
             headers: { ...syncClientHeaders(configuration.accessToken), ...(conditional ? { "if-none-match": `"local-files-${knownRevision}"` } : {}) },
           });
         } catch (error) {
-          if (!conditional) throw error;
+          if (!conditional || error instanceof SyncTimeoutError) throw error;
           // Spotify reports Community's empty "not modified" reply as a failed
           // request. If a plain read works, keep using plain reads this session.
-          response = await fetch(url, { headers: syncClientHeaders(configuration.accessToken) });
+          response = await syncFetch(url, { headers: syncClientHeaders(configuration.accessToken) });
           this.conditionalLocalFileReads = false;
         }
         if (response.status === 304) return null;
@@ -2045,7 +2060,7 @@ class SyncRuntime extends EventTarget {
   }
 
   private async sendLocalFileBackup(configuration: DesktopSyncConfiguration, entries: LocalFileEntries): Promise<{ revision: number; changed: boolean }> {
-    const response = await fetch(`${configuration.apiBaseUrl}/api/v2/sync/local-files`, {
+    const response = await syncFetch(`${configuration.apiBaseUrl}/api/v2/sync/local-files`, {
       method: "PUT",
       headers: { ...syncClientHeaders(configuration.accessToken), "content-type": "application/json" },
       body: JSON.stringify({ deviceId: configuration.deviceId, entries }),
@@ -2235,7 +2250,7 @@ class SyncRuntime extends EventTarget {
     const uploadId = start.upload.id as string;
     for (let index = Number(start.upload.receivedChunks || 0); index < chunks.length; index++) {
       const payload = chunks[index];
-      const response = await fetch(`${configuration.apiBaseUrl}/api/v2/sync/bootstrap/${uploadId}/chunks`, {
+      const response = await syncFetch(`${configuration.apiBaseUrl}/api/v2/sync/bootstrap/${uploadId}/chunks`, {
         method: "PUT", headers: { ...syncClientHeaders(configuration.accessToken), "content-type": "application/json" },
         body: JSON.stringify({ deviceId: configuration.deviceId, index, checksum: await sha256Hex(JSON.stringify(payload)), payload }),
       });
@@ -2366,7 +2381,7 @@ class SyncRuntime extends EventTarget {
 
   /** A smart playlist request with the answer's status; rejects only when Community couldn't be reached. */
   private async smartPlaylistRequest(configuration: DesktopSyncConfiguration, method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<{ status: number; body: unknown }> {
-    const response = await fetch(`${configuration.apiBaseUrl}${path}`, {
+    const response = await syncFetch(`${configuration.apiBaseUrl}${path}`, {
       method,
       headers: { ...syncClientHeaders(configuration.accessToken), ...(body === undefined ? {} : { "content-type": "application/json" }) },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -2411,7 +2426,7 @@ class SyncRuntime extends EventTarget {
   }
 
   private async request(configuration: DesktopSyncConfiguration, path: string, body?: unknown, ifNoneMatch?: string): Promise<any> {
-    const response = await fetch(`${configuration.apiBaseUrl}${path}`, {
+    const response = await syncFetch(`${configuration.apiBaseUrl}${path}`, {
       method: body === undefined ? "GET" : "POST",
       headers: { ...syncClientHeaders(configuration.accessToken), ...(body === undefined ? {} : { "content-type": "application/json" }), ...(ifNoneMatch ? { "if-none-match": ifNoneMatch } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -2435,7 +2450,7 @@ class SyncRuntime extends EventTarget {
     if (new TextEncoder().encode(json).byteLength > maxExpandedBytes) throw new Error(tooLargeMessage);
     const compressed = await gzipText(json);
     if (compressed.byteLength > maxCompressedBytes) throw new Error(tooLargeMessage);
-    const response = await fetch(`${configuration.apiBaseUrl}${path}`, {
+    const response = await syncFetch(`${configuration.apiBaseUrl}${path}`, {
       method: "POST",
       headers: {
         ...syncClientHeaders(configuration.accessToken),
@@ -2477,7 +2492,7 @@ class SyncRuntime extends EventTarget {
     } catch { /* An unavailable cache must never block sync. */ }
     // `no-cache` asks Community each time (a cheap 304 when nothing changed) instead of taking a copy
     // Spotify's browser cache may hold for a day after a release.
-    const response = await fetch(`${configuration.apiBaseUrl}/api/v2/sync/capabilities`, { headers: syncClientHeaders(), cache: "no-cache" });
+    const response = await syncFetch(`${configuration.apiBaseUrl}/api/v2/sync/capabilities`, { headers: syncClientHeaders(), cache: "no-cache" });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw syncResponseError(response, payload);
     if (!isSyncCapabilities(payload)) throw new Error("invalid_capabilities: Community returned an invalid sync capability document");
@@ -2494,7 +2509,7 @@ class SyncRuntime extends EventTarget {
     if (!download || typeof download.url !== "string" || download.encoding !== "gzip" || typeof download.checksum !== "string") {
       throw new Error("invalid_snapshot_response: Community returned an invalid snapshot download");
     }
-    const response = await fetch(download.url, { cache: "no-store" });
+    const response = await syncFetch(download.url, { cache: "no-store" });
     if (!response.ok || !response.body) throw new Error("snapshot_download_failed: The cloud snapshot could not be downloaded");
     if (typeof DecompressionStream === "undefined") throw new Error("snapshot_download_failed: This Spotify version cannot open compressed cloud backups");
     const decompressed = response.body.pipeThrough(new DecompressionStream("gzip"));
@@ -2530,7 +2545,7 @@ class SyncRuntime extends EventTarget {
   }
 
   private async refreshSession(configuration: DesktopSyncConfiguration): Promise<DesktopSyncConfiguration> {
-    const response = await fetch(`${configuration.supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
+    const response = await syncFetch(`${configuration.supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
       method: "POST",
       headers: { "content-type": "application/json", apikey: configuration.supabasePublishableKey },
       body: JSON.stringify({ refresh_token: configuration.refreshToken }),
@@ -3597,7 +3612,7 @@ export function applyTaxonomyOperationToShadow(shadow: TaxonomyShadowRecord, ope
   return next;
 }
 
-interface PulledBatchOutcome { skipped: boolean; taxonomyShadowOnly: boolean }
+interface PulledBatchOutcome { skipped: boolean; taxonomyShadowOnly: boolean; changedTracks?: string[] }
 type LibraryRecords = { tracks: Record<string, TrackData>; playlists: Record<string, PlaylistData>; artists: Record<string, ArtistData> };
 type LibraryChanges = { tracks: Record<string, TrackData | null>; playlists: Record<string, PlaylistData | null>; artists: Record<string, ArtistData | null> };
 
@@ -3678,9 +3693,12 @@ export function planPulledBatch(
     let expanded: Record<string, TrackData | null> = changes.tracks;
     try { expanded = expandRecordingEdits(context.tracks, changes.tracks); } catch { /* Unconfirmed links keep each release as it is. */ }
     for (const [uri, track] of Object.entries(expanded)) {
-      if (uri in changes.tracks || !track) continue;
+      // Clearing the last value of songs Tagify linked removes every copy, this one included.
+      if (uri in changes.tracks) { changes.tracks[uri] = track; continue; }
       changes.tracks[uri] = track;
-      const intent = makeEntityReplaceIntent(uri, "track", track, batch.batchId, context.tracks[uri] ?? null);
+      const intent = track
+        ? makeEntityReplaceIntent(uri, "track", track, batch.batchId, context.tracks[uri] ?? null)
+        : makeEntityDeleteIntent(uri, "track", batch.batchId, context.tracks[uri]);
       if (intent) intents.push(intent);
     }
   }
@@ -3698,7 +3716,7 @@ export function planPulledBatch(
   return {
     ...changes, ...(taxonomy ? { taxonomy } : {}), state, deleteState, intents,
     appState: [...appState.values()], conflicts: options.conflicts,
-    result: { skipped: false, taxonomyShadowOnly: taxonomyChanged && !options.own && taxonomyPending },
+    result: { skipped: false, taxonomyShadowOnly: taxonomyChanged && !options.own && taxonomyPending, changedTracks: Object.keys(changes.tracks) },
   };
 }
 
@@ -3825,6 +3843,18 @@ async function readFirstOutboxIntent(): Promise<LocalSyncIntent | undefined> { c
 async function hasOutboxIntents(): Promise<boolean> { const db = await openSyncDb(); return (await requestResult(db.transaction(SYNC_STORES.OUTBOX).objectStore(SYNC_STORES.OUTBOX).index("by-created-at").count())) > 0; }
 async function deleteOutbox(ids: string[]) { const db = await openSyncDb(); await completeTransaction(db.transaction(SYNC_STORES.OUTBOX, "readwrite"), (transaction) => ids.forEach((id) => transaction.objectStore(SYNC_STORES.OUTBOX).delete(id))); }
 async function getState<T>(key: string): Promise<T | undefined> { const db = await openSyncDb(); return requestResult(db.transaction(SYNC_STORES.STATE).objectStore(SYNC_STORES.STATE).get(key)); }
+/** Remembered pasted words read and write the same sync state and taxonomy the rest of sync uses. */
+const pastedTermsSyncStore: PastedTermsSyncStore = {
+  getShadow: () => getState<PastedTermsShadow>(PASTED_TERMS_SHADOW_KEY),
+  putShadow: (shadow) => putState(shadow),
+  async deletedTags() {
+    const nodes = (await getState<TaxonomyShadowRecord>("taxonomy-shadow"))?.nodes ?? {};
+    return (tagId: string) => nodes[tagId]?.deleted === true;
+  },
+  getTaxonomy: () => indexedDBStorage.getTaxonomy(),
+  saveTaxonomy: (mutation) => indexedDBStorage.saveTaxonomy(mutation, { captureSync: false }),
+  notifyRemoteChange: () => dispatchSyncEvent("remote", crypto.randomUUID(), []),
+};
 async function putState(value: unknown) { const db = await openSyncDb(); await completeTransaction(db.transaction(SYNC_STORES.STATE, "readwrite"), (transaction) => transaction.objectStore(SYNC_STORES.STATE).put(value)); }
 
 function openSyncDb(): Promise<IDBDatabase> {

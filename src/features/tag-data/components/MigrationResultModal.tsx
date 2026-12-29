@@ -11,6 +11,8 @@ interface MigrationResultModalProps {
 
 type OlderCopyChoice = NonNullable<OrchestratorOptions["olderCopy"]>;
 
+const songs = (count: number) => `${count.toLocaleString()} ${count === 1 ? "song" : "songs"}`;
+
 const MigrationResultModal: React.FC<MigrationResultModalProps> = ({
   result,
   onClose,
@@ -46,38 +48,26 @@ const MigrationResultModal: React.FC<MigrationResultModalProps> = ({
     }
   };
 
-  const didStorageMigration =
-    result.migrationsRun.includes("storageToIndexedDB");
   const isInFallbackMode = result.fallbackMode;
   const showErrorState = !result.success || isInFallbackMode;
 
   return (
     <Portal>
       <div className={styles.overlay} onClick={onClose}>
-        <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+        <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="library-notice-title" onClick={(e) => e.stopPropagation()}>
           {result.olderCopy ? (
             <>
               <div className={styles.header}>
-                <span className={styles.errorIcon}>⚠️</span>
-                <h2 className={styles.title}>Your library on this device is empty</h2>
+                <h2 id="library-notice-title" className={styles.title}>Your library on this device is empty</h2>
               </div>
 
               <div className={styles.content}>
                 <p className={styles.description}>
                   This usually happens after a Spotify update. Tagify kept an older copy of your
-                  library on this device. Changes you make aren&apos;t saved until you choose what to do.
+                  library on this device, with {songs(result.olderCopy.trackCount)}. Changes you make aren&apos;t saved until you choose what to do.
                 </p>
 
-                <div className={styles.statsGrid}>
-                  <div className={styles.stat}>
-                    <span className={styles.statValue}>
-                      {result.olderCopy.trackCount.toLocaleString()}
-                    </span>
-                    <span className={styles.statLabel}>Tracks in the older copy</span>
-                  </div>
-                </div>
-
-                <div className={styles.fallbackInfo}>
+                <div className={styles.steps}>
                   <h3>Your choices</h3>
                   <ul>
                     <li>
@@ -122,8 +112,7 @@ const MigrationResultModal: React.FC<MigrationResultModalProps> = ({
               {/* The browser refuses to open a library saved by a newer Tagify
                   with older code, so retrying here can never succeed. */}
               <div className={styles.header}>
-                <span className={styles.errorIcon}>⚠️</span>
-                <h2 className={styles.title}>Your library was saved by a newer Tagify</h2>
+                <h2 id="library-notice-title" className={styles.title}>Your library was saved by a newer Tagify</h2>
               </div>
 
               <div className={styles.content}>
@@ -131,7 +120,7 @@ const MigrationResultModal: React.FC<MigrationResultModalProps> = ({
                   This version of Tagify can&apos;t open it, so changes you make now won&apos;t be saved. Nothing has been lost: your tags are still on this device.
                 </p>
 
-                <div className={styles.fallbackInfo}>
+                <div className={styles.steps}>
                   <h3>What you can do</h3>
                   <ul>
                     <li>Install the latest Tagify release, then restart Spotify</li>
@@ -153,8 +142,7 @@ const MigrationResultModal: React.FC<MigrationResultModalProps> = ({
           ) : showErrorState ? (
             <>
               <div className={styles.header}>
-                <span className={styles.errorIcon}>⚠️</span>
-                <h2 className={styles.title}>
+                <h2 id="library-notice-title" className={styles.title}>
                   {isInFallbackMode
                     ? "Tagify can't save changes right now"
                     : "Couldn't open your library"}
@@ -168,7 +156,7 @@ const MigrationResultModal: React.FC<MigrationResultModalProps> = ({
                     : "Tagify couldn't finish opening your library. Your saved tags haven't been removed."}
                 </p>
 
-                <div className={styles.fallbackInfo}>
+                <div className={styles.steps}>
                   <h3>What you can do</h3>
                   <ul>
                     <li>Choose Try again. Restarting Spotify can also help.</li>
@@ -200,8 +188,7 @@ const MigrationResultModal: React.FC<MigrationResultModalProps> = ({
           ) : result.olderCopyNotRestored ? (
             <>
               <div className={styles.header}>
-                <span className={styles.errorIcon}>⚠️</span>
-                <h2 className={styles.title}>Your newer changes were kept</h2>
+                <h2 id="library-notice-title" className={styles.title}>Your newer changes were kept</h2>
               </div>
 
               <div className={styles.content}>
@@ -211,7 +198,7 @@ const MigrationResultModal: React.FC<MigrationResultModalProps> = ({
                   as a tagify-older-copy file.
                 </p>
 
-                <div className={styles.fallbackInfo}>
+                <div className={styles.steps}>
                   <h3>Bring back the older copy</h3>
                   <ul>
                     <li>Choose Import in Tagify and select the tagify-older-copy file</li>
@@ -229,27 +216,17 @@ const MigrationResultModal: React.FC<MigrationResultModalProps> = ({
           ) : result.restoredOlderCopy ? (
             <>
               <div className={styles.header}>
-                <span className={styles.errorIcon}>⚠️</span>
-                <h2 className={styles.title}>Tagify restored an older copy of your library</h2>
+                <h2 id="library-notice-title" className={styles.title}>Tagify restored an older copy of your library</h2>
               </div>
 
               <div className={styles.content}>
                 <p className={styles.description}>
                   Your saved library on this device was cleared, usually by a Spotify update. Tagify
-                  restored the older copy it kept on this device and also saved it to your Downloads
-                  folder as a tagify-older-copy file.
+                  restored the older copy it kept on this device, with {songs(result.trackCount)}, and also
+                  saved it to your Downloads folder as a tagify-older-copy file.
                 </p>
 
-                <div className={styles.statsGrid}>
-                  <div className={styles.stat}>
-                    <span className={styles.statValue}>
-                      {result.trackCount.toLocaleString()}
-                    </span>
-                    <span className={styles.statLabel}>Tracks</span>
-                  </div>
-                </div>
-
-                <div className={styles.fallbackInfo}>
+                <div className={styles.steps}>
                   <h3>Get your latest changes back</h3>
                   <ul>
                     <li>
@@ -271,84 +248,14 @@ const MigrationResultModal: React.FC<MigrationResultModalProps> = ({
           ) : (
             <>
               <div className={styles.header}>
-                <span className={styles.successIcon}>✓</span>
-                <h2 className={styles.title}>
-                  {didStorageMigration
-                    ? "Your library is ready"
-                    : "Your library is up to date"}
-                </h2>
+                <h2 id="library-notice-title" className={styles.title}>Your library is ready</h2>
               </div>
 
               <div className={styles.content}>
                 <p className={styles.description}>
-                  {didStorageMigration
-                    ? "Tagify can now make room for larger libraries. Your existing tags and ratings are still here."
-                    : "Your tags and ratings are ready to use."}
+                  Your {songs(result.trackCount)}, tags and ratings are still here. Tagify also saved a
+                  backup to your Downloads folder.
                 </p>
-
-                <div className={styles.statsGrid}>
-                  <div className={styles.stat}>
-                    <span className={styles.statValue}>
-                      {result.trackCount.toLocaleString()}
-                    </span>
-                    <span className={styles.statLabel}>Tracks</span>
-                  </div>
-                </div>
-
-                {didStorageMigration && (
-                  <>
-                    <div className={styles.backupNotice}>
-                      <span className={styles.backupIcon}>📁</span>
-                      <div>
-                        <strong>Backup Created</strong>
-                        <p>
-                          A backup of your data was saved to your Downloads
-                          folder.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className={styles.benefits}>
-                      <h3>What's New</h3>
-                      <ul>
-                        <li>
-                          <span className={styles.benefitIcon}>🚀</span>
-                          <span>
-                            More room for songs in your library
-                          </span>
-                        </li>
-                        <li>
-                          <span className={styles.benefitIcon}>⚡</span>
-                          <span>Faster loading and searching</span>
-                        </li>
-                        <li>
-                          <span className={styles.benefitIcon}>💾</span>
-                          <span>More reliable saving</span>
-                        </li>
-                      </ul>
-                    </div>
-                  </>
-                )}
-
-                {!didStorageMigration && result.migrationsRun.length > 0 && (
-                  <div className={styles.migrationsList}>
-                    <h3>Updates Applied</h3>
-                    <ul>
-                      {result.migrationsRun.map((migration) => (
-                        <li key={migration}>
-                          {migration === "cleanupEmptyTracks" &&
-                            "Cleaned up empty track entries"}
-                          {migration === "cleanupInlineEditorEmptyTracks" &&
-                            "Removed stale tracks with no ratings, energy, or tags"}
-                          {migration === "addTrackMetadata" &&
-                            "Added track metadata (names, artists, BPM)"}
-                          {migration === "removeTrackInfoCache" &&
-                            "Optimized data storage"}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
               </div>
 
               <div className={styles.footer}>

@@ -7,13 +7,15 @@ import { fileURLToPath } from 'node:url';
 const otherFetchFiles = new Set([
   'src/services/VersionCheckerService.ts', 'src/services/sync/SyncRuntime.ts',
   'src/services/sync/SyncPairingService.ts', 'src/services/sync/SyncInstallRecovery.ts',
-  'src/services/sync/PrivateNotes.ts', 'src/features/discovery-survey/services/tagifyUsage.ts',
+  'src/services/sync/PrivateNotes.ts', 'src/services/sync/PastedTermsSync.ts', 'src/features/discovery-survey/services/tagifyUsage.ts',
   'src/features/onboarding/services/promptHistory.ts', 'src/features/community/communityDevice.ts',
   'src/features/community/communityEntityCache.ts', 'src/features/community-updates/communityUpdateService.ts',
   'src/features/update-check/components/UpdateBanner.tsx',
   'src/features/product-analytics/productAnalytics.ts', 'src/features/tag-data/utils/communityPopularTags.ts',
   // Reads Spotify's search page script bundled in the app (xpui-routes-search.js), not a Spotify server.
   'src/services/SpotifyTrackSearch.ts',
+  // Community Sync's requests to Tagify's own API, with a time limit (#4001). Every caller passes a Community address.
+  'src/services/sync/SyncFetch.ts',
 ]);
 const sdk = /\b(?:PlaylistAPI|RootlistAPI|LibraryAPI|CosmosAsync|GraphQL)\b/;
 const wrappers = new Set(['spotifyRead', 'spotifyWrite']);
@@ -41,8 +43,9 @@ export function findViolations(source, filename) {
   // SyncRuntime's 12th: Community's smart playlist list (one list with Community), to Tagify's own API.
   // SyncInstallRecovery's 2nd: Community's device-authorization token, when reconnecting after a Spotify update.
   // SyncPairingService's 3rd and 4th: Community's emailed sign-in code (send, then verify) for signing in inside Tagify.
+  // PastedTermsSync's 2nd: saving remembered pasted words to Community after reading them (#2766).
   // productAnalytics' 2nd: the same PostHog batch sent with keepalive when Spotify closes (first_session_ended).
-  const fetchLimit = filename.endsWith("/SyncRuntime.ts") ? 12 : filename.endsWith("/communityDevice.ts") ? 3 : filename.endsWith("/SyncPairingService.ts") ? 4 : /\/(?:PrivateNotes|SyncInstallRecovery|productAnalytics)\.ts$/.test(filename) ? 2 : 1;
+  const fetchLimit = filename.endsWith("/SyncRuntime.ts") ? 12 : filename.endsWith("/communityDevice.ts") ? 3 : filename.endsWith("/SyncPairingService.ts") ? 4 : /\/(?:PrivateNotes|PastedTermsSync|SyncInstallRecovery|productAnalytics)\.ts$/.test(filename) ? 2 : 1;
   walk(file, node => {
     if (!ts.isCallExpression(node)) return;
     const callee = node.expression.getText(file);

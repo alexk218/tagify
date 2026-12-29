@@ -10,6 +10,7 @@ import { normalizeCamelotKey } from "@/utils/camelotKey";
 import { noteUnannouncedPageWrites } from "@/features/tag-data";
 import { withPlaylistMetadata } from "@/features/tag-data";
 import { withArtistMetadata } from "@/features/tag-data";
+import { TAG_DATA_UPDATED_EVENT } from "@/constants/windowEvents";
 
 export interface MetadataBackfillProgress {
   processed: number;
@@ -147,8 +148,8 @@ export function useMetadataBackfill({
       const detail = (event as CustomEvent<{ type?: string; origin?: string }>).detail;
       if (detail?.type === "sync" && detail.origin === "remote") void run(true);
     };
-    window.addEventListener("tagify:dataUpdated", handleRemoteData);
-    return () => window.removeEventListener("tagify:dataUpdated", handleRemoteData);
+    window.addEventListener(TAG_DATA_UPDATED_EVENT, handleRemoteData);
+    return () => window.removeEventListener(TAG_DATA_UPDATED_EVENT, handleRemoteData);
   }, [enabled, run]);
 }
 

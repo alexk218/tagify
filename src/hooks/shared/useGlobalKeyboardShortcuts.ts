@@ -1,10 +1,15 @@
 import { useEffect } from "react";
 import { ArtistData, PlaylistData, TrackData } from "@/types/tagData";
 import { isShownInThisBundle } from "@/features/tag-data/utils/tagData.events";
+import {
+  TRACK_CHANGED_EVENT,
+  PLAYLIST_CHANGED_EVENT,
+  ARTIST_CHANGED_EVENT,
+  type ArtistChangedDetail,
+  type PlaylistChangedDetail,
+  type TrackChangedDetail,
+} from "@/constants/windowEvents";
 
-const TRACK_CHANGED_EVENT = "tagify:trackChanged";
-const PLAYLIST_CHANGED_EVENT = "tagify:playlistChanged";
-const ARTIST_CHANGED_EVENT = "tagify:artistChanged";
 
 interface UseGlobalKeyboardShortcutsProps {
   onShortcutTrackUpdate?: (
@@ -48,11 +53,7 @@ export function useGlobalKeyboardShortcuts({
     if (!onShortcutTrackUpdate) return;
 
     const handleTrackChanged = (event: Event) => {
-      const customEvent = event as CustomEvent<{
-        trackUri?: string;
-        trackData?: TrackData | null;
-        shownBy?: string;
-      }>;
+      const customEvent = event as CustomEvent<Partial<TrackChangedDetail>>;
       const detail = customEvent.detail;
       // Songs this page saved itself are already shown here.
       if (isShownInThisBundle(detail)) return;
@@ -76,10 +77,7 @@ export function useGlobalKeyboardShortcuts({
     if (!onShortcutPlaylistUpdate) return;
 
     const handlePlaylistChanged = (event: Event) => {
-      const customEvent = event as CustomEvent<{
-        playlistUri?: string;
-        playlistData?: PlaylistData | null;
-      }>;
+      const customEvent = event as CustomEvent<Partial<PlaylistChangedDetail>>;
       const detail = customEvent.detail;
 
       if (
@@ -101,10 +99,7 @@ export function useGlobalKeyboardShortcuts({
     if (!onShortcutArtistUpdate) return;
 
     const handleArtistChanged = (event: Event) => {
-      const customEvent = event as CustomEvent<{
-        artistUri?: string;
-        artistData?: ArtistData | null;
-      }>;
+      const customEvent = event as CustomEvent<Partial<ArtistChangedDetail>>;
       const detail = customEvent.detail;
 
       if (

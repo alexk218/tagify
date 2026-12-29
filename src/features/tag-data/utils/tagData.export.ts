@@ -4,6 +4,7 @@ import {
   findDisplayTagName,
   TAG_DATA_SCHEMA_VERSION,
 } from "@/utils/tagTaxonomy";
+import { hasNoRatingEnergyOrTags } from "./tagData.helpers";
 
 interface TagAnalytics {
   id: string;
@@ -255,11 +256,7 @@ export function buildExportData(tagData: TagDataStructure): ExportDataResult {
   };
 
   Object.entries(tagData.tracks).forEach(([trackUri, trackDataEntry]) => {
-    if (
-      trackDataEntry.rating === 0 &&
-      trackDataEntry.energy === 0 &&
-      trackDataEntry.tagIds.length === 0
-    ) {
+    if (hasNoRatingEnergyOrTags(trackDataEntry)) {
       return;
     }
 
@@ -292,11 +289,7 @@ export function buildExportData(tagData: TagDataStructure): ExportDataResult {
   });
 
   Object.entries(tagData.playlists || {}).forEach(([playlistUri, playlistDataEntry]) => {
-    if (
-      playlistDataEntry.rating === 0 &&
-      playlistDataEntry.energy === 0 &&
-      playlistDataEntry.tagIds.length === 0
-    ) {
+    if (hasNoRatingEnergyOrTags(playlistDataEntry)) {
       return;
     }
 
@@ -324,11 +317,7 @@ export function buildExportData(tagData: TagDataStructure): ExportDataResult {
   });
 
   Object.entries(tagData.artists || {}).forEach(([artistUri, artistDataEntry]) => {
-    if (
-      artistDataEntry.rating === 0 &&
-      artistDataEntry.energy === 0 &&
-      artistDataEntry.tagIds.length === 0
-    ) {
+    if (hasNoRatingEnergyOrTags(artistDataEntry)) {
       return;
     }
 

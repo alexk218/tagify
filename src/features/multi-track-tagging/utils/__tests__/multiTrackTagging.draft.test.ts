@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
+  addTagsToTracksDraft,
   calculateBatchChanges,
   createDraftTagState,
   findCommonEnergyRatingFromDraft,
@@ -179,5 +180,20 @@ describe("multiTrackTagging draft utils", () => {
         newEnergy: 7,
       },
     ]);
+  });
+
+  it("adds a pasted list of tags to every selected track without removing any", () => {
+    const draft: DraftTagState = {
+      "spotify:track:a": { rating: 0, energy: 0, tagIds: [HOUSE_TAG] },
+      "spotify:track:b": { rating: 0, energy: 0, tagIds: [TECHNO_TAG, CHILL_TAG] },
+    };
+    const tracks = [{ uri: "spotify:track:a" }, { uri: "spotify:track:b" }];
+
+    const next = addTagsToTracksDraft(draft, tracks, [TECHNO_TAG, CHILL_TAG, CHILL_TAG]);
+
+    expect(next["spotify:track:a"].tagIds).toEqual([HOUSE_TAG, TECHNO_TAG, CHILL_TAG]);
+    expect(next["spotify:track:b"]).toBe(draft["spotify:track:b"]);
+    expect(draft["spotify:track:a"].tagIds).toEqual([HOUSE_TAG]);
+    expect(addTagsToTracksDraft(next, tracks, [CHILL_TAG])).toBe(next);
   });
 });

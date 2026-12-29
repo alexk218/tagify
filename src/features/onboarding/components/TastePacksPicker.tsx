@@ -1,19 +1,24 @@
 import React, { useState } from "react";
 import { Check } from "lucide-react";
-import type { TastePackInstallResult } from "@tagify/community-contracts";
+import { findStarterPack, type TastePackInstallResult } from "@tagify/community-contracts";
 import type { TastePackChoice } from "@/utils/tastePackTaxonomy";
 import styles from "./TastePacksPicker.module.css";
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
-/** What Spotify's notification says once packs are in the library. Pack names have commas, so three or more are counted. */
+/**
+ * What Spotify's notification says once packs are in the library. Pack names have commas, so three
+ * or more are counted. Genre packs all go to Genre & Style; starter packs each have their own
+ * category, so the message names no place when one was added.
+ */
 export function tastePacksAddedMessage(choices: readonly TastePackChoice[], results: readonly TastePackInstallResult[]): string {
   const added = results.filter((result) => result.added.length > 0);
   if (added.length === 0) return "You already have these tags.";
   const names = added.map((result) => choices.find((choice) => choice.key === result.key)?.name ?? result.key);
   const tags = added.reduce((total, result) => total + result.added.length, 0);
   const packs = names.length <= 2 ? names.join(" and ") : plural(names.length, "pack");
-  return `Added ${plural(tags, "tag")} for ${packs} to Genre & Style.`;
+  const place = added.some((result) => findStarterPack(result.key)) ? "" : " to Genre & Style";
+  return `Added ${plural(tags, "tag")} for ${packs}${place}.`;
 }
 
 export interface TastePacksPickerProps {

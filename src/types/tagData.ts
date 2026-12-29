@@ -72,6 +72,11 @@ export interface TaxonomyTag {
   accentId?: TagAccentId | null;
   /** When this tag was created on this device (ms). Absent on tags from before Tagify recorded it. */
   createdAt?: number;
+  /**
+   * Words from pasted tag lists that the person matched to this tag ("fem vox" for "female
+   * vocals"), so a later paste finds it without asking again. Private: never published.
+   */
+  pastedTerms?: string[];
   source?: {
     type: "community";
     publicTagKey: string;
@@ -233,7 +238,7 @@ export interface TagDataStructure {
     [artistUri: string]: ArtistData;
   };
   /** Present on normalized/current data; optional here for legacy callers and backups. */
-  smartPlaylists?: import("@/features/smart-playlists/model/smartPlaylist.types").SmartPlaylistCriteria[];
+  smartPlaylists?: import("@/types/smartPlaylist.types").SmartPlaylistCriteria[];
 }
 
 export interface BatchTagChanges {

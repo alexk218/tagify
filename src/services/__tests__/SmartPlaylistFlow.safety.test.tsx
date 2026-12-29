@@ -144,6 +144,9 @@ describe("smart playlist safety across storage, Community and Spotify", () => {
   it("tracks a song added in Spotify itself once it is tagged to match, without adding it again", async () => {
     const handAdded = "spotify:track:0000000000000000000002";
     const p = playlist({ smartPlaylistTrackUris: [spotifyUri] });
+    vi.spyOn(spotifyApiService, "getRecordingIdentity").mockImplementation(async (uri) => ({
+      isrc: uri === handAdded ? "QZINV2400002" : "QZINV2400001", artistIds: ["a".repeat(22)], durationMs: 200_000, name: uri === handAdded ? "Paper Lanterns" : "Velvet Harbor",
+    }));
     await seed(p, { [spotifyUri]: rated, [handAdded]: { ...rated, rating: 0 } });
     // The song was added to the playlist in Spotify, outside Tagify, so Tagify's record lacks it.
     let items = [spotifyUri, handAdded];

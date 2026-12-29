@@ -8,6 +8,7 @@ import {
 import { useLocalStorage } from "@/hooks/shared/useLocalStorage";
 import { normalizeCamelotKey, sortCamelotKeys } from "@/utils/camelotKey";
 import type { SongDetailFilterCriteria } from "@/utils/songDetails";
+import { DURABLE_STATE_RESTORED_EVENT } from "@/constants/windowEvents";
 
 const SEARCH_TERM_STORAGE_KEY = "tagify:trackSearchTerm";
 
@@ -52,8 +53,8 @@ export function useTrackListControls({
   // Restored settings bring back their own saved search; the list follows it at once.
   useEffect(() => {
     const reload = () => setListSearchTerm(window.localStorage.getItem(SEARCH_TERM_STORAGE_KEY) ?? "");
-    window.addEventListener("tagify:durableStateRestored", reload);
-    return () => window.removeEventListener("tagify:durableStateRestored", reload);
+    window.addEventListener(DURABLE_STATE_RESTORED_EVENT, reload);
+    return () => window.removeEventListener(DURABLE_STATE_RESTORED_EVENT, reload);
   }, []);
   // Counts filter and search changes; each one takes the list back to its first rows.
   const [listRestarts, setListRestarts] = useState(0);

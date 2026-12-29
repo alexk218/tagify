@@ -8,6 +8,7 @@ import { persistTagDataDiff } from "../utils/tagData.persistence";
 import { rebaseTagData, reuseUnchanged } from "../utils/tagData.rebase";
 import { isLocalPersistencePaused, registerLocalPersistenceFlusher } from "@/services/sync/SyncLocalState";
 import { indexedDBStorage } from "@/services/storage/IndexedDBStorageService";
+import { LOCAL_PERSISTENCE_EVENT } from "@/constants/windowEvents";
 
 interface ApplyPersistedSnapshotOptions {
   updateLastSaved?: boolean;
@@ -37,6 +38,7 @@ interface UseTagDataPersistenceOptions {
 const SAVE_DELAY_MS = 100;
 // A failed save keeps the edit on screen and retries until it succeeds.
 const SAVE_RETRY_DELAYS_MS = [1_000, 3_000, 10_000, 30_000];
+const retryDelay = (failures: number) => SAVE_RETRY_DELAYS_MS[Math.min(Math.max(failures, 1), SAVE_RETRY_DELAYS_MS.length) - 1];
 
 function withSavedRecords(data: TagDataStructure, changes: SavedRecordChanges): TagDataStructure {
   const next = { ...data };
@@ -68,6 +70,8 @@ export function useTagDataPersistence({
   const lastScheduledTrackStateRef = useRef(latestTagDataRef.current);
   const persistenceInFlightRef = useRef<Promise<void> | null>(null);
   const saveFailuresRef = useRef(0);
+  /** Schedules a save while the page is open; null once it has closed. */
+  const scheduleSaveRef = useRef<((delay: number) => void) | null>(null);
 
   const runAutomaticFileBackup = useCallback((_data: TagDataStructure): void => {
     // Reading and packing the whole library is costly; only do it when a
@@ -177,6 +181,7 @@ export function useTagDataPersistence({
           continue;
         }
 
+        const replacedScheduledSave = saveTimeoutRef.current !== null;
         if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
         saveTimeoutRef.current = null;
         // Undo can be clicked before React's persistence effect sees the last edit.
@@ -194,11 +199,21 @@ export function useTagDataPersistence({
           // A newer saved copy may have been shown while this save ran.
           persistedDataRef.current = rebaseTagData(base, dataToSave, persistedDataRef.current ?? base);
           setLastSaved(new Date());
+          // An edit made while this save ran still has to be saved.
+          const allSaved = !pendingSaveRef.current && latestTagDataRef.current === lastScheduledTrackStateRef.current;
+          if (allSaved && saveFailuresRef.current > 0) {
+            Spicetify.showNotification("Your latest changes are saved");
+            saveFailuresRef.current = 0;
+          }
           announcePageSave(saved);
         })();
         persistenceInFlightRef.current = persistence;
         try {
           await persistence;
+        } catch (error) {
+          // This save took the place of a scheduled one, so schedule it again: the edit still has to be saved.
+          if (replacedScheduledSave && !saveTimeoutRef.current) scheduleSaveRef.current?.(retryDelay(saveFailuresRef.current));
+          throw error;
         } finally {
           if (persistenceInFlightRef.current === persistence) persistenceInFlightRef.current = null;
         }
@@ -215,14 +230,14 @@ export function useTagDataPersistence({
   );
 
   const scheduleSave = useCallback(
-    function schedule(delay: number) {
+    (delay: number) => {
       if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
       saveTimeoutRef.current = setTimeout(() => {
         saveTimeoutRef.current = null;
         void flushPendingPersistence().then(
           () => {
-            if (saveFailuresRef.current > 0) Spicetify.showNotification("Your latest changes are saved");
-            saveFailuresRef.current = 0;
+            // Nothing is left to save, for example after an import replaced the library.
+            if (!pendingSaveRef.current) saveFailuresRef.current = 0;
           },
           (error) => {
             console.error(error);
@@ -230,12 +245,12 @@ export function useTagDataPersistence({
             if (failures === 1) {
               Spicetify.showNotification("Tagify couldn't save your latest changes yet. Keep Spotify open while it tries again.", true);
             }
-            if (!saveTimeoutRef.current) schedule(SAVE_RETRY_DELAYS_MS[Math.min(failures, SAVE_RETRY_DELAYS_MS.length) - 1]);
+            if (!saveTimeoutRef.current) scheduleSaveRef.current?.(retryDelay(failures));
           },
         );
       }, delay);
     },
-    [flushPendingPersistence, saveTimeoutRef],
+    [flushPendingPersistence, pendingSaveRef, saveTimeoutRef],
   );
 
   const debouncedPersist = useCallback(
@@ -261,12 +276,12 @@ export function useTagDataPersistence({
       if (isLocalPersistencePaused()) return;
       void flushPendingPersistence().catch((error) => {
         console.error(error);
-        scheduleSave(SAVE_RETRY_DELAYS_MS[0]);
+        scheduleSaveRef.current?.(SAVE_RETRY_DELAYS_MS[0]);
       });
     };
-    window.addEventListener("tagify:localPersistence", resume);
-    return () => window.removeEventListener("tagify:localPersistence", resume);
-  }, [flushPendingPersistence, scheduleSave]);
+    window.addEventListener(LOCAL_PERSISTENCE_EVENT, resume);
+    return () => window.removeEventListener(LOCAL_PERSISTENCE_EVENT, resume);
+  }, [flushPendingPersistence]);
 
   // Without a saved library to compare against (it couldn't be opened),
   // changes can't be saved; say so once instead of dropping them silently.
@@ -312,17 +327,28 @@ export function useTagDataPersistence({
     tagData,
   ]);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    scheduleSaveRef.current = scheduleSave;
+    return () => {
+      scheduleSaveRef.current = null;
       // Spotify can unmount the Tagify page immediately after a user saves.
       // Do not cancel the final debounced IndexedDB write on navigation.
-      void flushPendingPersistence().catch((error) => console.error(error));
-    },
-    [flushPendingPersistence],
+      // A save already running may still fail, so this last one waits for it instead of failing with it.
+      const running = persistenceInFlightRef.current;
+      void (running ? running.catch(() => undefined).then(flushPendingPersistence) : flushPendingPersistence())
+        .catch((error) => console.error(error));
+    };
+  }, [flushPendingPersistence, scheduleSave]);
+
+  /** Whether an edit on screen isn't saved yet, for example because saving is paused. */
+  const hasUnsavedEdits = useCallback(
+    (): boolean => pendingSaveRef.current !== null || latestTagDataRef.current !== lastScheduledTrackStateRef.current,
+    [latestTagDataRef, pendingSaveRef],
   );
 
   return {
     applyPersistedSnapshot,
+    hasUnsavedEdits,
     showSavedLibrary,
     showSavedRecords,
   };

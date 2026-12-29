@@ -1,5 +1,8 @@
 import { getQuickTagMatches } from "../utils/quickTag";
+import { parsePastedTagList, type PastedTermChanges } from "../utils/pastedTagList";
+import PastedTagsPanel from "./PastedTagsPanel";
 import React, { useEffect, useMemo, useRef, useState } from "react";
+// eslint-disable-next-line css-modules/no-unused-class -- the paste-a-list panel uses the paste classes
 import styles from "./TagSelector.module.css";
 import { CustomTagAccent, Tag as TagNode, TagCategory, TagSubcategory } from "@/types/tagData";
 import { useLocalStorage } from "@/hooks/shared/useLocalStorage";
@@ -55,6 +58,14 @@ interface TagSelectorProps {
   selectedTagIds?: string[];
   trackTagIds?: string[];
   onToggleTag: (tagId: string) => void;
+  /** Adds a pasted list of tags in one step. Without it, pasting a list searches as before. */
+  onAddTags?: (tagIds: string[]) => void;
+  /** Creates tags a pasted list named that the library lacks, returning their IDs. */
+  onCreateTags?: (names: string[], parentId: string) => Promise<string[]>;
+  /** Which tag each pasted term means, from the person's earlier choices (by sameTagNameKey). */
+  rememberedPastedTerms?: ReadonlyMap<string, string>;
+  /** Remembers or forgets which tag a pasted term means. */
+  onSavePastedTerms?: (changes: PastedTermChanges) => Promise<void>;
   onOpenTagManager: () => void;
   targetType?: "track" | "tracks" | "playlist" | "album" | "artist";
   isMultiTagging: boolean;
@@ -73,6 +84,10 @@ const TagSelector: React.FC<TagSelectorProps> = ({
   selectedTagIds,
   trackTagIds,
   onToggleTag,
+  onAddTags,
+  onCreateTags,
+  rememberedPastedTerms,
+  onSavePastedTerms,
   onOpenTagManager,
   targetType = "track",
   isMultiTagging = false,
@@ -124,6 +139,14 @@ const TagSelector: React.FC<TagSelectorProps> = ({
 
   const matches = useMemo(() => getQuickTagMatches(categories, searchTerm), [categories, searchTerm]);
   const exactMatches = matches.filter((tag) => tag.name.toLocaleLowerCase() === searchTerm.trim().toLocaleLowerCase());
+  // A pasted list ("dream pop, shoegaze, ethereal") shows the paste panel instead of search results,
+  // unless the whole text is the name of one of the person's tags.
+  const pastedTerms = useMemo(
+    () => (onAddTags ? parsePastedTagList(searchTerm) : null),
+    [onAddTags, searchTerm],
+  );
+  const isPastedList = pastedTerms !== null && pastedTerms.length > 0 && exactMatches.length === 0;
+  const submitPasteRef = useRef<(() => void) | null>(null);
   const enterMatch = exactMatches.length === 1 ? exactMatches[0] : exactMatches.length === 0 && matches.length === 1 ? matches[0] : null;
 
   const expandedCategories = new Set(expandedCategoryIds);
@@ -274,6 +297,11 @@ const TagSelector: React.FC<TagSelectorProps> = ({
         ? "Add tags to all selected tracks"
         : "Tag your tracks";
 
+  const pasteTargetLabel =
+    isMultiTagging || targetType === "tracks"
+      ? isLockedTrack ? "track" : "selection"
+      : targetType;
+
   const renderMatchCount = (count: number, isOpen: boolean) =>
     isSearching && !isOpen && count > 0 ? (
       <span className={styles.matchCount} title={count === 1 ? "1 matching tag" : `${count} matching tags`}>
@@ -413,15 +441,28 @@ const TagSelector: React.FC<TagSelectorProps> = ({
           <div className={styles.searchBox}>
             <input
               type="text"
-              placeholder="Search tags..."
+              placeholder={onAddTags ? "Search or paste tags..." : "Search tags..."}
               value={searchTerm}
-              aria-label="Search tags"
+              aria-label={onAddTags ? "Search tags, or paste a list of tags" : "Search tags"}
               onChange={(e) => setSearchTerm(e.target.value)}
+              onPaste={(event) => {
+                // A text box drops line breaks, which would join the last tag of one line to the
+                // first of the next. Keep them apart as commas.
+                const text = event.clipboardData.getData("text");
+                if (!onAddTags || !/[\r\n]/.test(text.trim())) return;
+                event.preventDefault();
+                const input = event.currentTarget;
+                const start = input.selectionStart ?? input.value.length;
+                const end = input.selectionEnd ?? input.value.length;
+                const pasted = text.trim().replace(/\s*[\r\n]+\s*/g, ", ");
+                setSearchTerm(input.value.slice(0, start) + pasted + input.value.slice(end));
+              }}
               onKeyDown={(event) => {
                 event.stopPropagation();
                 if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                   event.preventDefault();
-                  if (enterMatch && !isTagApplied(enterMatch.id)) onToggleTag(enterMatch.id);
+                  if (isPastedList) submitPasteRef.current?.();
+                  else if (enterMatch && !isTagApplied(enterMatch.id)) onToggleTag(enterMatch.id);
                 }
                 if (event.key === "Escape") setSearchTerm("");
               }}
@@ -448,6 +489,21 @@ const TagSelector: React.FC<TagSelectorProps> = ({
         </div>
       )}
 
+      {isPastedList && onAddTags ? (
+        <PastedTagsPanel
+          key={pastedTerms.join("\n")}
+          categories={categories}
+          terms={pastedTerms}
+          isTagApplied={isTagApplied}
+          targetLabel={pasteTargetLabel}
+          onAddTags={onAddTags}
+          onCreateTags={onCreateTags}
+          rememberedTerms={rememberedPastedTerms}
+          onSavePastedTerms={onSavePastedTerms}
+          onDone={() => setSearchTerm("")}
+          submitRef={submitPasteRef}
+        />
+      ) : (
       <div className={styles.categoryList}>
         {visibleCategories.map((category) => {
           const isCategoryExpanded = isCategoryOpen(category.id);
@@ -481,6 +537,7 @@ const TagSelector: React.FC<TagSelectorProps> = ({
           );
         })}
       </div>
+      )}
     </div>
   );
 };

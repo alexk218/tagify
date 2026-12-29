@@ -11,6 +11,7 @@ final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var analytics: InstallerAnalytics?
     var analyticsOperation: (id: String, kind: String, started: Date)?
     var analyticsStages: Set<String> = []
+    var analyticsFailureStep: String?
     var installer: TagifyInstaller?
     var recoveryNeeded = false
     var busy = false

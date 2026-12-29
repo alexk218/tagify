@@ -2,6 +2,7 @@ import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { OrchestratorResult } from "@/services/MigrationOrchestrator";
+import { needsLibraryNotice } from "../../utils/libraryNotice";
 import MigrationResultModal from "../MigrationResultModal";
 
 const technicalTerms = /IndexedDB|localStorage|migration|database|clear browser cache/i;
@@ -61,7 +62,7 @@ describe("library update messages", () => {
     render(<MigrationResultModal result={asked} onClose={onClose} onRetry={onRetry} />);
 
     expect(screen.getByText("Your library on this device is empty")).toBeVisible();
-    expect(screen.getByText("1,204")).toBeVisible();
+    expect(screen.getByText(/with 1,204 songs/)).toBeVisible();
     expect(screen.getByText(/Changes you make aren't saved until you choose/)).toBeVisible();
     expect(screen.queryByText(technicalTerms)).not.toBeInTheDocument();
 
@@ -100,9 +101,37 @@ describe("library update messages", () => {
     };
     render(<MigrationResultModal result={result} onClose={vi.fn()} />);
     expect(screen.getByText("Tagify restored an older copy of your library")).toBeVisible();
-    expect(screen.getByText("1,204")).toBeVisible();
+    expect(screen.getByText(/with 1,204 songs/)).toBeVisible();
     expect(screen.getByText(/Skip tagify-older-copy files/)).toBeVisible();
     expect(screen.getByText(/Choose Import in Tagify/)).toBeVisible();
     expect(screen.queryByText(technicalTerms)).not.toBeInTheDocument();
+  });
+
+  it("says where the backup went after a library moves, without a list of internal steps", () => {
+    const result: OrchestratorResult = {
+      success: true, dataSource: "indexedDB", isFreshInstall: false,
+      data: {} as OrchestratorResult["data"], migrationsRun: ["addTrackMetadata", "storageToIndexedDB"], trackCount: 1,
+    };
+    render(<MigrationResultModal result={result} onClose={vi.fn()} />);
+    expect(screen.getByRole("dialog", { name: "Your library is ready" })).toBeVisible();
+    expect(screen.getByText(/Your 1 song, tags and ratings are still here.*Downloads folder/)).toBeVisible();
+    expect(screen.queryByText(/metadata|optimized|updates applied/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(technicalTerms)).not.toBeInTheDocument();
+  });
+
+  it("only interrupts when there is something to know or decide", () => {
+    const opened: OrchestratorResult = {
+      success: true, dataSource: "indexedDB", isFreshInstall: false, fallbackMode: false,
+      data: {} as OrchestratorResult["data"], migrationsRun: [], trackCount: 10,
+    };
+    const upkeep = ["cleanupEmptyTracks", "cleanupInlineEditorEmptyTracks", "addTrackMetadata", "removeTrackInfoCache"];
+    expect(needsLibraryNotice(opened)).toBe(false);
+    expect(needsLibraryNotice({ ...opened, migrationsRun: upkeep })).toBe(false);
+    expect(needsLibraryNotice({ ...opened, migrationsRun: [...upkeep, "storageToIndexedDB"] })).toBe(true);
+    expect(needsLibraryNotice({ ...opened, migrationsRun: ["restoredOlderCopy"], restoredOlderCopy: true })).toBe(true);
+    expect(needsLibraryNotice({ ...opened, olderCopyNotRestored: true })).toBe(true);
+    expect(needsLibraryNotice({ ...opened, success: false, migrationsRun: upkeep })).toBe(true);
+    expect(needsLibraryNotice({ ...opened, success: false, fallbackMode: true })).toBe(true);
+    expect(needsLibraryNotice({ ...opened, isFreshInstall: true, migrationsRun: upkeep })).toBe(false);
   });
 });

@@ -11,8 +11,8 @@ function deviceName(incoming: string, previous: string | undefined, fallback: st
 /**
  * Cloud taxonomy nodes carry structure, names, and colors only. Keep the
  * device-only details of nodes that still exist after a cloud rebuild:
- * Community provenance on tags and the timestamps behind Created/Updated
- * color and collection sorting.
+ * Community provenance on tags, the pasted terms a tag remembers, and the
+ * timestamps behind Created/Updated color and collection sorting.
  */
 export function preserveLocalTaxonomyMetadata(incoming: TagTaxonomy, previous: TagTaxonomy | null | undefined): TagTaxonomy {
   const next: TagTaxonomy = {
@@ -39,7 +39,10 @@ export function preserveLocalTaxonomyMetadata(incoming: TagTaxonomy, previous: T
     const name = deviceName(tag.name, before?.name, "Untitled tag");
     const source = !tag.source && before?.source ? { source: before.source } : {};
     const created = tag.createdAt === undefined && typeof before?.createdAt === "number" ? { createdAt: before.createdAt } : {};
-    if (name !== tag.name || "source" in source || "createdAt" in created) next.tagsById[id] = { ...tag, name, ...source, ...created };
+    const pasted = !tag.pastedTerms && before?.pastedTerms?.length ? { pastedTerms: before.pastedTerms } : {};
+    if (name !== tag.name || "source" in source || "createdAt" in created || "pastedTerms" in pasted) {
+      next.tagsById[id] = { ...tag, name, ...source, ...created, ...pasted };
+    }
   }
   const collectionByColorId = new Map<string, string>();
   for (const [id, collection] of Object.entries(next.colorThemesById)) {

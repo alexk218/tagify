@@ -1,15 +1,14 @@
 import type { TrackData } from "@/types/tagData";
 import type { SavedTagDataDiff } from "./tagData.persistence";
+import {
+  TAG_DATA_UPDATED_EVENT,
+  TRACK_CHANGED_EVENT,
+  type TagDataUpdatedDetail,
+  type TagDataUpdatedEventType,
+  type TrackChangedDetail,
+} from "@/constants/windowEvents";
 
-export const TAG_DATA_UPDATED_EVENT = "tagify:dataUpdated";
-
-export type TagDataUpdatedEventType =
-  | "save"
-  | "import"
-  | "batchUpdate"
-  | "smartPlaylistSync"
-  /** Song details saved in the background, such as original release dates from Community. */
-  | "songDetails";
+export { TAG_DATA_UPDATED_EVENT, type TagDataUpdatedEventType };
 
 // The Tagify page and the background extension are separate bundles, each
 // with its own copy of this module, so this tells a bundle's own events apart.
@@ -24,7 +23,7 @@ const BUNDLE_SOURCE_ID = typeof crypto !== "undefined" && "randomUUID" in crypto
  */
 export function dispatchTagDataUpdatedEvent(type: TagDataUpdatedEventType, options: { recordsAnnounced?: boolean } = {}) {
   window.dispatchEvent(
-    new CustomEvent(TAG_DATA_UPDATED_EVENT, {
+    new CustomEvent<TagDataUpdatedDetail>(TAG_DATA_UPDATED_EVENT, {
       detail: { type, sourceId: BUNDLE_SOURCE_ID, ...(options.recordsAnnounced ? { recordsAnnounced: true } : {}) },
     }),
   );
@@ -88,7 +87,7 @@ export function announceSavedTracks(
     ...(options.shownHere ? { shownBy: BUNDLE_SOURCE_ID } : {}),
   };
   for (const [trackUri, trackData] of entries) {
-    window.dispatchEvent(new CustomEvent("tagify:trackChanged", { detail: { trackUri, trackData, timestamp: Date.now(), ...marks } }));
+    window.dispatchEvent(new CustomEvent<TrackChangedDetail>(TRACK_CHANGED_EVENT, { detail: { trackUri, trackData, timestamp: Date.now(), ...marks } }));
   }
 }
 

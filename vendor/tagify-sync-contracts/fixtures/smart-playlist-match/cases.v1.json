@@ -1,0 +1,678 @@
+{
+  "version": 1,
+  "about": "Which songs a your-tags smart playlist holds (SHARED-1). Invented data only. Same layout as @tagify/community-contracts fixtures/song-identity/cases.v1.json. `expect` records what each side does today; where the sides differ the case names a `difference`, and neither side is changed here. Not covered yet: key filters, length and released, everyone's-tags and one-person playlists, deleted tags.",
+  "runners": [
+    "contract",
+    "desktop",
+    "database"
+  ],
+  "readsServer": [
+    "website",
+    "ios",
+    "android"
+  ],
+  "holds": [
+    {
+      "id": "all-tags-present",
+      "what": "Every wanted tag of an 'all' group is on the song.",
+      "song": {
+        "tagIds": [
+          "tag_calm",
+          "tag_focus"
+        ],
+        "rating": null,
+        "energy": null,
+        "bpm": null
+      },
+      "criteria": {
+        "includeTagClauses": [
+          {
+            "tagIds": [
+              "tag_calm",
+              "tag_focus"
+            ],
+            "excludedTagIds": [],
+            "operator": "AND"
+          }
+        ],
+        "clauseConnectors": [],
+        "ratingFilters": [],
+        "energyMinFilter": null,
+        "energyMaxFilter": null,
+        "bpmMinFilter": null,
+        "bpmMaxFilter": null
+      },
+      "expect": {
+        "desktop": true,
+        "database": true,
+        "library": true
+      }
+    },
+    {
+      "id": "all-tags-one-missing",
+      "what": "One wanted tag of an 'all' group is missing.",
+      "song": {
+        "tagIds": [
+          "tag_calm"
+        ],
+        "rating": null,
+        "energy": null,
+        "bpm": null
+      },
+      "criteria": {
+        "includeTagClauses": [
+          {
+            "tagIds": [
+              "tag_calm",
+              "tag_focus"
+            ],
+            "excludedTagIds": [],
+            "operator": "AND"
+          }
+        ],
+        "clauseConnectors": [],
+        "ratingFilters": [],
+        "energyMinFilter": null,
+        "energyMaxFilter": null,
+        "bpmMinFilter": null,
+        "bpmMaxFilter": null
+      },
+      "expect": {
+        "desktop": false,
+        "database": false,
+        "library": false
+      }
+    },
+    {
+      "id": "any-tag-present",
+      "what": "One tag of an 'any' group is enough.",
+      "song": {
+        "tagIds": [
+          "tag_focus"
+        ],
+        "rating": null,
+        "energy": null,
+        "bpm": null
+      },
+      "criteria": {
+        "includeTagClauses": [
+          {
+            "tagIds": [
+              "tag_calm",
+              "tag_focus"
+            ],
+            "excludedTagIds": [],
+            "operator": "OR"
+          }
+        ],
+        "clauseConnectors": [],
+        "ratingFilters": [],
+        "energyMinFilter": null,
+        "energyMaxFilter": null,
+        "bpmMinFilter": null,
+        "bpmMaxFilter": null
+      },
+      "expect": {
+        "desktop": true,
+        "database": true,
+        "library": true
+      }
+    },
+    {
+      "id": "not-tag-in-group",
+      "what": "A 'not' tag in the group keeps the song out.",
+      "song": {
+        "tagIds": [
+          "tag_calm",
+          "tag_live"
+        ],
+        "rating": null,
+        "energy": null,
+        "bpm": null
+      },
+      "criteria": {
+        "includeTagClauses": [
+          {
+            "tagIds": [
+              "tag_calm"
+            ],
+            "excludedTagIds": [
+              "tag_live"
+            ],
+            "operator": "AND"
+          }
+        ],
+        "clauseConnectors": [],
+        "ratingFilters": [],
+        "energyMinFilter": null,
+        "energyMaxFilter": null,
+        "bpmMinFilter": null,
+        "bpmMaxFilter": null
+      },
+      "expect": {
+        "desktop": false,
+        "database": false,
+        "library": false
+      }
+    },
+    {
+      "id": "or-between-groups",
+      "what": "Two groups joined by OR: the second alone is enough.",
+      "song": {
+        "tagIds": [
+          "tag_focus"
+        ],
+        "rating": null,
+        "energy": null,
+        "bpm": null
+      },
+      "criteria": {
+        "includeTagClauses": [
+          {
+            "tagIds": [
+              "tag_calm"
+            ],
+            "excludedTagIds": [],
+            "operator": "AND"
+          },
+          {
+            "tagIds": [
+              "tag_focus"
+            ],
+            "excludedTagIds": [],
+            "operator": "AND"
+          }
+        ],
+        "clauseConnectors": [
+          "OR"
+        ],
+        "ratingFilters": [],
+        "energyMinFilter": null,
+        "energyMaxFilter": null,
+        "bpmMinFilter": null,
+        "bpmMaxFilter": null
+      },
+      "expect": {
+        "desktop": true,
+        "database": true,
+        "library": true
+      }
+    },
+    {
+      "id": "and-binds-tighter-miss",
+      "what": "A OR (B AND C): B alone is not enough.",
+      "song": {
+        "tagIds": [
+          "tag_focus"
+        ],
+        "rating": null,
+        "energy": null,
+        "bpm": null
+      },
+      "criteria": {
+        "includeTagClauses": [
+          {
+            "tagIds": [
+              "tag_calm"
+            ],
+            "excludedTagIds": [],
+            "operator": "AND"
+          },
+          {
+            "tagIds": [
+              "tag_focus"
+            ],
+            "excludedTagIds": [],
+            "operator": "AND"
+          },
+          {
+            "tagIds": [
+              "tag_night"
+            ],
+            "excludedTagIds": [],
+            "operator": "AND"
+          }
+        ],
+        "clauseConnectors": [
+          "OR",
+          "AND"
+        ],
+        "ratingFilters": [],
+        "energyMinFilter": null,
+        "energyMaxFilter": null,
+        "bpmMinFilter": null,
+        "bpmMaxFilter": null
+      },
+      "expect": {
+        "desktop": false,
+        "database": false,
+        "library": false
+      }
+    },
+    {
+      "id": "and-binds-tighter-hit",
+      "what": "A OR (B AND C): A alone is enough.",
+      "song": {
+        "tagIds": [
+          "tag_calm"
+        ],
+        "rating": null,
+        "energy": null,
+        "bpm": null
+      },
+      "criteria": {
+        "includeTagClauses": [
+          {
+            "tagIds": [
+              "tag_calm"
+            ],
+            "excludedTagIds": [],
+            "operator": "AND"
+          },
+          {
+            "tagIds": [
+              "tag_focus"
+            ],
+            "excludedTagIds": [],
+            "operator": "AND"
+          },
+          {
+            "tagIds": [
+              "tag_night"
+            ],
+            "excludedTagIds": [],
+            "operator": "AND"
+          }
+        ],
+        "clauseConnectors": [
+          "OR",
+          "AND"
+        ],
+        "ratingFilters": [],
+        "energyMinFilter": null,
+        "energyMaxFilter": null,
+        "bpmMinFilter": null,
+        "bpmMaxFilter": null
+      },
+      "expect": {
+        "desktop": true,
+        "database": true,
+        "library": true
+      }
+    },
+    {
+      "id": "stars-match",
+      "what": "The song's stars are among the chosen ones.",
+      "song": {
+        "tagIds": [
+          "tag_calm"
+        ],
+        "rating": 4,
+        "energy": null,
+        "bpm": null
+      },
+      "criteria": {
+        "includeTagClauses": [
+          {
+            "tagIds": [
+              "tag_calm"
+            ],
+            "excludedTagIds": [],
+            "operator": "AND"
+          }
+        ],
+        "clauseConnectors": [],
+        "ratingFilters": [
+          4,
+          5
+        ],
+        "energyMinFilter": null,
+        "energyMaxFilter": null,
+        "bpmMinFilter": null,
+        "bpmMaxFilter": null
+      },
+      "expect": {
+        "desktop": true,
+        "database": true,
+        "library": true
+      }
+    },
+    {
+      "id": "stars-unrated",
+      "what": "A song without stars never passes a star filter.",
+      "song": {
+        "tagIds": [
+          "tag_calm"
+        ],
+        "rating": null,
+        "energy": null,
+        "bpm": null
+      },
+      "criteria": {
+        "includeTagClauses": [
+          {
+            "tagIds": [
+              "tag_calm"
+            ],
+            "excludedTagIds": [],
+            "operator": "AND"
+          }
+        ],
+        "clauseConnectors": [],
+        "ratingFilters": [
+          4,
+          5
+        ],
+        "energyMinFilter": null,
+        "energyMaxFilter": null,
+        "bpmMinFilter": null,
+        "bpmMaxFilter": null
+      },
+      "expect": {
+        "desktop": false,
+        "database": false,
+        "library": false
+      }
+    },
+    {
+      "id": "stars-only",
+      "what": "Stars and no tag groups (Community since 2026-12-21).",
+      "song": {
+        "tagIds": [],
+        "rating": 5,
+        "energy": null,
+        "bpm": null
+      },
+      "criteria": {
+        "includeTagClauses": [],
+        "clauseConnectors": [],
+        "ratingFilters": [
+          5
+        ],
+        "energyMinFilter": null,
+        "energyMaxFilter": null,
+        "bpmMinFilter": null,
+        "bpmMaxFilter": null
+      },
+      "expect": {
+        "desktop": true,
+        "database": true,
+        "library": true
+      }
+    },
+    {
+      "id": "energy-at-least-met",
+      "what": "Energy 7 with 'at least 6'.",
+      "song": {
+        "tagIds": [
+          "tag_calm"
+        ],
+        "rating": null,
+        "energy": 7,
+        "bpm": null
+      },
+      "criteria": {
+        "includeTagClauses": [
+          {
+            "tagIds": [
+              "tag_calm"
+            ],
+            "excludedTagIds": [],
+            "operator": "AND"
+          }
+        ],
+        "clauseConnectors": [],
+        "ratingFilters": [],
+        "energyMinFilter": 6,
+        "energyMaxFilter": null,
+        "bpmMinFilter": null,
+        "bpmMaxFilter": null
+      },
+      "expect": {
+        "desktop": true,
+        "database": true,
+        "library": true
+      }
+    },
+    {
+      "id": "energy-at-least-unset",
+      "what": "No energy set with 'at least 6'.",
+      "song": {
+        "tagIds": [
+          "tag_calm"
+        ],
+        "rating": null,
+        "energy": null,
+        "bpm": null
+      },
+      "criteria": {
+        "includeTagClauses": [
+          {
+            "tagIds": [
+              "tag_calm"
+            ],
+            "excludedTagIds": [],
+            "operator": "AND"
+          }
+        ],
+        "clauseConnectors": [],
+        "ratingFilters": [],
+        "energyMinFilter": 6,
+        "energyMaxFilter": null,
+        "bpmMinFilter": null,
+        "bpmMaxFilter": null
+      },
+      "expect": {
+        "desktop": false,
+        "database": false,
+        "library": false
+      }
+    },
+    {
+      "id": "bpm-in-range",
+      "what": "BPM 120 within 90 to 130.",
+      "song": {
+        "tagIds": [
+          "tag_calm"
+        ],
+        "rating": null,
+        "energy": null,
+        "bpm": 120
+      },
+      "criteria": {
+        "includeTagClauses": [
+          {
+            "tagIds": [
+              "tag_calm"
+            ],
+            "excludedTagIds": [],
+            "operator": "AND"
+          }
+        ],
+        "clauseConnectors": [],
+        "ratingFilters": [],
+        "energyMinFilter": null,
+        "energyMaxFilter": null,
+        "bpmMinFilter": 90,
+        "bpmMaxFilter": 130
+      },
+      "expect": {
+        "desktop": true,
+        "database": false,
+        "library": false
+      },
+      "difference": "bpm-hidden-on-community"
+    },
+    {
+      "id": "bpm-unset",
+      "what": "No BPM with 'at most 130'.",
+      "song": {
+        "tagIds": [
+          "tag_calm"
+        ],
+        "rating": null,
+        "energy": null,
+        "bpm": null
+      },
+      "criteria": {
+        "includeTagClauses": [
+          {
+            "tagIds": [
+              "tag_calm"
+            ],
+            "excludedTagIds": [],
+            "operator": "AND"
+          }
+        ],
+        "clauseConnectors": [],
+        "ratingFilters": [],
+        "energyMinFilter": null,
+        "energyMaxFilter": null,
+        "bpmMinFilter": null,
+        "bpmMaxFilter": 130
+      },
+      "expect": {
+        "desktop": false,
+        "database": false,
+        "library": false
+      }
+    },
+    {
+      "id": "energy-at-most-unset",
+      "what": "No energy set with 'at most 5'.",
+      "song": {
+        "tagIds": [
+          "tag_calm"
+        ],
+        "rating": null,
+        "energy": null,
+        "bpm": null
+      },
+      "criteria": {
+        "includeTagClauses": [
+          {
+            "tagIds": [
+              "tag_calm"
+            ],
+            "excludedTagIds": [],
+            "operator": "AND"
+          }
+        ],
+        "clauseConnectors": [],
+        "ratingFilters": [],
+        "energyMinFilter": null,
+        "energyMaxFilter": 5,
+        "bpmMinFilter": null,
+        "bpmMaxFilter": null
+      },
+      "expect": {
+        "desktop": true,
+        "database": false,
+        "library": false
+      },
+      "difference": "unset-energy-at-most"
+    },
+    {
+      "id": "energy-only",
+      "what": "Energy 7 with 'at least 6' and no tag groups.",
+      "song": {
+        "tagIds": [
+          "tag_calm"
+        ],
+        "rating": null,
+        "energy": 7,
+        "bpm": null
+      },
+      "criteria": {
+        "includeTagClauses": [],
+        "clauseConnectors": [],
+        "ratingFilters": [],
+        "energyMinFilter": 6,
+        "energyMaxFilter": null,
+        "bpmMinFilter": null,
+        "bpmMaxFilter": null
+      },
+      "expect": {
+        "desktop": true,
+        "database": false,
+        "library": true
+      },
+      "difference": "no-wanted-tag",
+      "libraryDifference": "library-filters-without-wanted-tag"
+    },
+    {
+      "id": "bpm-only",
+      "what": "BPM 120 with 'at least 90' and no tag groups.",
+      "song": {
+        "tagIds": [
+          "tag_calm"
+        ],
+        "rating": null,
+        "energy": null,
+        "bpm": 120
+      },
+      "criteria": {
+        "includeTagClauses": [],
+        "clauseConnectors": [],
+        "ratingFilters": [],
+        "energyMinFilter": null,
+        "energyMaxFilter": null,
+        "bpmMinFilter": 90,
+        "bpmMaxFilter": null
+      },
+      "expect": {
+        "desktop": true,
+        "database": false,
+        "library": false
+      },
+      "difference": "no-wanted-tag"
+    },
+    {
+      "id": "not-tags-only",
+      "what": "Only a 'not' tag, which the song doesn't have.",
+      "song": {
+        "tagIds": [
+          "tag_calm"
+        ],
+        "rating": null,
+        "energy": null,
+        "bpm": null
+      },
+      "criteria": {
+        "includeTagClauses": [
+          {
+            "tagIds": [],
+            "excludedTagIds": [
+              "tag_live"
+            ],
+            "operator": "OR"
+          }
+        ],
+        "clauseConnectors": [],
+        "ratingFilters": [],
+        "energyMinFilter": null,
+        "energyMaxFilter": null,
+        "bpmMinFilter": null,
+        "bpmMaxFilter": null
+      },
+      "expect": {
+        "desktop": true,
+        "database": false,
+        "library": true
+      },
+      "difference": "no-wanted-tag",
+      "libraryDifference": "library-filters-without-wanted-tag"
+    }
+  ],
+  "differences": {
+    "no-wanted-tag": "A playlist with no wanted tag (only 'not' tags, energy or BPM): Tagify desktop holds every song that passes; Community's database returns no songs, so Community, the phones and Apple Music copies show it empty. Stars-only playlists were made to follow desktop on 2026-12-21 (migration rating_only_playlists). Not decided for the rest.",
+    "unset-energy-at-most": "A song with no energy set and 'energy at most N': desktop stores no energy as 0, so it passes; the database compares with nothing, so it doesn't. Not decided.",
+    "bpm-hidden-on-community": "On purpose: with switch hide_spotify_bpm_key on (hosted databases since migration hide_spotify_bpm_key_on), Community reads no BPM, so a BPM rule matches nothing there; desktop still reads the BPM it holds. The database runner turns the switch on, as in production.",
+    "library-filters-without-wanted-tag": "On purpose: the My library filter on Community (list_my_library_items_v6) filters with no wanted tag, while a playlist on Community needs one (supabase/tests/library_desktop_filters.sql pins both). Here My library agrees with Tagify desktop."
+  },
+  "knownFailures": {
+    "contract": {},
+    "desktop": {},
+    "database": {}
+  }
+}

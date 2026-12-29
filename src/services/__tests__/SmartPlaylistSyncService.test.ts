@@ -41,6 +41,9 @@ const mocks = vi.hoisted(() => ({
     saveSmartPlaylists: vi.fn(),
     patchTracks: vi.fn(),
     getRecordingGroupTracksStrict: vi.fn(),
+    getRecordingTracks: vi.fn(),
+    getRecordingLookup: vi.fn(),
+    rememberRecordingIdentities: vi.fn(async () => ({})),
     getSmartPlaylistSyncState: vi.fn(),
   },
 }));
@@ -198,7 +201,7 @@ describe("SmartPlaylistSyncService", () => {
     const tracks: Record<string, TrackData> = {};
     for (let i = 0; i < 50000; i++) tracks[`spotify:track:${String(i).padStart(22, "0")}`] = track({
       rating: 5, energy: 6, tagIds: ["house"], recordingGroupId: `pair-${Math.floor(i / 2)}`,
-      recordingIdentity: { isrc: "USABC2400001", artistIds: ["a".repeat(22)], durationMs: 180000, name: `song-${Math.floor(i / 2)}` },
+      recordingIdentity: { isrc: `USABC${String(Math.floor(i / 2)).padStart(7, "0")}`, artistIds: ["a".repeat(22)], durationMs: 180000, name: `song-${Math.floor(i / 2)}` },
     });
     const uris = Object.keys(tracks);
     savePlaylists([playlist({ smartPlaylistTrackUris: uris.filter((_, i) => i % 2 === 0) })]);
@@ -374,6 +377,10 @@ describe("SmartPlaylistSyncService", () => {
     mocks.indexed.getRecordingGroupTracksStrict.mockImplementation(async (groups: string[]) => {
       const { tracks } = await mocks.storage.loadAllStrict();
       return Object.fromEntries(Object.entries(tracks as Record<string, TrackData>).filter(([, data]) => groups.includes(data.recordingGroupId ?? "")));
+    });
+    mocks.indexed.getRecordingTracks.mockImplementation(async (uris: string[]) => {
+      const tracks: Record<string, TrackData> = (await mocks.storage.loadAllStrict.getMockImplementation()?.())?.tracks ?? {};
+      return Object.fromEntries(uris.flatMap((uri) => tracks[uri] ? [[uri, tracks[uri]]] : []));
     });
     mocks.indexed.getSmartPlaylistSyncState.mockImplementation(async () => ({
       tracks: (await mocks.storage.loadAllStrict.getMockImplementation()?.())?.tracks ?? {}, playlists: mocks.indexed.playlists,
@@ -1413,7 +1420,7 @@ describe("SmartPlaylistSyncService", () => {
     const count = 50_000, tracks: Record<string, TrackData> = {};
     for (let i = 0; i < count; i++) {
       tracks[`spotify:track:${String(i).padStart(22, "0")}`] = track({ rating: 5, energy: 6, tagIds: ["house"], recordingGroupId: `pair-${Math.floor(i / 2)}`,
-        recordingIdentity: { isrc: "USABC2400001", artistIds: ["a".repeat(22)], durationMs: 180000, name: `song-${Math.floor(i / 2)}` } });
+        recordingIdentity: { isrc: `USABC${String(Math.floor(i / 2)).padStart(7, "0")}`, artistIds: ["a".repeat(22)], durationMs: 180000, name: `song-${Math.floor(i / 2)}` } });
     }
     savePlaylists([playlist()]);
     mocks.storage.loadAllStrict.mockResolvedValue({ tracks });

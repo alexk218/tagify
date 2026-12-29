@@ -1,6 +1,7 @@
 import { assertPrivateNotePage, assertPrivateNoteWriteResult, isPrivateNoteUri, MAX_PRIVATE_NOTE_BATCH, MAX_PRIVATE_NOTE_LENGTH, type PrivateNoteV1 } from "@tagify/sync-contracts";
 import { indexedDBStorage } from "@/services/storage/IndexedDBStorageService";
 import { getDesktopSyncConfiguration, getTagifyDatabaseName, SYNC_OUTBOX_CHANGED_EVENT, type DesktopSyncConfiguration } from "./SyncLocalState";
+import { syncFetch } from "./SyncFetch";
 import { syncClientHeaders } from "./SyncClientHeaders";
 import { PRIVATE_NOTES_CHANGED_EVENT, type LocalPrivateNote, type PrivateNotesBackup } from "./PrivateNotes.types";
 export { PRIVATE_NOTES_CHANGED_EVENT } from "./PrivateNotes.types";
@@ -83,7 +84,7 @@ export async function syncPrivateNotes(configuration: DesktopSyncConfiguration, 
     // Community's pull reported the same note cursor: nothing new to read.
     let hasMore = options.remoteCursor !== cursor;
     while (hasMore) {
-      const response = await fetch(`${configuration.apiBaseUrl}/api/v2/sync/private-notes?deviceId=${encodeURIComponent(configuration.deviceId)}&after=${cursor}`, { headers: syncClientHeaders(configuration.accessToken) });
+      const response = await syncFetch(`${configuration.apiBaseUrl}/api/v2/sync/private-notes?deviceId=${encodeURIComponent(configuration.deviceId)}&after=${cursor}`, { headers: syncClientHeaders(configuration.accessToken) });
       if (!response.ok) throw new Error("Your note backup couldn't be read.");
       const page = await response.json(); assertPrivateNotePage(page); guard();
       if (page.hasMore && page.nextCursor <= cursor) throw new Error("Your note backup stopped before the end.");
@@ -94,7 +95,7 @@ export async function syncPrivateNotes(configuration: DesktopSyncConfiguration, 
     for (let index = 0; index < dirty.length; index += MAX_PRIVATE_NOTE_BATCH) {
       const submitted = dirty.slice(index, index + MAX_PRIVATE_NOTE_BATCH);
       guard();
-      const response = await fetch(`${configuration.apiBaseUrl}/api/v2/sync/private-notes`, {
+      const response = await syncFetch(`${configuration.apiBaseUrl}/api/v2/sync/private-notes`, {
         method: "PUT", headers: { ...syncClientHeaders(configuration.accessToken), "content-type": "application/json" },
         body: JSON.stringify({ deviceId: configuration.deviceId, edits: submitted.map(note => ({ uri: note.uri, text: note.text, expectedRevision: note.revision })) }),
       });

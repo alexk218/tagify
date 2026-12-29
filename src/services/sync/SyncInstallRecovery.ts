@@ -8,6 +8,7 @@ import {
   type DesktopSyncConfiguration,
 } from "./SyncLocalState";
 import { backoffDelayMs, retryAfterSeconds, type BackoffPolicy } from "./SyncRetryAfter";
+import { SYNC_STATUS_EVENT, type SyncStatusDetail } from "@/constants/windowEvents";
 
 const COMMUNITY_ORIGIN = "https://community.tagify.fm";
 /** Per device: which proof Community holds, and when a failed enrollment may be tried again. */
@@ -273,7 +274,7 @@ async function restoreOrEnroll(): Promise<DesktopSyncConfiguration | null> {
     setDesktopSyncConfiguration(next);
     await enrollDesktopRecovery(next);
     window.dispatchEvent(
-      new CustomEvent("tagify:syncStatus", { detail: { status: "idle" } }),
+      new CustomEvent<SyncStatusDetail>(SYNC_STATUS_EVENT, { detail: { status: "idle" } }),
     );
     return next;
   } catch {

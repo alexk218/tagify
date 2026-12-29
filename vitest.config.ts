@@ -13,7 +13,9 @@ export default defineConfig({
     maxWorkers: process.env.CI ? undefined : 2,
     minWorkers: 1,
     // Installer analytics and the landing page use node:test, run by their own test scripts.
-    exclude: [...configDefaults.exclude, "scripts/install/.build/**", "scripts/install/analytics/*.test.mjs", "landing-page/tests/**", "scripts/rym/*.test.mjs", "scripts/release/*.test.mjs", "scripts/build/*.test.mjs"],
+    exclude: [...configDefaults.exclude, "scripts/install/.build/**", "scripts/install/analytics/*.test.mjs", "landing-page/tests/**", "scripts/rym/*.test.mjs", "scripts/release/*.test.mjs", "scripts/build/*.test.mjs",
+      // Public repository only: node:test checks for its Spotify-compatibility workflow.
+      ".github/scripts/*.test.mjs"],
     environment: "jsdom",
     setupFiles: ["./src/tests/setup.ts"],
     onConsoleLog: (log) => {

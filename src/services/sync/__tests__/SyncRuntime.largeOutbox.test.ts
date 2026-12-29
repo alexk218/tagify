@@ -55,7 +55,7 @@ describe("large Community changes", () => {
     });
     database.close();
 
-    const request = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
+    const request = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({
       changes: [], projection: { complete: true }, conflictIds: [],
     }), { status: 200, headers: { "content-type": "application/json" } }));
     await (syncRuntime as unknown as { push(configuration: DesktopSyncConfiguration): Promise<void> }).push(configuration);

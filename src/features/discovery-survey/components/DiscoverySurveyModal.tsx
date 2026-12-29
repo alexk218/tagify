@@ -3,7 +3,6 @@ import { Portal } from "@/components/ui";
 import styles from "./DiscoverySurveyModal.module.css";
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faChampagneGlasses } from "@fortawesome/free-solid-svg-icons";
 import { DISCOVERY_OPTIONS } from "../discoveryOptions";
 
 interface DiscoverySurveyModalProps {
@@ -65,17 +64,12 @@ const DiscoverySurveyModal: React.FC<DiscoverySurveyModalProps> = ({
       <div className={styles.modalOverlay}>
         <div className={styles.modal}>
           <div className={styles.modalHeader}>
-            <div className={styles.titleSection}>
-              <FontAwesomeIcon icon={faChampagneGlasses} size="2x" />
-              <div>
-                <h2 className={styles.modalTitle}>
-                  One quick question
-                </h2>
-                <p className={styles.subtitle}>
-                  Optional — you can keep using Tagify without answering
-                </p>
-              </div>
-            </div>
+            <h2 className={styles.modalTitle}>
+              One quick question
+            </h2>
+            <p className={styles.subtitle}>
+              Optional — you can keep using Tagify without answering
+            </p>
           </div>
 
           <div className={styles.modalBody}>

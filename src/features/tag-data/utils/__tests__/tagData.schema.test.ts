@@ -263,6 +263,22 @@ describe("normalizeTagDataStructure", () => {
   });
 });
 
+describe("first-format files whose tags already have permanent IDs", () => {
+  it("keeps a song's tag pointing at the tag in the list", () => {
+    const uri = "spotify:track:0000000000000000000001";
+    const result = normalizeTagDataStructure({
+      categories: [{ id: "genre", name: "Genre", subcategories: [
+        { id: "night", name: "Night", tags: [{ id: "tag_dusk", name: "Dusk" }, { id: "dawn", name: "Dawn" }] },
+      ] }],
+      tracks: { [uri]: { rating: 0, energy: 0, bpm: null, tags: [
+        { categoryId: "genre", subcategoryId: "night", tagId: "tag_dusk" },
+        { categoryId: "genre", subcategoryId: "night", tagId: "dawn" },
+      ] } },
+    });
+    expect(result.tracks[uri].tagIds.map((id) => result.taxonomy.tagsById[id]?.name)).toEqual(["Dusk", "Dawn"]);
+  });
+});
+
 describe("normalizeFilterState", () => {
   it("migrates legacy AND filters into a single AND clause", () => {
     expect(

@@ -79,6 +79,14 @@ import {
   TAGIFY_GRID_TEMPLATE_PROPERTY,
   usesSpotifyGridTemplate,
 } from "./spotifyLayout";
+import {
+  TAG_DATA_UPDATED_EVENT,
+  TRACK_CHANGED_EVENT,
+  PLAYLIST_CHANGED_EVENT,
+  ARTIST_CHANGED_EVENT,
+  SMART_PLAYLISTS_UPDATED_EVENT,
+  SETTINGS_CHANGED_EVENT,
+} from "../constants/windowEvents";
 
 // Rows whose item could not be found, keyed by the row index they showed then.
 const rowUriMisses = new WeakMap();
@@ -130,8 +138,6 @@ function findUriInObject(root, maxDepth = 6) {
   const PLAYLIST_CACHE_KEY = "tagify:playlistCache";
   const PLAYLIST_SETTINGS_KEY = "tagify:playlistSettings";
   const EXTENSION_SETTINGS_KEY = "tagify:extensionSettings";
-  const SETTINGS_CHANGED_EVENT = "tagify:settingsChanged";
-  const DATA_UPDATED_EVENT = "tagify:dataUpdated";
   // A library read that takes longer than this is treated as failed and retried.
   const LIBRARY_REFRESH_TIMEOUT_MS = 60_000;
   const LIBRARY_REFRESH_RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000, 60_000];
@@ -144,16 +150,12 @@ function findUriInObject(root, maxDepth = 6) {
       }),
     ]).finally(() => clearTimeout(timer));
   };
-  const SMART_PLAYLIST_SYNC_EVENT = "tagify:trackChanged";
-  const PLAYLIST_CHANGED_EVENT = "tagify:playlistChanged";
-  const ARTIST_CHANGED_EVENT = "tagify:artistChanged";
-  const SMART_PLAYLISTS_UPDATED_EVENT = "tagify:smartPlaylistsUpdated";
   let smartPlaylistCache = [];
   void loadSmartPlaylistsFromStorage().then((playlists) => {
     smartPlaylistCache = playlists;
   });
 
-  window.addEventListener(SMART_PLAYLIST_SYNC_EVENT, batchSmartPlaylistSync((updates) => smartPlaylistSyncService.syncTracks(updates)));
+  window.addEventListener(TRACK_CHANGED_EVENT, batchSmartPlaylistSync((updates) => smartPlaylistSyncService.syncTracks(updates)));
 
   // ! SET TO TRUE TO DEBUG
   const DEBUG_MODE = false;
@@ -4337,7 +4339,7 @@ function findUriInObject(root, maxDepth = 6) {
     // Songs the Tagify page saves arrive with their saved records (shown by the
     // song listener below); Spotify's views then refresh as after a full read.
     let viewRefreshTimer = null;
-    window.addEventListener(DATA_UPDATED_EVENT, (event) => {
+    window.addEventListener(TAG_DATA_UPDATED_EVENT, (event) => {
       // Saves from this bundle are already shown from their saved records.
       if (isUnshownTagDataUpdate(event.detail)) libraryRefresh.schedule();
       else if (isOtherBundleTagDataUpdate(event.detail)) {
@@ -4349,7 +4351,7 @@ function findUriInObject(root, maxDepth = 6) {
         }, 200);
       }
     });
-    window.addEventListener(SMART_PLAYLIST_SYNC_EVENT, (event) => {
+    window.addEventListener(TRACK_CHANGED_EVENT, (event) => {
       const { trackUri, trackData } = event.detail || {};
       if (typeof trackUri !== "string" || trackData === undefined) return;
       utils.showSavedRecords({ tracks: { [trackUri]: trackData } });

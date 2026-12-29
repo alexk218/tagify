@@ -26,6 +26,18 @@ function importedPlaylist(
 }
 
 describe("prepareSmartPlaylistImport", () => {
+  it("leaves one that is already saved the same way alone, even if its Spotify playlist was renamed or is gone", () => {
+    const gone = importedPlaylist({ id: "gone", playlistId: "gone-id", playlistName: "Gone" });
+    const renamed = importedPlaylist({ id: "renamed", playlistId: "renamed-id", playlistName: "Old name" });
+    const edited = importedPlaylist({ id: "edited", playlistId: "edited-id", playlistName: "Edited" });
+    const saved = [{ ...gone, lastSyncAt: 99 }, renamed, { ...edited, isActive: false }];
+    const result = prepareSmartPlaylistImport([gone, renamed, edited], [{ playlistId: "renamed-id", playlistName: "New name" }], { keepSavedMembership: true, saved });
+
+    expect(result.playlists[0]).toEqual(gone);
+    expect(result.playlists[1]).toEqual(renamed);
+    expect(result.playlists[2]).toMatchObject({ playlistId: "", isActive: false });
+  });
+
   it("relinks a stale ID to the unique current playlist with the same name", () => {
     const result = prepareSmartPlaylistImport(
       [importedPlaylist()],

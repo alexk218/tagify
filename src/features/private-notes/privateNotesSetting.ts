@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { DURABLE_STATE_RESTORED_EVENT } from "@/constants/windowEvents";
 
 /**
  * The Settings switch for private notes. Off hides the note box and the note previews in lists;
@@ -29,11 +30,11 @@ const subscribe = (onChange: () => void) => {
   };
   window.addEventListener(CHANGED_EVENT, onChange);
   window.addEventListener("storage", onStorage);
-  window.addEventListener("tagify:durableStateRestored", onChange);
+  window.addEventListener(DURABLE_STATE_RESTORED_EVENT, onChange);
   return () => {
     window.removeEventListener(CHANGED_EVENT, onChange);
     window.removeEventListener("storage", onStorage);
-    window.removeEventListener("tagify:durableStateRestored", onChange);
+    window.removeEventListener(DURABLE_STATE_RESTORED_EVENT, onChange);
   };
 };
 

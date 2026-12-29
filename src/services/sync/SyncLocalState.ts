@@ -3,6 +3,11 @@ import type { ArtistData, PlaylistData, TagTaxonomy, TrackData } from "@/types/t
 import { normalizeCamelotKey } from "@/utils/camelotKey";
 import { withoutUntouchedTastePacks } from "@/utils/tastePackTaxonomy";
 import { isOnboardingPreviewActive, onboardingPreviewDatabaseName } from "@/features/onboarding/preview/onboardingPreview";
+import {
+  SYNC_OUTBOX_CHANGED_EVENT,
+  LOCAL_PERSISTENCE_EVENT,
+  type LocalPersistenceDetail,
+} from "@/constants/windowEvents";
 
 export const TAGIFY_DATABASE_VERSION = 13;
 export const SYNC_STORES = {
@@ -17,7 +22,7 @@ export const SYNC_STORES = {
 /** The sync-state record of how far the library history catch-up got (LibraryHistoryBackfill.ts). */
 export const HISTORY_BACKFILL_STATE_KEY = "history-backfill";
 export const STATS_BASELINE_CHANGED_EVENT = "tagify:statsBaselineChanged";
-export const SYNC_OUTBOX_CHANGED_EVENT = "tagify:syncOutboxChanged";
+export { SYNC_OUTBOX_CHANGED_EVENT };
 /** Local-file tracks have no outbox intent; this asks sync to back them up. */
 export const LOCAL_FILES_CHANGED_EVENT = "tagify:localFilesChanged";
 
@@ -35,7 +40,7 @@ function localPersistenceFlushers(): Set<() => Promise<void>> {
 
 export function setLocalPersistencePaused(paused: boolean): void {
   window.__tagifyLocalPersistencePaused = paused;
-  window.dispatchEvent(new CustomEvent("tagify:localPersistence", { detail: { paused } }));
+  window.dispatchEvent(new CustomEvent<LocalPersistenceDetail>(LOCAL_PERSISTENCE_EVENT, { detail: { paused } }));
 }
 
 export function isLocalPersistencePaused(): boolean {

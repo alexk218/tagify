@@ -3,6 +3,7 @@ import { indexedDBStorage } from "@/services/storage/IndexedDBStorageService";
 import { PRIVATE_NOTES_CHANGED_EVENT } from "@/services/sync/PrivateNotes.types";
 import { getTagifyDatabaseName } from "@/services/sync/SyncLocalState";
 import { usePrivateNotesShown } from "../privateNotesSetting";
+import { SYNC_STATUS_EVENT } from "@/constants/windowEvents";
 
 /** Read only the visible music's notes, independently of its public annotations. */
 export function usePrivateNotePreviews(uris: string[]) {
@@ -26,11 +27,11 @@ export function usePrivateNotePreviews(uris: string[]) {
       if (account !== getTagifyDatabaseName()) retry();
     };
     window.addEventListener(PRIVATE_NOTES_CHANGED_EVENT, changed);
-    window.addEventListener("tagify:syncStatus", accountChanged);
+    window.addEventListener(SYNC_STATUS_EVENT, accountChanged);
     window.addEventListener("storage", accountChanged);
     return () => {
       window.removeEventListener(PRIVATE_NOTES_CHANGED_EVENT, changed);
-      window.removeEventListener("tagify:syncStatus", accountChanged);
+      window.removeEventListener(SYNC_STATUS_EVENT, accountChanged);
       window.removeEventListener("storage", accountChanged);
     };
   }, [account, retry]);

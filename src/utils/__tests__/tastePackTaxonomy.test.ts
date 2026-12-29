@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import installCases from "@tagify/community-contracts/fixtures/taste-pack-install-cases.json";
-import { findTastePack, TASTE_PACK_HOME, TASTE_PACK_VERSIONS, TASTE_PACKS, type TastePackLibraryNode, type TastePackUpsert } from "@tagify/community-contracts";
+import { CURRENT_STARTER_TAG_VERSION } from "@tagify/sync-contracts";
+import { findStarterPack, findTastePack, STARTER_PACKS, TASTE_PACK_HOME, TASTE_PACK_VERSIONS, TASTE_PACKS, type TastePackLibraryNode, type TastePackUpsert } from "@tagify/community-contracts";
 import { buildStarterTaxonomy, KNOWN_STARTER_TAXONOMIES } from "@/constants/defaultTagData";
 import { hasCustomTaxonomy } from "@/features/tag-data/utils/tagData.schema";
 import { classifyLocalReplica } from "@/services/sync/SyncLocalState";
@@ -103,6 +104,34 @@ describe("taste packs in a Tagify library", () => {
     const added = tastePackChoices(withPacks(starter, ["metal"]));
     expect(added.find((choice) => choice.key === "metal")!.newTagCount).toBe(0);
     expect(added.find((choice) => choice.key === "rock")!.newTagCount).toBe(15);
+  });
+
+  it("offers the starter packs after the genre packs only when asked, with one tag from each folder", () => {
+    const current = buildStarterTaxonomy(CURRENT_STARTER_TAG_VERSION);
+    expect(tastePackChoices(current).map((choice) => choice.key)).toEqual(ALL_PACKS);
+    const choices = tastePackChoices(current, { starterPacks: true });
+    expect(choices.map((choice) => choice.key)).toEqual([...ALL_PACKS, ...STARTER_PACKS.map((pack) => pack.key)]);
+    const usage = choices.find((choice) => choice.key === "usage-context")!;
+    const pack = findStarterPack("usage-context")!;
+    expect(usage.name).toBe(pack.name);
+    expect(usage.sampleTags).toEqual(pack.folders.slice(0, 4).map((folder) => folder.tags[0].name));
+    expect(usage.tags).toEqual(pack.folders.flatMap((folder) => folder.tags.map((tag) => tag.name)));
+    // Starter tags already hold every starter pack.
+    for (const key of STARTER_PACKS.map((entry) => entry.key)) expect(choices.find((choice) => choice.key === key)!.newTagCount).toBe(0);
+  });
+
+  it("adds a starter pack as its own category, and a second add changes nothing", () => {
+    const genreOnly = buildStarterTaxonomy(CURRENT_STARTER_TAG_VERSION, [TASTE_PACK_HOME.id]);
+    const pack = findStarterPack("musical-elements")!;
+    const total = pack.folders.reduce((count, folder) => count + folder.tags.length, 0);
+    expect(tastePackChoices(genreOnly, { starterPacks: true }).find((choice) => choice.key === pack.key)!.newTagCount).toBe(total);
+
+    const { taxonomy, plan } = planTastePacksForTaxonomy(genreOnly, [pack.key]);
+    expect(plan.packs[0].added).toHaveLength(total);
+    const tree = buildCategoryTree(taxonomy);
+    expect(tree.map((category) => category.id)).toEqual([TASTE_PACK_HOME.id, pack.categoryId]);
+    expect(tree[1].subcategories.map((folder) => folder.name)).toEqual(pack.folders.map((folder) => folder.name));
+    expect(planTastePacksForTaxonomy(taxonomy, [pack.key]).plan.upserts).toEqual([]);
   });
 
   it("reads tags the tree can't reach, so a pack never reuses their IDs or names", () => {

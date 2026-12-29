@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import packageJson from "@/package";
-import { isUpgradedSince } from "@/features/onboarding/installedVersion";
+import { isUpgradedSince } from "@/utils/installedVersion";
 
 const SEEN_PREFIX = "tagify:new-feature-seen:";
 

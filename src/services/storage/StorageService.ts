@@ -10,7 +10,7 @@ import {
   storageMigrationService,
   MigrationResult,
 } from "./StorageMigrationService";
-import type { RebaseRecordOptions } from "@/features/tag-data/utils/tagData.rebase";
+import type { RebaseRecordOptions } from "@/utils/tagData.rebase";
 
 export type StorageInitStatus =
   | "uninitialized"

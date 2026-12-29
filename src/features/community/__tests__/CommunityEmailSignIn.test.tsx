@@ -32,6 +32,7 @@ type Reply = { status: number; body: unknown; headers?: Record<string, string> }
 let replies: { email: Reply[]; verify: Reply[] };
 let requests: { url: string; body: Record<string, string> }[];
 let codeNumber: number;
+let appleSignIn: boolean | undefined;
 
 function json({ status, body, headers }: Reply) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
@@ -61,6 +62,7 @@ describe("signing in inside Tagify", () => {
     localStorage.setItem(IN_APP_SIGN_UP_SWITCH_KEY, "on");
     vi.mocked(recordProductInteraction).mockClear();
     codeNumber = 0;
+    appleSignIn = true;
     requests = [];
     replies = { email: [], verify: [] };
     activateCurrentAccount = vi.fn().mockResolvedValue(undefined);
@@ -72,7 +74,7 @@ describe("signing in inside Tagify", () => {
       codeNumber += 1;
       const pending = {
         apiBaseUrl: API, deviceCode: `device-code-${codeNumber}`, verifier: `verifier-${codeNumber}`, userCode: `CODE-000${codeNumber}`,
-        verificationUri: `${API}/device?code=CODE-000${codeNumber}`, expiresAt: Date.now() + 600_000, interval: 600,
+        verificationUri: `${API}/device?code=CODE-000${codeNumber}`, expiresAt: Date.now() + 600_000, interval: 600, appleSignIn,
       };
       localStorage.setItem(PENDING_PAIRING_STORAGE_KEY, JSON.stringify(pending));
       return pending;
@@ -192,11 +194,19 @@ describe("signing in inside Tagify", () => {
     expect(await screen.findByLabelText("Email")).toHaveValue("alex@example.com");
   });
 
+  it.each([["off", false], ["not reported", undefined]])("hides Continue with Apple while the website's button is %s", async (_state, offered) => {
+    appleSignIn = offered;
+    renderSetup("sync");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Use my browser instead" })).toBeEnabled());
+    expect(screen.queryByRole("button", { name: "Continue with Apple" })).not.toBeInTheDocument();
+  });
+
   it.each([
     ["Continue with Apple", "Choose Continue with Apple on the page that opened"],
     ["Use my browser instead", "Enter your email on the page that opened"],
   ])("%s opens the website's page and connects when approved there", async (button, step) => {
     renderSetup("sync");
+    expect(await screen.findByRole("button", { name: button })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: button })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: button }));
 

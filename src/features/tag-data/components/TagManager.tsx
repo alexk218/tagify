@@ -38,8 +38,7 @@ import {
   TrackData,
 } from "@/types/tagData";
 import type { SmartPlaylistCriteria } from "@/features/smart-playlists";
-import { countTagFilterFormulaReferences } from "@/utils/tagFilterGroups";
-import { buildCategoryTree, collectTagIdsForParent, createEntityId } from "@/utils/tagTaxonomy";
+import { buildCategoryTree, createEntityId } from "@/utils/tagTaxonomy";
 import {
   cloneTaxonomy,
   getRelativeInsertIndex,
@@ -58,6 +57,13 @@ import {
   type TaxonomyMoveReason,
   type TaxonomyMoveResult,
 } from "@/features/tag-data/utils/tagManager.taxonomy";
+import {
+  buildCategoryDeletionMessage,
+  buildFolderDeletionMessage,
+  buildSelectedTagsDeletionMessage,
+  buildTagDeletionMessage,
+  type TagReferenceSources,
+} from "@/features/tag-data/utils/tagManager.deletionMessages";
 import { mergeTaxonomy } from "@/features/tag-data/utils/tagData.taxonomyMerge";
 import {
   getNextSelection,
@@ -93,6 +99,7 @@ import { COMMUNITY_PAGES_ORIGIN } from "@/features/community/communityLinks";
 import { addTastePacksToDraft, recordSavedTastePacks } from "@/features/tag-data/utils/tagManager.tastePacks";
 import { TastePacksPicker } from "@/features/onboarding/components/TastePacksPicker";
 import { tastePackChoices } from "@/utils/tastePackTaxonomy";
+import { isStarterPacksEnabled } from "@/features/tag-data/starterPacksSwitch";
 import { getDesktopSyncConfiguration } from "@/services/sync/SyncLocalState";
 import { syncRuntime } from "@/services/sync/SyncRuntime";
 import {
@@ -345,90 +352,6 @@ function normalizeName(value: string): string {
 
 function openCommunityTagSearch(tag: CommunityCatalogTag): void {
   window.open(buildCommunityTagSearchUrl(tag), "_blank", "noopener,noreferrer");
-}
-
-function countTrackReferences(
-  tracks: Record<string, TrackData>,
-  tagIds: string[],
-): number {
-  const targetIds = new Set(tagIds);
-  let count = 0;
-
-  Object.values(tracks).forEach((track) => {
-    track.tagIds.forEach((tagId) => {
-      if (targetIds.has(tagId)) {
-        count += 1;
-      }
-    });
-  });
-
-  return count;
-}
-
-function countEntityReferences(
-  entities: Record<string, { tagIds: string[] }>,
-  tagIds: string[],
-): number {
-  const targetIds = new Set(tagIds);
-  let count = 0;
-
-  Object.values(entities).forEach((entity) => {
-    entity.tagIds.forEach((tagId) => {
-      if (targetIds.has(tagId)) {
-        count += 1;
-      }
-    });
-  });
-
-  return count;
-}
-
-function countSavedFilterReferences(
-  activeTagFilters: string[],
-  excludedTagFilters: string[],
-  tagIds: string[],
-): number {
-  const targetIds = new Set(tagIds);
-
-  return (
-    activeTagFilters.filter((tagId) => targetIds.has(tagId)).length +
-    excludedTagFilters.filter((tagId) => targetIds.has(tagId)).length
-  );
-}
-
-function countSmartPlaylistReferences(
-  smartPlaylists: SmartPlaylistCriteria[],
-  tagIds: string[],
-): number {
-  let count = 0;
-
-  smartPlaylists.forEach((playlist) => {
-    count += countTagFilterFormulaReferences(
-      {
-        clauses: playlist.criteria.includeTagClauses,
-        connectors: playlist.criteria.clauseConnectors,
-      },
-      tagIds,
-    );
-  });
-
-  return count;
-}
-
-function formatDeletionReferenceSummary(
-  trackReferenceCount: number,
-  playlistReferenceCount: number,
-  artistReferenceCount: number,
-  filterReferenceCount: number,
-  smartPlaylistReferenceCount: number,
-): string {
-  return (
-    `${trackReferenceCount} track tag assignments, ` +
-    `${playlistReferenceCount} playlist tag assignments, ` +
-    `${artistReferenceCount} artist tag assignments, ` +
-    `${filterReferenceCount} saved filter references, and ` +
-    `${smartPlaylistReferenceCount} smart playlist criteria references`
-  );
 }
 
 function readDndData(value: unknown): SupportedDndData | null {
@@ -1504,7 +1427,7 @@ const TagManager: React.FC<TagManagerProps> = ({
   // Packs added since Tag Manager opened; counted only once Save Changes has saved them.
   const tastePacksAddedRef = useRef<TastePackInstallResult[]>([]);
   const tastePackChoicesForDraft = useMemo(
-    () => (showTastePacks ? tastePackChoices(localTaxonomy) : []),
+    () => (showTastePacks ? tastePackChoices(localTaxonomy, { starterPacks: isStarterPacksEnabled() }) : []),
     [showTastePacks, localTaxonomy],
   );
   const [isAddingCustomAccent, setIsAddingCustomAccent] = useState(false);
@@ -2403,28 +2326,23 @@ const TagManager: React.FC<TagManagerProps> = ({
     setRenameTarget(null);
   };
 
+  const tagReferenceSources: TagReferenceSources = {
+    tracks,
+    playlists,
+    artists,
+    activeTagFilters,
+    excludedTagFilters,
+    smartPlaylists,
+  };
+
   const handleRemoveCategory = (categoryId: string) => {
     const category = localTaxonomy.categoriesById[categoryId];
     if (!category) {
       return;
     }
 
-    const affectedTagIds = collectTagIdsForParent(localTaxonomy, categoryId);
-    const trackReferenceCount = countTrackReferences(tracks, affectedTagIds);
-    const playlistReferenceCount = countEntityReferences(playlists, affectedTagIds);
-    const artistReferenceCount = countEntityReferences(artists, affectedTagIds);
-    const filterReferenceCount = countSavedFilterReferences(
-      activeTagFilters,
-      excludedTagFilters,
-      affectedTagIds,
-    );
-    const smartPlaylistReferenceCount = countSmartPlaylistReferences(
-      smartPlaylists,
-      affectedTagIds,
-    );
     const confirmed = window.confirm(
-      `Delete category "${category.name}"?\n\n` +
-        `This removes ${category.subcategoryIds.length} folders, ${affectedTagIds.length} tags, and ${formatDeletionReferenceSummary(trackReferenceCount, playlistReferenceCount, artistReferenceCount, filterReferenceCount, smartPlaylistReferenceCount)}.`,
+      buildCategoryDeletionMessage(localTaxonomy, categoryId, tagReferenceSources, draftBaseRef.current),
     );
 
     if (!confirmed) {
@@ -2460,22 +2378,8 @@ const TagManager: React.FC<TagManagerProps> = ({
       return;
     }
 
-    const affectedTagIds = collectTagIdsForParent(localTaxonomy, subcategoryId);
-    const trackReferenceCount = countTrackReferences(tracks, affectedTagIds);
-    const playlistReferenceCount = countEntityReferences(playlists, affectedTagIds);
-    const artistReferenceCount = countEntityReferences(artists, affectedTagIds);
-    const filterReferenceCount = countSavedFilterReferences(
-      activeTagFilters,
-      excludedTagFilters,
-      affectedTagIds,
-    );
-    const smartPlaylistReferenceCount = countSmartPlaylistReferences(
-      smartPlaylists,
-      affectedTagIds,
-    );
     const confirmed = window.confirm(
-      `Delete folder "${subcategory.name}"?\n\n` +
-        `This removes ${affectedTagIds.length} tags and ${formatDeletionReferenceSummary(trackReferenceCount, playlistReferenceCount, artistReferenceCount, filterReferenceCount, smartPlaylistReferenceCount)}.`,
+      buildFolderDeletionMessage(localTaxonomy, subcategoryId, tagReferenceSources, draftBaseRef.current),
     );
 
     if (!confirmed) {
@@ -2517,20 +2421,8 @@ const TagManager: React.FC<TagManagerProps> = ({
       return;
     }
 
-    const trackReferenceCount = countTrackReferences(tracks, [tagId]);
-    const playlistReferenceCount = countEntityReferences(playlists, [tagId]);
-    const artistReferenceCount = countEntityReferences(artists, [tagId]);
-    const filterReferenceCount = countSavedFilterReferences(
-      activeTagFilters,
-      excludedTagFilters,
-      [tagId],
-    );
-    const smartPlaylistReferenceCount = countSmartPlaylistReferences(
-      smartPlaylists,
-      [tagId],
-    );
     const confirmed = window.confirm(
-      `Delete tag "${tag.name}"?\n\nThis removes ${formatDeletionReferenceSummary(trackReferenceCount, playlistReferenceCount, artistReferenceCount, filterReferenceCount, smartPlaylistReferenceCount)}.`,
+      buildTagDeletionMessage(localTaxonomy, tagId, tagReferenceSources),
     );
 
     if (!confirmed) {
@@ -3200,17 +3092,8 @@ const TagManager: React.FC<TagManagerProps> = ({
     if (tagIds.length === 0) {
       return;
     }
-    const tagLabel = tagIds.length === 1
-      ? `tag "${localTaxonomy.tagsById[tagIds[0]].name}"`
-      : `${tagIds.length} tags`;
     const confirmed = window.confirm(
-      `Delete ${tagLabel}?\n\nThis removes ${formatDeletionReferenceSummary(
-        countTrackReferences(tracks, tagIds),
-        countEntityReferences(playlists, tagIds),
-        countEntityReferences(artists, tagIds),
-        countSavedFilterReferences(activeTagFilters, excludedTagFilters, tagIds),
-        countSmartPlaylistReferences(smartPlaylists, tagIds),
-      )}.`,
+      buildSelectedTagsDeletionMessage(localTaxonomy, tagIds, tagReferenceSources),
     );
     if (!confirmed) {
       return;

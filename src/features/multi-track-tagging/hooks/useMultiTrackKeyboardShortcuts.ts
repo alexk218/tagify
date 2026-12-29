@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { keyboardShortcutService } from "@/services/KeyboardShortcutService";
 import { isTypingOrDialogTarget } from "@/utils/keyboardTargets";
+import { KEYBOARD_SETTINGS_CHANGED_EVENT } from "@/constants/windowEvents";
 
 interface UseMultiTrackKeyboardShortcutsOptions {
   hasUnsavedChanges: boolean;
@@ -40,11 +41,11 @@ export function useMultiTrackKeyboardShortcuts({
       }
     };
 
-    window.addEventListener("tagify:keyboardSettingsChanged", handleSettingsChange);
+    window.addEventListener(KEYBOARD_SETTINGS_CHANGED_EVENT, handleSettingsChange);
 
     return () => {
       window.removeEventListener(
-        "tagify:keyboardSettingsChanged",
+        KEYBOARD_SETTINGS_CHANGED_EVENT,
         handleSettingsChange,
       );
     };

@@ -2,12 +2,12 @@ import { SORT_OPTIONS, SORT_ORDERS } from "@/constants/trackList";
 import { TagTaxonomy } from "@/types/tagData";
 import { parseLocalFileUri } from "@/utils/LocalFileParser";
 import { normalizeCamelotKey, sortCamelotKeys } from "@/utils/camelotKey";
-import { compileTagFilterFormula } from "@/utils/tagFilterGroups";
-import { compactSongDetailFilters, filterReleaseYearOf, hasSongDetailFilters, matchesSongDetailFilters, songDurationMs } from "@/utils/songDetails";
+import { compactSongDetailFilters, filterReleaseYearOf, songDurationMs } from "@/utils/songDetails";
 import {
   buildDuplicateTagNameSet,
   buildResolvedTagLookup,
 } from "@/utils/tagTaxonomy";
+import { camelotKeyListRule, compileTrackRules } from "@/utils/trackRules";
 import {
   BuildSmartPlaylistCriteriaInputs,
   ResolvedTag,
@@ -284,29 +284,20 @@ export function filterSortedTrackEntries(
 
 function trackEntryMatcher(
   trackInfo: Record<string, TrackListTrackInfo>,
-  {
-    includeTagClauses,
-    clauseConnectors,
-    ratingFilters,
-    energyMinFilter,
-    energyMaxFilter,
-    bpmMinFilter,
-    bpmMaxFilter,
-    normalizedCamelotKeyFilters,
-    searchTerm,
-    ...songDetailFilters
-  }: TrackListFilterInputs,
+  filters: TrackListFilterInputs,
   taxonomy: TagTaxonomy | null,
 ): (entry: TrackListEntry) => boolean {
-  const resolvedIncludeTagClauses = includeTagClauses ?? [];
-  const resolvedClauseConnectors = clauseConnectors ?? [];
-  const matchesTagFormula = compileTagFilterFormula({
-    clauses: resolvedIncludeTagClauses,
-    connectors: resolvedClauseConnectors,
-  }, taxonomy);
+  const { normalizedCamelotKeyFilters, searchTerm } = filters;
+  const matchesTrackRules = compileTrackRules(
+    filters,
+    {
+      matchesCamelotKey: normalizedCamelotKeyFilters.length > 0 ? camelotKeyListRule(normalizedCamelotKeyFilters) : null,
+      filtersRatings: (ratings) => ratings.length !== 0,
+      asksEveryRule: true,
+    },
+    taxonomy,
+  );
   const searchFor = searchTerm.toLowerCase();
-  const filtersCamelotKeys = normalizedCamelotKeyFilters.length > 0;
-  const filtersSongDetails = hasSongDetailFilters(songDetailFilters);
 
   return ([uri, trackData]) => {
     const info = trackInfo[uri];
@@ -319,45 +310,10 @@ function trackEntryMatcher(
 
     const trackTagIds = getTrackTagIds(trackData);
 
-    const matchesIncludeTags =
-      resolvedIncludeTagClauses.length === 0 ||
-      matchesTagFormula(trackTagIds);
-
-    const matchesRating =
-      ratingFilters.length === 0 ||
-      (trackData.rating > 0 && ratingFilters.includes(trackData.rating));
-
-    const matchesEnergyMin =
-      energyMinFilter === null || trackData.energy >= energyMinFilter;
-    const matchesEnergyMax =
-      energyMaxFilter === null || trackData.energy <= energyMaxFilter;
-
-    const matchesBpmMin =
-      bpmMinFilter === null ||
-      (trackData.bpm !== null && trackData.bpm >= bpmMinFilter);
-    const matchesBpmMax =
-      bpmMaxFilter === null ||
-      (trackData.bpm !== null && trackData.bpm <= bpmMaxFilter);
-
-    const normalizedTrackCamelotKey = filtersCamelotKeys ? normalizeCamelotKey(trackData.camelotKey) : null;
-    const matchesCamelotKey =
-      !filtersCamelotKeys ||
-      (normalizedTrackCamelotKey !== null &&
-        normalizedCamelotKeyFilters.includes(normalizedTrackCamelotKey));
-    const matchesSongDetails = !filtersSongDetails || matchesSongDetailFilters(trackData, songDetailFilters);
+    const matchesRules = matchesTrackRules(trackData, trackTagIds);
 
     if (isLocalFile && !hasMetadata) {
-      return (
-        searchTerm === "" &&
-        matchesIncludeTags &&
-        matchesRating &&
-        matchesEnergyMin &&
-        matchesEnergyMax &&
-        matchesBpmMin &&
-        matchesBpmMax &&
-        matchesCamelotKey &&
-        matchesSongDetails
-      );
+      return searchTerm === "" && matchesRules;
     }
 
     const searchText = searchTerm === "" ? null : searchTextFor(info);
@@ -366,17 +322,7 @@ function trackEntryMatcher(
       searchText.name.includes(searchFor) ||
       searchText.artists.includes(searchFor);
 
-    return (
-      matchesSearch &&
-      matchesIncludeTags &&
-      matchesRating &&
-      matchesEnergyMin &&
-      matchesEnergyMax &&
-      matchesBpmMin &&
-      matchesBpmMax &&
-      matchesCamelotKey &&
-      matchesSongDetails
-    );
+    return matchesSearch && matchesRules;
   };
 }
 

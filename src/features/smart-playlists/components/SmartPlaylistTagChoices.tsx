@@ -8,6 +8,11 @@ import { smartPlaylistTagChoices, type TagChoice } from "../utils/smartPlaylist.
 import { loadTagChoiceData } from "../utils/smartPlaylist.tagChoiceData";
 import { isAnotherDialogOpen } from "@/utils/openDialogs";
 import styles from "./SmartPlaylistTagChoices.module.css";
+import {
+  TAG_DATA_UPDATED_EVENT,
+  SMART_PLAYLISTS_UPDATED_EVENT,
+  DURABLE_STATE_RESTORED_EVENT,
+} from "@/constants/windowEvents";
 
 export default function SmartPlaylistTagChoices({ enabled }: { enabled: boolean }) {
   const [data, setData] = useState<TagDataStructure | null>(null);
@@ -34,14 +39,14 @@ export default function SmartPlaylistTagChoices({ enabled }: { enabled: boolean 
       });
     };
     load();
-    window.addEventListener("tagify:smartPlaylistsUpdated", load);
-    window.addEventListener("tagify:durableStateRestored", load);
-    window.addEventListener("tagify:dataUpdated", load);
+    window.addEventListener(SMART_PLAYLISTS_UPDATED_EVENT, load);
+    window.addEventListener(DURABLE_STATE_RESTORED_EVENT, load);
+    window.addEventListener(TAG_DATA_UPDATED_EVENT, load);
     return () => {
       active = false;
-      window.removeEventListener("tagify:smartPlaylistsUpdated", load);
-      window.removeEventListener("tagify:durableStateRestored", load);
-      window.removeEventListener("tagify:dataUpdated", load);
+      window.removeEventListener(SMART_PLAYLISTS_UPDATED_EVENT, load);
+      window.removeEventListener(DURABLE_STATE_RESTORED_EVENT, load);
+      window.removeEventListener(TAG_DATA_UPDATED_EVENT, load);
     };
   }, [enabled]);
   const pending = (data?.smartPlaylists ?? []).flatMap((playlist) => playlist.isActive

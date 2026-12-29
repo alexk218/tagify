@@ -9,8 +9,9 @@ import { TagTaxonomy, TrackData } from "@/types/tagData";
 import { formatCondensedDate, formatTimestamp } from "@/utils/formatters";
 import { normalizeCamelotKey, sortCamelotKeys } from "@/utils/camelotKey";
 import { storageService } from "@/services/storage/StorageService";
+import { compileTrackCriteria } from "@/utils/smartPlaylist.criteria";
 import { collectMatchingTrackUris } from "../utils/smartPlaylist.syncUtils";
-import { recordingDisplayKeys } from "@/features/recording-reuse/utils/recordingLibrary";
+import { playlistSongKeys } from "@/features/recording-reuse/utils/recordingLibrary";
 import { hasConfirmedMembershipBaseline } from "../utils/smartPlaylist.storage";
 import { describeSmartPlaylistCheckFailure, formatCheckRetryWait, mostActionableCheckFailure, type SmartPlaylistCheckFailure } from "../utils/smartPlaylist.checkFailure";
 import { spotifyApiService } from "@/services/SpotifyApiService";
@@ -56,6 +57,7 @@ import {
   clearExplicitSmartPlaylistClear,
   markSmartPlaylistsExplicitlyCleared,
 } from "@/features/smart-playlists/utils/smartPlaylist.storage";
+import { TAG_DATA_UPDATED_EVENT } from "@/constants/windowEvents";
 
 const PLAYLIST_SORT_OPTIONS = {
   ALPHABETICAL: "alphabetical",
@@ -219,7 +221,7 @@ const SmartPlaylistModal: React.FC<SmartPlaylistModalProps> = ({
     void (async () => {
       await yieldToBrowser();
       if (!active) return;
-      const recordingKeys = recordingDisplayKeys(tracks, taxonomy?.tagsById && new Set(Object.keys(taxonomy.tagsById)));
+      const recordingKeys = playlistSongKeys(tracks, taxonomy?.tagsById && new Set(Object.keys(taxonomy.tagsById)));
       const counts = new Map<string, number>();
       for (const playlist of unconnected) {
         await yieldToBrowser();
@@ -353,7 +355,7 @@ const SmartPlaylistModal: React.FC<SmartPlaylistModalProps> = ({
         if (!active) return;
         // Only complete reads are reused; a failed one is read again next time.
         lastReads = reads.every((read) => read.actual) ? reads : null;
-        const recordingKeys = recordingDisplayKeys(data.tracks, data.taxonomy?.tagsById && new Set(Object.keys(data.taxonomy.tagsById)));
+        const recordingKeys = playlistSongKeys(data.tracks, data.taxonomy?.tagsById && new Set(Object.keys(data.taxonomy.tagsById)));
         const results: Array<{ id: string; count?: number; status: "synced" | "needsSync" | "unknown"; failure?: SmartPlaylistCheckFailure }> = [];
         // Compare one playlist at a time so the window stays responsive.
         for (const { playlist, actual, failure } of reads) {
@@ -366,11 +368,15 @@ const SmartPlaylistModal: React.FC<SmartPlaylistModalProps> = ({
           const actualSet = new Set(actual);
           // Sync adds local files only on the computer whose Spotify lists them, so one saved
           // elsewhere being absent here isn't a sync failure.
-          const matching = collectMatchingTrackUris(data.tracks, playlist.criteria, data.taxonomy ?? null, [], recordingKeys);
+          const matching = collectMatchingTrackUris(data.tracks, playlist.criteria, data.taxonomy ?? null, actual, recordingKeys);
           const { localElsewhere } = await addableHere(matching);
           const elsewhere = new Set(localElsewhere);
           const expected = new Set(matching.filter((uri) => !elsewhere.has(uri) || actualSet.has(uri)));
-          const matches = actual.length === expected.size && actualSet.size === actual.length && actual.every((uri) => expected.has(uri));
+          // Sync keeps every copy of a song already in the playlist, so a second one isn't out of sync.
+          const songs = new Set([...expected].map((uri) => recordingKeys.get(uri)));
+          const matchesRules = compileTrackCriteria(playlist.criteria, data.taxonomy ?? null);
+          const matches = actualSet.size === actual.length && [...expected].every((uri) => actualSet.has(uri)) &&
+            actual.every((uri) => expected.has(uri) || (!!recordingKeys.get(uri) && songs.has(recordingKeys.get(uri)) && matchesRules(data.tracks[uri])));
           results.push({ id: playlist.playlistId, count: actual.length, status: matches ? "synced" : "needsSync" });
         }
         if (active) {
@@ -401,8 +407,8 @@ const SmartPlaylistModal: React.FC<SmartPlaylistModalProps> = ({
       clearTimeout(pendingRefresh);
       pendingRefresh = setTimeout(() => { void fetchCounts(false); }, DATA_UPDATE_RECHECK_DELAY_MS);
     };
-    window.addEventListener("tagify:dataUpdated", refresh);
-    return () => { active = false; clearTimeout(recheck); clearTimeout(pendingRefresh); window.removeEventListener("tagify:dataUpdated", refresh); };
+    window.addEventListener(TAG_DATA_UPDATED_EVENT, refresh);
+    return () => { active = false; clearTimeout(recheck); clearTimeout(pendingRefresh); window.removeEventListener(TAG_DATA_UPDATED_EVENT, refresh); };
   }, [smartPlaylists]);
   const checkFailure = mostActionableCheckFailure(Object.values(checkFailures));
 

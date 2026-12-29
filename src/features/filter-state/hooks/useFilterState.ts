@@ -20,6 +20,7 @@ import {
   withoutTagInFilterFormula,
 } from "@/utils/tagFilterGroups";
 import { findDisplayTagName } from "@/utils/tagTaxonomy";
+import { DURABLE_STATE_RESTORED_EVENT } from "@/constants/windowEvents";
 
 const LEGACY_FILTER_STATE_STORAGE_KEY = "tagify:filterState";
 const FILTER_STATE_STORAGE_KEY_PREFIX = "tagify:filterState";
@@ -164,8 +165,8 @@ export function useFilterState(scope: FilterStateScope = "tracks") {
 
   useEffect(() => {
     const reload = () => setTagFilterFormula(readStoredFilterFormula(storageKey, scope));
-    window.addEventListener("tagify:durableStateRestored", reload);
-    return () => window.removeEventListener("tagify:durableStateRestored", reload);
+    window.addEventListener(DURABLE_STATE_RESTORED_EVENT, reload);
+    return () => window.removeEventListener(DURABLE_STATE_RESTORED_EVENT, reload);
   }, [scope, storageKey]);
 
   useEffect(() => {

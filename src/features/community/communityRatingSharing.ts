@@ -29,6 +29,8 @@ export interface RatingSharing {
   rated: boolean;
   /** Community's own answer to "should Tagify ask this member now?". */
   askOnDesktop: boolean;
+  /** Whether publishing tags now would show their ratings too. Missing while Community can't say. */
+  publishSharesRatings?: boolean;
 }
 
 /** Approved wording (Alex, 2026-11-11 and 2026-11-14). The question bar's title and line are his option A of 2026-11-14. */
@@ -49,7 +51,17 @@ export function parseRatingSharing(body: unknown): RatingSharing | null {
   if (!value || typeof value !== "object") return null;
   const keys = ["available", "shared", "answered", "profilePublic", "rated", "askOnDesktop"] as const;
   if (!keys.every((key) => typeof value[key] === "boolean")) return null;
-  return Object.fromEntries(keys.map((key) => [key, value[key]])) as unknown as RatingSharing;
+  const sharing = Object.fromEntries(keys.map((key) => [key, value[key]])) as unknown as RatingSharing;
+  if (typeof value.publishSharesRatings === "boolean") sharing.publishSharesRatings = value.publishSharesRatings;
+  return sharing;
+}
+
+/**
+ * Whether publishing tags leaves the member's saved rating choice alone: they answered before, or Community
+ * says publishing won't share ratings (Alex, 2026-12-25: a No stays No). Community decides when this can't tell.
+ */
+export function publishKeepsRatingChoice(sharing: RatingSharing | null): boolean {
+  return Boolean(sharing && (sharing.answered || sharing.publishSharesRatings === false));
 }
 
 /** The member's rating sharing, or null when Community can't say (offline, or the route isn't live yet). */

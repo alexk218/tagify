@@ -10,8 +10,8 @@
 }
 
 .modal {
-  background: linear-gradient(135deg, #1a1a1a 0%, #2a2525 100%);
-  border-radius: 16px;
+  background: var(--spice-card);
+  border-radius: 8px;
   width: 90%;
   max-width: 600px;
   max-height: 90vh;
@@ -20,41 +20,19 @@
   flex-direction: column;
   margin: auto;
   position: relative;
-  animation: modalSlideIn 0.3s ease-out;
-  box-shadow: 0 20px 40px rgb(0 0 0 / 40%);
-}
-
-@keyframes modalSlideIn {
-  from {
-    opacity: 0;
-    transform: translateY(-30px) scale(0.95);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
 }
 
 /* Header Styles */
 .modalHeader {
-  padding: 24px 24px 16px;
-  border-bottom: 1px solid rgb(255 255 255 / 10%);
-  background: linear-gradient(135deg, #151515 0%, #1f1f1f 100%);
-}
-
-.titleSection {
-  display: flex;
-  align-items: center;
-  gap: 16px;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--spice-button-disabled);
 }
 
 .modalTitle {
   margin: 0;
-  font-size: 24px;
+  font-size: 20px;
   font-weight: 700;
   color: var(--spice-text);
-  line-height: 1.2;
 }
 
 .subtitle {
@@ -103,25 +81,23 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 20px;
-  background: rgb(255 255 255 / 5%);
-  border: 2px solid transparent;
-  border-radius: 12px;
+  padding: 12px 16px;
+  background: rgb(0 0 0 / 20%);
+  border: 1px solid transparent;
+  border-radius: 4px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease;
   text-align: left;
-  font-size: 15px;
+  font-size: 14px;
   color: var(--spice-text);
 }
 
 .optionButton:hover {
-  background: rgb(255 255 255 / 8%);
-  border-color: rgb(255 184 77 / 25%);
+  background: rgb(255 255 255 / 10%);
 }
 
 .optionSelected {
-  background: rgb(255 184 77 / 12%) !important;
-  border-color: rgb(255 184 77) !important;
+  border-color: var(--spice-text);
 }
 
 .optionText {
@@ -141,21 +117,14 @@
 }
 
 .optionSelected .radioIndicator {
-  border-color: rgb(255 184 77);
+  border-color: var(--spice-text);
 }
 
 .radioSelected {
-  background: rgb(255 184 77);
-}
-
-@keyframes radioPopIn {
-  from {
-    transform: scale(0);
-  }
-
-  to {
-    transform: scale(1);
-  }
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--spice-text);
 }
 
 .optionContainer {
@@ -165,11 +134,7 @@
 }
 
 .inlineInputSection {
-  margin-top: 8px;
-  padding: 12px;
-  background-color: rgb(255 255 255 / 5%);
-  border-radius: 8px;
-  border-left: 3px solid rgb(255 184 77);
+  padding: 4px 0 8px;
 }
 
 .inlineLabel {
@@ -193,13 +158,13 @@
 
 .inlineInput:focus {
   outline: none;
-  border-color: rgb(255 184 77);
+  border-color: var(--spice-text);
 }
 
 /* Footer Styles */
 .modalFooter {
-  padding: 16px 24px 24px;
-  border-top: 1px solid rgb(255 255 255 / 10%);
+  padding: 16px 24px 18px;
+  border-top: 1px solid var(--spice-button-disabled);
 }
 
 .footerActions {
@@ -209,15 +174,15 @@
 }
 
 .skipButton {
-  padding: 10px 20px;
-  background: transparent;
-  border: 1px solid rgb(255 255 255 / 20%);
-  border-radius: 8px;
-  color: var(--spice-subtext);
+  background: rgb(0 0 0 / 30%);
+  color: var(--spice-text);
+  border: none;
+  border-radius: 4px;
+  padding: 10px 16px;
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease;
 }
 
 .skipButton:disabled {
@@ -226,40 +191,32 @@
 }
 
 .skipButton:hover:not(:disabled) {
-  background: rgb(255 255 255 / 5%);
-  border-color: rgb(255 255 255 / 30%);
-  color: var(--spice-text);
+  background: rgb(255 255 255 / 10%);
 }
 
 .submitButton {
-  padding: 12px 24px;
-  background: rgb(255 255 255 / 8%);
-  border: 1px solid rgb(255 255 255 / 12%);
-  border-radius: 8px;
-  color: white;
+  background: rgb(0 0 0 / 30%);
+  color: var(--spice-text);
+  border: none;
+  border-radius: 4px;
+  padding: 10px 16px;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease;
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-width: 120px;
   justify-content: center;
+  gap: 8px;
 }
 
 .submitButton:disabled {
-  background: rgb(255 255 255 / 10%);
-  color: var(--spice-subtext);
+  opacity: 0.6;
   cursor: not-allowed;
-  transform: none;
-  box-shadow: none;
 }
 
 .submitButton:hover:not(:disabled) {
-  background: rgb(255 255 255 / 12%);
-  border-color: rgb(255 255 255 / 20%);
-  transform: translateY(-1px);
+  background: rgb(255 255 255 / 10%);
 }
 
 /* Loading Spinner */
@@ -299,10 +256,6 @@
 
   .modalFooter {
     padding: 16px 20px 20px;
-  }
-
-  .titleSection {
-    gap: 12px;
   }
 
   .modalTitle {

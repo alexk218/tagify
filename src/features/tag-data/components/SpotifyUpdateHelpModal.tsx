@@ -5,7 +5,6 @@ import {
   faCheck,
   faCopy,
   faDownload,
-  faShieldHalved,
   faTimes,
   faTriangleExclamation,
 } from "@fortawesome/free-solid-svg-icons";
@@ -76,13 +75,8 @@ const SpotifyUpdateHelpModal: React.FC<SpotifyUpdateHelpModalProps> = ({
         >
           <div className={styles.header}>
             <div className={styles.titleGroup}>
-              <span className={styles.shieldIcon}>
-                <FontAwesomeIcon icon={faShieldHalved} />
-              </span>
-              <div>
-                <h2 id="spotify-update-help-title">Keep Tagify available</h2>
-                <p>Prevent Spotify updates from removing Spicetify changes.</p>
-              </div>
+              <h2 id="spotify-update-help-title">Keep Tagify available</h2>
+              <p>Prevent Spotify updates from removing Spicetify changes.</p>
             </div>
             <button
               aria-label="Close update protection help"
@@ -122,18 +116,16 @@ const SpotifyUpdateHelpModal: React.FC<SpotifyUpdateHelpModalProps> = ({
             )}
 
             {platform === "mac" && (
-              <div className={styles.commandSection}>
+              <div>
                 <div className={styles.commandHeader}>
                   <span>Or run once in Terminal</span>
-                  <span className={styles.platformBadge}>macOS</span>
+                  <span>macOS</span>
                 </div>
                 <div className={styles.commandRow}>
                   <code>{BLOCK_SPOTIFY_UPDATES_COMMAND}</code>
                   <button
                     aria-label="Copy Spotify update blocking command"
-                    className={`${styles.copyButton} ${
-                      copyState === "copied" ? styles.copyButtonSuccess : ""
-                    }`}
+                    className={styles.copyButton}
                     onClick={handleCopy}
                     type="button"
                   >

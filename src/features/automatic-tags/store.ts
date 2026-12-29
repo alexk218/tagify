@@ -1,6 +1,11 @@
 import { MAX_APP_STATE_DOCUMENT_BYTES } from "@tagify/sync-contracts";
 import { durableStateStoredByteLength, readLocalDurableAppState } from "@/services/sync/DurableAppState";
 import { normalizeRules, type AutomaticTagRule } from "./rules";
+import {
+  DURABLE_STATE_RESTORED_EVENT,
+  SETTINGS_CHANGED_EVENT,
+  SYNC_OUTBOX_CHANGED_EVENT,
+} from "@/constants/windowEvents";
 export const AUTOMATIC_TAG_RULES_KEY = "tagify:automaticTagRules";
 const EVENT = "tagify:automaticTagRulesChanged";
 let cachedRaw: string | null | undefined;
@@ -23,8 +28,8 @@ export function writeRules(rules: AutomaticTagRule[]) {
   try { localStorage.setItem(AUTOMATIC_TAG_RULES_KEY, JSON.stringify(normalized)); }
   catch { throw new Error("Your rules couldn’t be saved on this device. Please try again."); }
   window.dispatchEvent(new Event(EVENT));
-  window.dispatchEvent(new Event("tagify:settingsChanged"));
-  window.dispatchEvent(new Event("tagify:syncOutboxChanged"));
+  window.dispatchEvent(new Event(SETTINGS_CHANGED_EVENT));
+  window.dispatchEvent(new Event(SYNC_OUTBOX_CHANGED_EVENT));
 }
 export function pauseRules(ids: string[]) {
   const rules = readRules();
@@ -33,11 +38,11 @@ export function pauseRules(ids: string[]) {
 export function subscribeRules(listener: () => void) {
   const storage = (e: StorageEvent) => { if (!e.key || e.key === AUTOMATIC_TAG_RULES_KEY) listener(); };
   window.addEventListener(EVENT, listener);
-  window.addEventListener("tagify:durableStateRestored", listener);
+  window.addEventListener(DURABLE_STATE_RESTORED_EVENT, listener);
   window.addEventListener("storage", storage);
   return () => {
     window.removeEventListener(EVENT, listener);
-    window.removeEventListener("tagify:durableStateRestored", listener);
+    window.removeEventListener(DURABLE_STATE_RESTORED_EVENT, listener);
     window.removeEventListener("storage", storage);
   };
 }

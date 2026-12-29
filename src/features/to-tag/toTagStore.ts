@@ -1,6 +1,11 @@
 import { useSyncExternalStore } from "react";
 import { MAX_APP_STATE_DOCUMENT_BYTES } from "@tagify/sync-contracts";
 import { durableStateStoredByteLength, readLocalDurableAppState } from "@/services/sync/DurableAppState";
+import {
+  DURABLE_STATE_RESTORED_EVENT,
+  SETTINGS_CHANGED_EVENT,
+  SYNC_OUTBOX_CHANGED_EVENT,
+} from "@/constants/windowEvents";
 
 /**
  * The To Tag list: songs someone wants to come back to. It is kept apart
@@ -78,8 +83,8 @@ function writeToTagList(list: ToTagEntry[]): void {
     throw new Error("Your To Tag list couldn’t be saved on this device. Please try again.");
   }
   window.dispatchEvent(new Event(EVENT));
-  window.dispatchEvent(new Event("tagify:settingsChanged"));
-  window.dispatchEvent(new Event("tagify:syncOutboxChanged"));
+  window.dispatchEvent(new Event(SETTINGS_CHANGED_EVENT));
+  window.dispatchEvent(new Event(SYNC_OUTBOX_CHANGED_EVENT));
 }
 
 /** Adds songs that aren't on the list yet. Returns how many were added. */
@@ -124,11 +129,11 @@ export function fillToTagDetails(details: Record<string, ToTagSongDetails>): voi
 export function subscribeToTag(listener: () => void): () => void {
   const storage = (event: StorageEvent) => { if (!event.key || event.key === TO_TAG_KEY) listener(); };
   window.addEventListener(EVENT, listener);
-  window.addEventListener("tagify:durableStateRestored", listener);
+  window.addEventListener(DURABLE_STATE_RESTORED_EVENT, listener);
   window.addEventListener("storage", storage);
   return () => {
     window.removeEventListener(EVENT, listener);
-    window.removeEventListener("tagify:durableStateRestored", listener);
+    window.removeEventListener(DURABLE_STATE_RESTORED_EVENT, listener);
     window.removeEventListener("storage", storage);
   };
 }

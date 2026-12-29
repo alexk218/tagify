@@ -15,9 +15,7 @@
   overflow-y: auto;
   color: var(--spice-text);
   background: var(--spice-card);
-  border: 1px solid rgb(255 255 255 / 10%);
-  border-radius: 14px;
-  box-shadow: 0 24px 70px rgb(0 0 0 / 55%);
+  border-radius: 8px;
 }
 
 .header {
@@ -25,15 +23,12 @@
   gap: 16px;
   align-items: flex-start;
   justify-content: space-between;
-  padding: 20px 22px;
-  background: linear-gradient(135deg, rgb(29 185 84 / 18%), transparent 70%);
-  border-bottom: 1px solid rgb(255 255 255 / 8%);
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--spice-button-disabled);
 }
 
 .titleGroup {
-  display: flex;
-  gap: 14px;
-  align-items: center;
+  min-width: 0;
 }
 
 .titleGroup h2 {
@@ -47,23 +42,6 @@
   color: var(--spice-subtext);
   font-size: 13px;
   line-height: 1.4;
-}
-
-.shieldIcon {
-  display: grid;
-  flex: 0 0 42px;
-  width: 42px;
-  height: 42px;
-  color: #1ed760;
-  background: rgb(29 185 84 / 15%);
-  border: 1px solid rgb(29 185 84 / 30%);
-  border-radius: 12px;
-  place-items: center;
-}
-
-.shieldIcon svg {
-  width: 19px;
-  height: 19px;
 }
 
 .closeButton {
@@ -90,7 +68,7 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 22px;
+  padding: 18px 24px;
 }
 
 .explanation {
@@ -104,10 +82,6 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 14px;
-  background: rgb(29 185 84 / 8%);
-  border: 1px solid rgb(29 185 84 / 22%);
-  border-radius: 10px;
 }
 
 .installerSection p {
@@ -121,22 +95,11 @@
   gap: 8px;
   align-items: center;
   align-self: flex-start;
-  color: #1ed760;
+  color: var(--spice-text);
   font-size: 14px;
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-
-.installerLink:hover {
-  color: #5ee889;
-}
-
-.commandSection {
-  padding: 14px;
-  background: rgb(0 0 0 / 24%);
-  border: 1px solid rgb(255 255 255 / 9%);
-  border-radius: 10px;
 }
 
 .commandHeader {
@@ -148,13 +111,6 @@
   color: var(--spice-subtext);
   font-size: 12px;
   font-weight: 600;
-}
-
-.platformBadge {
-  padding: 3px 7px;
-  color: #1ed760;
-  background: rgb(29 185 84 / 12%);
-  border-radius: 999px;
 }
 
 .commandRow {
@@ -179,30 +135,24 @@
 }
 
 .copyButton {
+  background: rgb(0 0 0 / 30%);
+  color: var(--spice-text);
+  border: none;
+  border-radius: 4px;
+  padding: 9px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
   display: inline-flex;
   gap: 7px;
   align-items: center;
   justify-content: center;
   min-width: 126px;
-  padding: 9px 12px;
-  color: #fff;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  background: #1db954;
-  border: 0;
-  border-radius: 7px;
-  transition: 0.2s ease;
 }
 
 .copyButton:hover {
-  background: #1ed760;
-  transform: translateY(-1px);
-}
-
-.copyButtonSuccess {
-  color: #0d2817;
-  background: #5ee889;
+  background: rgb(255 255 255 / 10%);
 }
 
 .copyStatus {
@@ -216,11 +166,6 @@
   display: flex;
   gap: 10px;
   align-items: flex-start;
-  padding: 11px 12px;
-  color: #ffd166;
-  background: rgb(255 193 7 / 8%);
-  border: 1px solid rgb(255 193 7 / 20%);
-  border-radius: 8px;
 }
 
 .platformWarning svg {
@@ -261,9 +206,5 @@
 
   .copyButton {
     width: 100%;
-  }
-
-  .platformBadge {
-    display: none;
   }
 }

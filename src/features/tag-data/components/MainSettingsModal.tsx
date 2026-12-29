@@ -20,6 +20,12 @@ import { useOnboardingPreviewAccess } from "@/features/onboarding/preview/onboar
 import { setPrivateNotesShown, usePrivateNotesShown } from "@/features/private-notes/privateNotesSetting";
 import { setAdvancedFilters, useAdvancedFilters } from "@/features/filter-state";
 import { setToTagEnabled, useToTagEnabled } from "@/features/to-tag/toTagSetting";
+import {
+  SETTINGS_CHANGED_EVENT,
+  KEYBOARD_SETTINGS_CHANGED_EVENT,
+  type KeyboardSettingsChangedDetail,
+  type SettingsChangedDetail,
+} from "@/constants/windowEvents";
 
 interface MainSettingsModalProps {
   onClose: () => void;
@@ -175,7 +181,7 @@ const MainSettingsModal: React.FC<MainSettingsModalProps> = ({
 
     // Dispatch event to extension
     window.dispatchEvent(
-      new CustomEvent("tagify:settingsChanged", {
+      new CustomEvent<SettingsChangedDetail>(SETTINGS_CHANGED_EVENT, {
         detail: newSettings,
       }),
     );
@@ -186,7 +192,7 @@ const MainSettingsModal: React.FC<MainSettingsModalProps> = ({
 
     // Dispatch event to keyboard service
     window.dispatchEvent(
-      new CustomEvent("tagify:keyboardSettingsChanged", {
+      new CustomEvent<KeyboardSettingsChangedDetail>(KEYBOARD_SETTINGS_CHANGED_EVENT, {
         detail: { enableKeyboardShortcuts: enabled },
       }),
     );
@@ -297,6 +303,7 @@ const MainSettingsModal: React.FC<MainSettingsModalProps> = ({
                 </div>
                 <label className={styles.toggleSwitch}>
                   <input
+                    aria-label="Enable keyboard shortcuts"
                     type="checkbox"
                     checked={keyboardShortcutSettings.enabled}
                     onChange={(e) =>
@@ -472,7 +479,8 @@ const MainSettingsModal: React.FC<MainSettingsModalProps> = ({
                   </label>
                   <span className={styles.toggleDescription}>
                     Restore default categories and clear tagged tracks,
-                    albums/playlists, artists, and smart playlists
+                    albums/playlists, artists, and smart playlists. Your private
+                    notes, settings and Community details stay.
                   </span>
                 </div>
                 <button

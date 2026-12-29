@@ -6,6 +6,7 @@ import { flushLocalPersistence, getTagifyDatabaseName } from "@/services/sync/Sy
 import { buildValidTagIdSet } from "@/utils/tagTaxonomy";
 import { isTypingOrDialogTarget } from "@/utils/keyboardTargets";
 import { draftTracks, editSelectionKey, trackEditHistory, type EditMode, type TrackEditEntry } from "@/services/TrackEditHistory";
+import { TAG_DATA_UPDATED_EVENT } from "@/constants/windowEvents";
 
 export function useTrackEditHistory(mode: EditMode, uris: string[], options: {
   draft: DraftTagState | null;
@@ -23,8 +24,8 @@ export function useTrackEditHistory(mode: EditMode, uris: string[], options: {
       if ((event as CustomEvent<{ type?: string }>).detail?.type !== "import") return;
       trackEditHistory.clear(); trackEditHistory.select(mode, uris);
     };
-    window.addEventListener("tagify:dataUpdated", imported);
-    return () => window.removeEventListener("tagify:dataUpdated", imported);
+    window.addEventListener(TAG_DATA_UPDATED_EVENT, imported);
+    return () => window.removeEventListener(TAG_DATA_UPDATED_EVENT, imported);
   }, [key]);
   const restore = async (direction: "undo" | "redo") => {
     const operation = trackEditHistory.begin(direction);

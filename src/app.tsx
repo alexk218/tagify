@@ -19,6 +19,7 @@ import { noteFirstSessionSongViewed, startFirstSessionWatch } from "@/features/p
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./app.module.css";
 import "./styles/globals.css";
+import { needsLibraryNotice } from "@/features/tag-data/utils/libraryNotice";
 import packageJson from "@/package";
 import {
   DataManager,
@@ -28,6 +29,7 @@ import {
   ArtistMetadata,
   PlaylistMetadata,
   dispatchTagDataUpdatedEvent,
+  useImportUndo,
   useTagData,
 } from "@/features/tag-data";
 import { countTagUses } from "@/features/tag-data/utils/tagSelector.sorting";
@@ -59,6 +61,7 @@ import {
   isSmartPlaylistRecipeBundle,
 } from "@/features/smart-playlists/utils/smartPlaylist.recipes";
 import { indexedDBStorage } from "@/services/storage/IndexedDBStorageService";
+import { rememberedPastedTerms as rememberedPastedTermsFor, type PastedTermChanges } from "@/features/tag-data/utils/pastedTagList";
 import { flushLocalPersistence, getTagifyDatabaseName } from "@/services/sync/SyncLocalState";
 import { loadSmartPlaylistsFromStorage, clearExplicitSmartPlaylistClear } from "@/features/smart-playlists/utils/smartPlaylist.storage";
 import {
@@ -126,6 +129,7 @@ import {
   type CommunityTeaserSurface,
 } from "@/features/community/taggedByOthers/communityTeaserPreview";
 import { RewindPrompt, REWIND_URL, useRewindPrompt } from "@/features/rewind";
+import { ReturnNudge, useReturnNudge } from "@/features/return-nudge";
 import { AndroidReleaseNotice, CONNECT_FOR_PHONE_EVENT, SpotifyShareTip, openPhoneStore, recordPhoneAppStoreClicked, useAndroidReleaseNotice, useSpotifyShareTip } from "@/features/phone-app";
 import { Users } from "lucide-react";
 import { syncRuntime, type SyncStatus } from "@/services/sync/SyncRuntime";
@@ -263,6 +267,7 @@ function App() {
     retryMigration,
     storageError,
     toggleTagSingleTrack,
+    addTagsSingleTrack,
     clearTrackTags,
     setRating,
     setEnergy,
@@ -273,11 +278,13 @@ function App() {
     applyBatchTagUpdates,
     findTagName,
     addTagPlaylist,
+    addTagsPlaylist,
     toggleTagPlaylist,
     setPlaylistRating,
     setPlaylistEnergy,
     refreshPlaylistMetadata,
     addTagArtist,
+    addTagsArtist,
     toggleTagArtist,
     setArtistRating,
     setArtistEnergy,
@@ -285,11 +292,16 @@ function App() {
     replaceTaxonomy,
     exportTagData,
     importTagData,
+    prepareImport,
+    confirmImport,
+    undoLastImport,
     resetTagData,
   } = useTagData({
     onSyncTrack: syncTrackWithSmartPlaylists,
     onSyncMultipleTracks: syncMultipleTracksWithSmartPlaylists,
   });
+
+  const lastImport = useImportUndo(!isLoading && !migrationProgress);
 
   useSongDetailsFill({
     enabled: !isLoading && !migrationProgress,
@@ -382,6 +394,7 @@ function App() {
     findCommonStarRatingFromDraft,
     findCommonEnergyRatingFromDraft,
     toggleTagMultiTrackDraft,
+    addTagsMultiTrackDraft,
     toggleStarRatingDraft,
     toggleEnergyRatingDraft,
     toggleCommonTagDraft,
@@ -1280,13 +1293,7 @@ function App() {
   useEffect(() => {
     if (!orchestratorResult || isLoading) return;
 
-    // Show modal if migrations ran OR if we're in fallback mode
-    const shouldShow =
-      !orchestratorResult.isFreshInstall &&
-      (orchestratorResult.migrationsRun.length > 0 ||
-        orchestratorResult.fallbackMode);
-
-    if (shouldShow) {
+    if (needsLibraryNotice(orchestratorResult)) {
       const timer = setTimeout(() => {
         setShowMigrationModal(true);
       }, 500);
@@ -1356,6 +1363,44 @@ function App() {
       // Album details let a newly tagged track count toward its album at once.
       toggleTagSingleTrack(activeTrack.uri, tagId, activeTrackMetadata);
     }
+  };
+
+  // A pasted list of tags, added to whatever handleToggleTag would tag, in one step.
+  const handleAddTags = (tagIds: readonly string[]) => {
+    if (!tagIds.length) return;
+    if (activeView === "artists" && activeArtistUri) {
+      addTagsArtist(activeArtistUri, tagIds, activeArtistMetadata || undefined);
+    } else if (
+      (activeView === "albums" || activeView === "playlists") &&
+      activePlaylistMatchesView &&
+      activePlaylistUri
+    ) {
+      addTagsPlaylist(activePlaylistUri, tagIds, activePlaylistMetadata || undefined);
+    } else if (isMultiTagging) {
+      addTagsMultiTrackDraft(tagIds);
+    } else if (activeTrack) {
+      addTagsSingleTrack(activeTrack.uri, tagIds, activeTrackMetadata);
+    }
+  };
+
+  // Tags a pasted list named that the library doesn't have yet, made in the folder the person chose.
+  const handleCreateTags = async (names: readonly string[], parentId: string): Promise<string[]> => {
+    await flushLocalPersistence();
+    const account = getTagifyDatabaseName();
+    const created = await indexedDBStorage.createQuickTags(names, parentId, account);
+    await refreshPersistedTagData();
+    // Saved outside the page's own save: Spotify's views read the tags again.
+    dispatchTagDataUpdatedEvent("save");
+    if (account !== getTagifyDatabaseName()) throw new Error("Your account changed. Reopen your music before adding tags.");
+    return created.map((tag) => tag.id);
+  };
+
+  const rememberedPastedTerms = useMemo(() => rememberedPastedTermsFor(tagData.taxonomy.tagsById), [tagData.taxonomy.tagsById]);
+  const handleSavePastedTerms = async (changes: PastedTermChanges): Promise<void> => {
+    await flushLocalPersistence();
+    const account = getTagifyDatabaseName();
+    await indexedDBStorage.savePastedTermChanges(changes, account);
+    await refreshPersistedTagData();
   };
 
   const editingMode = !showCommunityWorkspace && !isLoading && activeView === "tracks"
@@ -1554,6 +1599,11 @@ function App() {
   const spotifyShareTip = useSpotifyShareTip({
     enabled: canShowOptionalPrompts && !showCommunityWorkspace,
   });
+  // Day-3 nudge to tag one song; off until Alex approves its wording. Waits behind the other banners.
+  const returnNudge = useReturnNudge({
+    enabled: canShowOptionalPrompts && !rewindPrompt.holdsPlace && !androidNotice.holdsPlace && !spotifyShareTip.holdsPlace && !showCommunityWorkspace,
+    taggedSongs: taggedTrackCount,
+  });
   const openRewind = () => {
     rewindPrompt.open();
     if (syncConnected) void openCommunityUrlSignedIn(REWIND_URL);
@@ -1706,6 +1756,7 @@ function App() {
           onDismiss={rewindPrompt.dismiss}
         />
       )}
+      {returnNudge.shown && <ReturnNudge onDismiss={returnNudge.dismiss} />}
       {androidNotice.shown && (
         <AndroidReleaseNotice
           connected={syncConnected}
@@ -1775,6 +1826,7 @@ function App() {
           entry={communitySetupEntry}
           sharing={communitySharing}
           tracks={tagData.tracks}
+          albumsAndArtists={tagData}
           taxonomy={tagData.taxonomy}
           onClose={() => setCommunitySetupEntry(null)}
         />
@@ -1798,6 +1850,7 @@ function App() {
           surface={shareSurface}
           sharing={communitySharing}
           tracks={tagData.tracks}
+          albumsAndArtists={tagData}
           taxonomy={tagData.taxonomy}
           waitingForLibrary={syncStatus === "merge-required"}
           onClose={() => setShareSurface(null)}
@@ -1807,6 +1860,10 @@ function App() {
       <DataManager
         onExportTagData={exportTagData}
         onImportTagData={importTagData}
+        onPrepareImport={prepareImport}
+        onConfirmImport={confirmImport}
+        onUndoImport={undoLastImport}
+        lastImport={lastImport}
         onOpenStats={toggleStats}
         statsOpen={showStats}
         onResetTagifyData={handleResetTagifyState}
@@ -1909,6 +1966,10 @@ function App() {
                     customAccentsById={tagData.taxonomy.customAccentsById}
                     selectedTagIds={trackTags}
                     onToggleTag={handleToggleTag}
+                    onAddTags={handleAddTags}
+                    onCreateTags={handleCreateTags}
+                    rememberedPastedTerms={rememberedPastedTerms}
+                    onSavePastedTerms={handleSavePastedTerms}
                     onOpenTagManager={() => setShowTagManager(true)}
                     targetType={isMultiTagging ? "tracks" : "track"}
                     isMultiTagging={isMultiTagging}
@@ -2052,6 +2113,10 @@ function App() {
                     getTagUses={getTagUses}
                     usageTarget={activePlaylistUri}
                     onToggleTag={handleToggleTag}
+                    onAddTags={handleAddTags}
+                    onCreateTags={handleCreateTags}
+                    rememberedPastedTerms={rememberedPastedTerms}
+                    onSavePastedTerms={handleSavePastedTerms}
                     onOpenTagManager={() => setShowTagManager(true)}
                     targetType={
                       activePlaylistUri.startsWith("spotify:album:")
@@ -2120,6 +2185,10 @@ function App() {
                     getTagUses={getTagUses}
                     usageTarget={activeArtistUri ?? undefined}
                     onToggleTag={handleToggleTag}
+                    onAddTags={handleAddTags}
+                    onCreateTags={handleCreateTags}
+                    rememberedPastedTerms={rememberedPastedTerms}
+                    onSavePastedTerms={handleSavePastedTerms}
                     onOpenTagManager={() => setShowTagManager(true)}
                     targetType="artist"
                     isMultiTagging={false}

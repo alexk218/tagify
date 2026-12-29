@@ -1,22 +1,22 @@
 import { normalizeReleaseDate, songDurationMs } from "@/utils/songDetails";
 import { spotifyBackgroundPolicy } from "./SpotifyBackgroundPolicy";
 import { getSpotifyRetryAfterMs } from "@/utils/spotifyRateLimit";
-import { sameSmartPlaylistRules } from "@/features/smart-playlists/utils/smartPlaylist.membership";
-import { describeSmartPlaylistCheckFailure, mostActionableCheckFailure, type SmartPlaylistCheckFailure } from "@/features/smart-playlists/utils/smartPlaylist.checkFailure";
+import { sameSmartPlaylistRules } from "@/utils/smartPlaylist.membership";
+import { describeSmartPlaylistCheckFailure, mostActionableCheckFailure, type SmartPlaylistCheckFailure } from "@/utils/smartPlaylist.checkFailure";
 import { isTagifyPlaylistAddition, readPlaylistAdditionOrigins } from "./SpotifyPlaylistWriteOrigins";
 import type { RequestOptions } from "@/utils/RateLimiter";
 import { spotifyAccountKey, throwIfSpotifyRequestStopped } from "@/services/SpotifyRequests";
-import { SmartPlaylistCriteria } from "@/features/smart-playlists/model/smartPlaylist.types";
+import { SmartPlaylistCriteria } from "@/types/smartPlaylist.types";
 import {
   showSmartPlaylistCriteriaAppliedNotifications,
   SmartPlaylistAppliedCriteriaNotification,
 } from "@/features/smart-playlists/utils/smartPlaylist.notifications";
-import { compileTrackCriteria, evaluateTrackMatchesCriteria } from "@/features/smart-playlists/utils/smartPlaylist.criteria";
+import { compileTrackCriteria, evaluateTrackMatchesCriteria } from "@/utils/smartPlaylist.criteria";
 import {
   applySmartPlaylistCriteriaToTrack,
   collectMatchingTrackUris,
   findDuplicateTrackUris,
-} from "@/features/smart-playlists/utils/smartPlaylist.syncUtils";
+} from "@/utils/smartPlaylist.syncUtils";
 import {
   hasConfirmedMembershipBaseline,
   loadSmartPlaylistsFromStorage,
@@ -29,24 +29,28 @@ import { spotifyApiService } from "@/services/SpotifyApiService";
 import { spotifyService } from "@/services/SpotifyService";
 import { indexedDBStorage } from "@/services/storage/IndexedDBStorageService";
 import { storageService } from "@/services/storage/StorageService";
-import { recordingCopyRank, recordingDisplayKeys } from "@/features/recording-reuse/utils/recordingLibrary";
+import { recordingCopyRank, recordingDisplayKeys } from "@/utils/recordingLibrary";
+import { SmartPlaylistSongCopies } from "./SmartPlaylistSongCopies";
 import {
   flushLocalPersistence,
   getTagifyDatabaseName,
   isLocalPersistencePaused,
 } from "@/services/sync/SyncLocalState";
-// SyncLocalState dispatches this whenever local saves pause or resume.
-const LOCAL_PERSISTENCE_EVENT = "tagify:localPersistence";
-import { smartPlaylistTagChoices, applyTagChoice, type TagChoice } from "@/features/smart-playlists/utils/smartPlaylist.tagChoices";
+import { smartPlaylistTagChoices, applyTagChoice, type TagChoice } from "@/utils/smartPlaylist.tagChoices";
 import { evaluateTagFilterFormula, tagFilterFormulaUsesGroups } from "@/utils/tagFilterGroups";
 import type { TagTaxonomy, TrackData } from "@/types/tagData";
+import {
+  SMART_PLAYLISTS_UPDATED_EVENT,
+  LOCAL_PERSISTENCE_EVENT,
+  type LocalPersistenceDetail,
+  type SmartPlaylistsUpdatedDetail,
+} from "@/constants/windowEvents";
 
 const RECONCILIATION_INTERVAL_MS = 5 * 60_000;
 type BackgroundSchedule = { checkedAt: number; cursor: number };
 const sharedSchedules = globalThis as typeof globalThis & { __tagifySmartPlaylistSchedulesV1?: Map<string, BackgroundSchedule> };
 const backgroundSchedules = sharedSchedules.__tagifySmartPlaylistSchedulesV1 ??= new Map<string, BackgroundSchedule>();
 const PLAYLIST_API_HOOK_MARKER = "__tagifySmartPlaylistAddHook";
-const SMART_PLAYLISTS_UPDATED_EVENT = "tagify:smartPlaylistsUpdated";
 
 interface DesktopPlaylistApi {
   add?: (...args: unknown[]) => Promise<unknown>;
@@ -202,6 +206,9 @@ export class SmartPlaylistSyncService {
   private lastFailureNoticeAt = -Infinity;
   private operationQueue: Promise<void> = Promise.resolve();
   private backgroundStarted = false;
+  private readonly songCopies = new SmartPlaylistSongCopies((uris, account) => this.enqueue(async () => {
+    if (getTagifyDatabaseName() === account) await this.syncTracksNow(await this.savedTracks(uris));
+  }));
   private reconciliationTimer: ReturnType<typeof setTimeout> | null = null;
   private backgroundTask: Promise<void> | null = null;
   /** Songs whose changes arrived while local saves were paused, replayed when they resume. */
@@ -209,7 +216,7 @@ export class SmartPlaylistSyncService {
   /** Songs that left a playlist before its membership was confirmed, by account. */
   private readonly awaitingBaseline = new Map<string, Set<string>>();
   private readonly handleLocalPersistence = (event: Event) => {
-    if ((event as CustomEvent<{ paused?: boolean }>).detail?.paused) return;
+    if ((event as CustomEvent<Partial<LocalPersistenceDetail>>).detail?.paused) return;
     window.removeEventListener(LOCAL_PERSISTENCE_EVENT, this.handleLocalPersistence);
     const deferred = this.pausedUpdates;
     this.pausedUpdates = null;
@@ -250,7 +257,7 @@ export class SmartPlaylistSyncService {
     this.assertAccount();
     if (!changed) return playlists;
     window.dispatchEvent(
-      new CustomEvent(SMART_PLAYLISTS_UPDATED_EVENT, {
+      new CustomEvent<SmartPlaylistsUpdatedDetail>(SMART_PLAYLISTS_UPDATED_EVENT, {
         detail: {
           count: playlists.length,
           playlistIds: playlists.map((playlist) => playlist.playlistId),
@@ -487,7 +494,7 @@ export class SmartPlaylistSyncService {
 
     // The processed membership and pending choices committed with the song edits.
     // A failed Spotify confirmation must never replay them over a later Undo.
-    if (savedPlaylists && processed.size) window.dispatchEvent(new CustomEvent(SMART_PLAYLISTS_UPDATED_EVENT, {
+    if (savedPlaylists && processed.size) window.dispatchEvent(new CustomEvent<SmartPlaylistsUpdatedDetail>(SMART_PLAYLISTS_UPDATED_EVENT, {
       detail: { playlists: savedPlaylists, playlistIds: savedPlaylists.map(playlist => playlist.playlistId), count: savedPlaylists.length },
     }));
 
@@ -671,7 +678,14 @@ export class SmartPlaylistSyncService {
     const pendingPlaylists = latestState.playlists;
     playlists = playlists.filter(playlist => sameSmartPlaylistRules(playlist,
       pendingPlaylists.find(item => item.playlistId === playlist.playlistId)));
-    const libraryRecordingKeys = recordingDisplayKeys(allTagData.tracks, allTagData.taxonomy?.tagsById && new Set(Object.keys(allTagData.taxonomy.tagsById)));
+    const { keys: libraryRecordingKeys, waiting } = await this.songCopies.check(allTagData.tracks, playlists.flatMap((playlist) => {
+      if (!successfullyFetched.has(playlist.playlistId)) return [];
+      const members = new Set(membershipByPlaylistId.get(playlist.playlistId) ?? []);
+      const matches = compileTrackCriteria(playlist.criteria, taxonomy ?? null);
+      const matching = Object.keys(allTagData.tracks).filter((uri) => matches(allTagData.tracks[uri]));
+      return [{ members: matching.filter((uri) => members.has(uri)), additions: matching.filter((uri) => !members.has(uri)) }];
+    }), taxonomy?.tagsById && new Set(Object.keys(taxonomy.tagsById)));
+    this.assertAccount();
     for (const playlist of playlists) {
       if (!successfullyFetched.has(playlist.playlistId)) {
         continue;
@@ -692,7 +706,7 @@ export class SmartPlaylistSyncService {
       const pending = new Set(pendingPlaylists.find(item => item.playlistId === playlist.playlistId)?.pendingTagChoices ?? []);
       const removals = hasConfirmedMembershipBaseline(playlist) ? currentMembership.filter(uri =>
         !pending.has(uri) && !deferredInbound.has(uri) && (!allTagData.tracks[uri] || !matchesCriteria(allTagData.tracks[uri]))) : [];
-      const additions = matchingTrackUris.filter(uri => !currentMembers.has(uri));
+      const additions = matchingTrackUris.filter(uri => !currentMembers.has(uri) && !waiting.has(uri));
       if (!removals.length && !additions.length) continue;
       writtenPlaylistIds.add(playlist.playlistId);
       this.assertAccount();
@@ -964,6 +978,15 @@ export class SmartPlaylistSyncService {
         uniqueTrackUris(playlist.smartPlaylistTrackUris ?? []),
       ]),
     );
+    const taxonomy = await taxonomyForPlaylists(playlists);
+    const changedTracks = Object.entries(trackUpdates).flatMap(([uri, data]) => data ? [[uri, data] as const] : []);
+    const joining = playlists.flatMap((playlist) => {
+      const members = membershipByPlaylistId.get(playlist.playlistId) ?? [];
+      const current = new Set(members);
+      const matches = compileTrackCriteria(playlist.criteria, taxonomy);
+      const additions = changedTracks.filter(([uri, data]) => !current.has(uri) && matches(data)).map(([uri]) => uri);
+      return additions.length ? [{ members, additions, matches }] : [];
+    });
     const groups = [...new Set(Object.values(trackUpdates).flatMap(data => data?.recordingGroupId ? [data.recordingGroupId] : []))];
     // Linked copies count as one song only when their visible tagging matches, so read the tag
     // list once with them: a tag left over on one copy then doesn't add the song twice.
@@ -977,9 +1000,24 @@ export class SmartPlaylistSyncService {
       recordingTracks = await indexedDBStorage.getRecordingGroupTracksStrict(groups, getTagifyDatabaseName());
       tagsById = (await storageService.getTaxonomy())?.tagsById;
     }
+    // A copy can also be in the playlist before Tagify has linked it to this one.
+    // Reading the playlist's songs is only needed for an addition no linked copy already answers.
+    const linkedKeys = recordingDisplayKeys({ ...recordingTracks, ...Object.fromEntries(changedTracks) }, tagsById && new Set(Object.keys(tagsById)));
+    const joinedMembers = uniqueTrackUris(joining.flatMap(({ members, additions, matches }) => {
+      const present = new Set(members.flatMap((uri) => {
+        const key = linkedKeys.get(uri), saved = uri in trackUpdates ? trackUpdates[uri] : recordingTracks[uri];
+        return key && saved && matches(saved) ? [key] : [];
+      }));
+      return additions.every((uri) => present.has(linkedKeys.get(uri) ?? "")) ? [] : members;
+    }));
+    if (joinedMembers.length) recordingTracks = { ...await indexedDBStorage.getRecordingTracks(joinedMembers, getTagifyDatabaseName()), ...recordingTracks };
+    if (joining.length && !tagsById) tagsById = (await storageService.getTaxonomy())?.tagsById;
     this.assertAccount();
     Object.entries(trackUpdates).forEach(([uri, data]) => { if (data) recordingTracks[uri] = data; else delete recordingTracks[uri]; });
-    const recordingKeys = recordingDisplayKeys(recordingTracks, tagsById && new Set(Object.keys(tagsById)));
+    const { keys: recordingKeys, waiting } = await this.songCopies.check(recordingTracks, joining.map(({ members, additions, matches }) => ({
+      additions, members: members.filter((uri) => recordingTracks[uri] && matches(recordingTracks[uri])),
+    })), tagsById && new Set(Object.keys(tagsById)));
+    this.assertAccount();
     // When several copies of one song change together, add the copy the person tagged.
     const updates = Object.entries(trackUpdates).sort(([, a], [, b]) => recordingCopyRank(a) - recordingCopyRank(b));
     const addedByPlaylistId = new Map<string, Set<string>>();
@@ -988,7 +1026,6 @@ export class SmartPlaylistSyncService {
       changes.set(playlistId, (changes.get(playlistId) ?? new Set()).add(trackUri));
     };
     let playlistUpdateFailed = false;
-    const taxonomy = await taxonomyForPlaylists(playlists);
 
     for (const playlist of playlists) {
       const membership = new Set(membershipByPlaylistId.get(playlist.playlistId) ?? []);
@@ -1014,6 +1051,7 @@ export class SmartPlaylistSyncService {
         if (!matches) continue;
         const recording = recordingKeys.get(trackUri);
         if (recording && matchingRecordings.has(recording)) continue;
+        if (waiting.has(trackUri)) continue;
         additions.push(trackUri);
         membership.add(trackUri);
         if (recording) matchingRecordings.add(recording);

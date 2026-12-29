@@ -1,6 +1,6 @@
 {
   "name": "tagify-secret",
-  "version": "3.4.3",
+  "version": "3.4.4",
   "private": true,
   "exports": {
     "./components/ui": "./src/components/ui/index.ts",
@@ -36,7 +36,7 @@
     "@fortawesome/react-fontawesome": "^0.2.2",
     "lucide-react": "^0.542.0",
     "prop-types": "^15.8.1",
-    "protobufjs": "^8.7.2",
+    "protobufjs": "^8.8.1",
     "react-rating-stars-component": "^2.2.0"
   },
   "devDependencies": {
@@ -47,7 +47,6 @@
     "@types/node": "^24.2.1",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
-    "@vitejs/plugin-react": "^5.0.0",
     "@vitest/coverage-v8": "^1.0.0",
     "@vitest/ui": "^1.6.1",
     "eslint": "^9.26.0",
@@ -55,7 +54,6 @@
     "eslint-plugin-react": "^7.37.5",
     "fake-indexeddb": "^6.2.5",
     "globals": "^16.1.0",
-    "happy-dom": "^12.10.3",
     "jsdom": "^26.1.0",
     "parse-node-version": "^1.0.1",
     "spicetify-creator": "^1.0.17",

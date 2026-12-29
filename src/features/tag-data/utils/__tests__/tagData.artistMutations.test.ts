@@ -2,14 +2,9 @@
 import { describe, expect, it } from "vitest";
 import { ArtistData, TagDataStructure } from "@/types/tagData";
 import { createEmptyTaxonomy, TAG_DATA_SCHEMA_VERSION } from "@/utils/tagTaxonomy";
-import {
-  commitArtistMutation,
-  createInitialArtistData,
-  withArtistEnergy,
-  withArtistMetadata,
-  withArtistRating,
-  withToggledArtistTag,
-} from "../tagData.artistMutations";
+import { commitEntityMutation, withEntityEnergy, withEntityRating, withToggledEntityTag } from "../tagData.entityMutations";
+import { isArtistEmpty } from "../tagData.helpers";
+import { createInitialArtistData, withArtistMetadata } from "../tagData.artistMutations";
 
 describe("tagData.artistMutations", () => {
   it("creates initial artist data with cached metadata", () => {
@@ -42,8 +37,8 @@ describe("tagData.artistMutations", () => {
       dateModified: 1,
       name: "Artist",
     };
-    const withTag = withToggledArtistTag(artist, "tag_house", 2);
-    const withoutTag = withToggledArtistTag(withTag, "tag_house", 3);
+    const withTag = withToggledEntityTag(artist, "tag_house", 2);
+    const withoutTag = withToggledEntityTag(withTag, "tag_house", 3);
     const currentData: TagDataStructure = {
       schemaVersion: TAG_DATA_SCHEMA_VERSION,
       taxonomy: createEmptyTaxonomy(),
@@ -54,10 +49,12 @@ describe("tagData.artistMutations", () => {
       },
     };
 
-    const { nextData, finalArtistData } = commitArtistMutation(
+    const { nextData, finalRecord: finalArtistData } = commitEntityMutation(
       currentData,
+      "artists",
       "spotify:artist:1",
       withoutTag,
+      isArtistEmpty,
     );
 
     expect(withTag.tagIds).toEqual(["tag_house"]);
@@ -75,8 +72,8 @@ describe("tagData.artistMutations", () => {
       dateModified: 1,
       name: "Artist",
     };
-    const rated = withArtistRating(artist, 4, 2);
-    const energized = withArtistEnergy(rated, 7, 3);
+    const rated = withEntityRating(artist, 4, 2);
+    const energized = withEntityEnergy(rated, 7, 3);
     const currentData: TagDataStructure = {
       schemaVersion: TAG_DATA_SCHEMA_VERSION,
       taxonomy: createEmptyTaxonomy(),
@@ -87,10 +84,12 @@ describe("tagData.artistMutations", () => {
       },
     };
 
-    const { nextData, finalArtistData } = commitArtistMutation(
+    const { nextData, finalRecord: finalArtistData } = commitEntityMutation(
       currentData,
+      "artists",
       "spotify:artist:1",
       energized,
+      isArtistEmpty,
     );
 
     expect(finalArtistData).toMatchObject({

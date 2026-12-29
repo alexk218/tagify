@@ -14,5 +14,8 @@
     "./tag-names": "./src/tagNames.ts",
     "./taste-packs": "./src/tastePacks.ts",
     "./fixtures/*": "./fixtures/*"
+  },
+  "dependencies": {
+    "@tagify/sync-contracts": "file:../tagify-sync-contracts"
   }
 }

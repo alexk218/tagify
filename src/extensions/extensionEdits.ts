@@ -9,8 +9,9 @@ import "../features/onboarding/preview/installSandbox";
  * meantime are always kept.
  */
 import type { ArtistData, PlaylistData, TagDataStructure, TrackData } from "@/types/tagData";
-import { isTrackEmpty } from "@/features/tag-data/utils/tagData.helpers";
+import { hasNoRatingEnergyOrTags, isTrackEmpty, withTagChanges } from "@/features/tag-data/utils/tagData.helpers";
 import { announceSavedTracks } from "@/features/tag-data/utils/tagData.events";
+import { markTaggedRecordingCopies } from "@/features/recording-reuse/utils/recordingReuse";
 import { isLibraryChoicePending } from "@/services/storage/libraryChoice";
 import { indexedDBStorage } from "@/services/storage/IndexedDBStorageService";
 import { storageService } from "@/services/storage/StorageService";
@@ -98,7 +99,8 @@ export interface AnnotationEdit {
 type AnnotatedRecord = TrackData | PlaylistData | ArtistData;
 
 function applyAnnotationEdit<T extends AnnotatedRecord>(current: T, edit: AnnotationEdit): T {
-  const next = { ...current, tagIds: Array.isArray(current.tagIds) ? [...current.tagIds] : [] };
+  const savedTagIds = Array.isArray(current.tagIds) ? [...current.tagIds] : [];
+  const next = { ...current, tagIds: withTagChanges(savedTagIds, edit.removeTagIds ?? [], edit.addTagIds ?? []) };
   const rating = edit.toggleRating !== undefined
     ? ((Number(current.rating) || 0) === edit.toggleRating ? 0 : edit.toggleRating)
     : edit.rating;
@@ -107,8 +109,6 @@ function applyAnnotationEdit<T extends AnnotatedRecord>(current: T, edit: Annota
     : edit.energy;
   if (rating !== undefined && STAR_RATINGS.has(rating)) next.rating = rating;
   if (energy !== undefined && ENERGY_LEVELS.has(energy)) next.energy = energy;
-  if (edit.removeTagIds?.length) next.tagIds = next.tagIds.filter((tagId) => !edit.removeTagIds!.includes(tagId));
-  for (const tagId of edit.addTagIds ?? []) if (!next.tagIds.includes(tagId)) next.tagIds.push(tagId);
   return next;
 }
 
@@ -146,7 +146,7 @@ export function editSavedEntity<T extends PlaylistData | ArtistData>(
   const base = current ?? ({ ...details, rating: 0, energy: 0, tagIds: [] } as unknown as T);
   const next = applyAnnotationEdit(base, edit);
   if (sameAnnotations(base, next)) return undefined;
-  if (next.rating === 0 && next.energy === 0 && next.tagIds.length === 0) return current ? null : undefined;
+  if (hasNoRatingEnergyOrTags(next)) return current ? null : undefined;
   return { ...next, dateCreated: current?.dateCreated ?? now, dateModified: now };
 }
 
@@ -191,8 +191,11 @@ export async function saveTrackEdits(
   await flushPageEdits();
   const now = Date.now();
   const saved = await indexedDBStorage.patchTracks(
-    Object.fromEntries(uris.map((uri) => [uri, (current: TrackData | null) =>
-      editSavedTrack(current, edit, now, current ? undefined : options.details?.(uri))])),
+    Object.fromEntries(uris.map((uri) => [uri, (current: TrackData | null) => {
+      const next = editSavedTrack(current, edit, now, current ? undefined : options.details?.(uri));
+      // Smart Playlists add the release the person rated or tagged themselves.
+      return current && next ? markTaggedRecordingCopies({ [uri]: current }, { [uri]: next })[uri] : next;
+    }])),
     // Tag origin: tags picked for one song are typed; one change to several selected songs is bulk.
     { expectedDatabaseName, undoable: options.undoable, tagMethod: uris.length > 1 ? "bulk" : "typed" },
   );

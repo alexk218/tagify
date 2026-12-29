@@ -32,12 +32,6 @@ const PowerUserModal: React.FC<PowerUserModalProps> = ({
       <div className={styles.overlay}>
         <div className={styles.modal}>
           <div className={styles.header}>
-            <div className={styles.badgeWrap} aria-hidden="true">
-              <span className={styles.sparkleA}>✦</span>
-              <span className={styles.sparkleB}>✧</span>
-              <span className={styles.sparkleC}>✦</span>
-              <div className={styles.badge}>💚</div>
-            </div>
             <h2 className={styles.title}>You are a Tagify power user</h2>
           </div>
           {inviting ? (
@@ -46,7 +40,7 @@ const PowerUserModal: React.FC<PowerUserModalProps> = ({
             </div>
           ) : (
           <div className={styles.content}>
-            <p className={styles.highlight}>
+            <p>
               You've tagged{" "}
               <strong>{taggedTrackCount.toLocaleString()} tracks</strong>.
             </p>
@@ -62,7 +56,7 @@ const PowerUserModal: React.FC<PowerUserModalProps> = ({
               alone.
             </p>
 
-            <p className={styles.ask}>
+            <p>
               If Tagify has made a difference in how you organize your music,
               would you consider giving it a star on{" "}
               <a

@@ -4,6 +4,7 @@ import { spotifyApiService } from "@/services/SpotifyApiService";
 import { smartPlaylistSyncService } from "@/services/SmartPlaylistSyncService";
 import { flushLocalPersistence, getTagifyDatabaseName } from "@/services/sync/SyncLocalState";
 import { markConfirmedMembershipBaselines, updateSmartPlaylistsInStorage } from "./smartPlaylist.storage";
+import { SMART_PLAYLISTS_UPDATED_EVENT } from "@/constants/windowEvents";
 
 const inFlight = new Map<string, Promise<SmartPlaylistCriteria>>();
 
@@ -44,7 +45,7 @@ export function connectExistingSmartPlaylist(setupId: string, selected: SpotifyP
       return current.map((playlist) => playlist.id === setupId ? bound! : playlist);
     });
     markConfirmedMembershipBaselines(saved, new Set([reference.playlistId]));
-    window.dispatchEvent(new CustomEvent("tagify:smartPlaylistsUpdated"));
+    window.dispatchEvent(new CustomEvent(SMART_PLAYLISTS_UPDATED_EVENT));
     try {
       const summary = await smartPlaylistSyncService.reconcilePlaylist(reference.playlistId);
       checkAccount();
@@ -54,7 +55,7 @@ export function connectExistingSmartPlaylist(setupId: string, selected: SpotifyP
       console.error("Could not sync a connected Spotify playlist", cause);
       Spicetify.showNotification("Your playlist connection is saved. Sync couldn’t finish yet; use Sync Now when Spotify is available.", true);
     }
-    window.dispatchEvent(new CustomEvent("tagify:smartPlaylistsUpdated"));
+    window.dispatchEvent(new CustomEvent(SMART_PLAYLISTS_UPDATED_EVENT));
     return bound!;
   })();
   inFlight.set(key, operation);

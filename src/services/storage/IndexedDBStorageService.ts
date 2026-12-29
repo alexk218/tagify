@@ -1,16 +1,22 @@
 import type { LocalPrivateNote } from "@/services/sync/PrivateNotes.types";
 import { isPrivateNoteUri, type TagMembershipMethod } from "@tagify/sync-contracts";
-import { detachInconsistentRecordingGroups, expandRecordingEdits, markTaggedRecordingCopies, normalizeRecordingIdentity, recordingAnnotations, recordingConflict, nearRecording, sameRecording, similarRecording } from "@/features/recording-reuse/utils/recordingReuse";
-import type { RecordingChoices } from "@/features/recording-reuse/utils/recordingLibrary";
+import { detachInconsistentRecordingGroups, expandRecordingEdits, markTaggedRecordingCopies, normalizeRecordingIdentity, recordingAnnotations, recordingConflict, nearRecording, sameRecording, similarRecording } from "@/utils/recordingReuse";
+import type { RecordingChoices } from "@/utils/recordingLibrary";
 import type { RecordingIdentity } from "@/types/tagData";
-import { restoreBulkTrack, type BulkUndoEntry } from "@/features/multi-track-tagging/utils/bulkUndo";
-import type { StatsBaseline } from "@/features/library-stats/model/libraryStats";
-import { applyBatchTagUpdatesToData } from "@/features/tag-data/utils/tagData.batchUpdates";
+import type { BulkUndoEntry } from "@/types/multiTrackTagging.types";
+import { restoreBulkTrack } from "@/features/multi-track-tagging/utils/bulkUndo";
+import type { StatsBaseline } from "@/types/libraryStats.types";
+import { applyBatchTagUpdatesToData } from "@/utils/tagData.batchUpdates";
 import { defaultTagData } from "@/constants/defaultTagData";
 import type { BatchTagUpdate } from "@/types/tagData";
-import { addQuickTag } from "@/features/tag-data/utils/quickTag";
-import { placeCommunityTag } from "@/features/onboarding/services/communityTagPlacement";
-import { rebaseRecord, type RebaseRecordOptions } from "@/features/tag-data/utils/tagData.rebase";
+import { addQuickTag } from "@/utils/quickTag";
+import { applyPastedTermChanges, type PastedTermChanges } from "@/utils/pastedTagList";
+import { placeCommunityTag } from "@/utils/communityTagPlacement";
+import { rebaseRecord, type RebaseRecordOptions } from "@/utils/tagData.rebase";
+import {
+  importChangesNothing, sameCommunityRecords, sameImportValue, sameLibraryRecord, sameNote, sameSmartPlaylists,
+} from "@/utils/tagData.importCompare";
+import type { CommunityRecords, ImportChanges, ImportDetails, ImportUndoPoint, RecordChange } from "@/types/importPlan.types";
 import {
   ArtistData,
   PlaylistData,
@@ -26,10 +32,10 @@ import type {
 } from "@tagify/community-contracts";
 import type { CommunityBackupStateV2 } from "@/features/tag-data/utils/tagData.backup";
 import type { DurableAppStateDocumentV2 } from "@tagify/sync-contracts";
-import type { SmartPlaylistCriteria } from "@/features/smart-playlists/model/smartPlaylist.types";
+import type { SmartPlaylistCriteria } from "@/types/smartPlaylist.types";
 import { installSmartPlaylistRecipeBundle, type InstalledSmartPlaylistRecipes, type SmartPlaylistRecipeSelection } from "@/features/smart-playlists/utils/smartPlaylist.recipes";
-import type { SmartPlaylistRecipeBundle } from "@/features/smart-playlists/model/smartPlaylist.types";
-import { preserveSmartPlaylistMembership } from "@/features/smart-playlists/utils/smartPlaylist.membership";
+import type { SmartPlaylistRecipeBundle } from "@/types/smartPlaylist.types";
+import { preserveSmartPlaylistMembership } from "@/utils/smartPlaylist.membership";
 import { preserveLocalFileTags } from "@/services/sync/PreserveLocalFileTags";
 import { knownCloudTaxonomy, rebuildDeviceTaxonomy } from "@/services/sync/PreserveLocalTaxonomyMetadata";
 import { flattenTaxonomy, keepTaxonomyTombstones, taxonomyFromShadowRecord, type TaxonomyShadowRecord } from "@/services/sync/SyncTaxonomy";
@@ -39,7 +45,7 @@ import {
   hasCustomTaxonomy,
   normalizeSmartPlaylistCriteriaList,
   normalizeTagDataStructure,
-} from "@/features/tag-data/utils/tagData.schema";
+} from "@/utils/tagData.schema";
 import {
   buildCategoryTree,
   buildValidTagIdSet,
@@ -124,6 +130,9 @@ const META_KEYS = {
   LAST_MODIFIED: "lastModified",
   VERSION: "version",
 } as const;
+
+const IMPORT_UNDO_KEY = "importUndo";
+const IMPORT_LIBRARY_CHANGED_MESSAGE = "Your library changed while you were reviewing the import. Import the file again to see the latest changes.";
 
 const CATEGORY_DOCUMENT_KEYS = {
   TAXONOMY: "taxonomy",
@@ -305,6 +314,65 @@ function tagDataFromStoreRecords(
  * - by-bpm: for filtering by BPM
  * - by-camelot-key: for filtering by Camelot key
  */
+const IMPORT_SETTINGS_KEY = "importPendingSettings";
+const IMPORT_DETAIL_STORES = [
+  STORES.COMMUNITY_POLICY, STORES.COMMUNITY_INSTALLATIONS, STORES.COMMUNITY_ROLLBACKS, SYNC_STORES.PRIVATE_NOTES,
+] as const;
+
+export interface SavedImportDetails {
+  notes: Record<string, LocalPrivateNote>;
+  community: CommunityRecords;
+}
+
+export interface PendingImportSettings {
+  id: string;
+  changes: ImportDetails["settings"];
+}
+
+/** Queues the reads; the returned function gives the records once they finish. */
+function readImportDetailStores(tx: IDBTransaction): () => SavedImportDetails {
+  const [policy, installations, rollbacks, notes] = IMPORT_DETAIL_STORES.map((name) => tx.objectStore(name).getAll());
+  return () => ({
+    // The store also holds sync's place marker, which has no text.
+    notes: Object.fromEntries((notes.result as LocalPrivateNote[]).filter((note) => typeof note.text === "string").map((note) => [note.uri, note])),
+    community: { policy: policy.result, installations: installations.result, rollbacks: rollbacks.result },
+  });
+}
+
+function writeImportDetails(tx: IDBTransaction, details: ImportDetails, saved: SavedImportDetails["notes"]): void {
+  const now = new Date().toISOString();
+  const notes = tx.objectStore(SYNC_STORES.PRIVATE_NOTES);
+  for (const [uri, { after }] of Object.entries(details.notes)) {
+    const old = saved[uri] ?? { uri, text: "", revision: 0, updatedAt: now, dirty: false, baseText: "" };
+    const text = after?.text ?? "";
+    notes.put({
+      ...old, text, dirty: text !== old.baseText, updatedAt: now,
+      conflict: after?.conflict && {
+        ...after.conflict,
+        revision: Math.max(old.revision, after.conflict.revision),
+        updatedAt: after.conflict.updatedAt || old.updatedAt,
+      },
+    });
+  }
+  if (details.community?.after) {
+    const { policy, installations, rollbacks } = details.community.after;
+    ([[STORES.COMMUNITY_POLICY, policy], [STORES.COMMUNITY_INSTALLATIONS, installations], [STORES.COMMUNITY_ROLLBACKS, rollbacks]] as const)
+      .forEach(([name, records]) => {
+        const store = tx.objectStore(name);
+        store.clear();
+        records.forEach((record) => store.put(record));
+      });
+  }
+  // localStorage can't join this transaction, so the settings are saved here first and put in
+  // place right after it, or the next time Tagify opens if it closes in between.
+  const metadata = tx.objectStore(STORES.METADATA);
+  if (Object.keys(details.settings).length) {
+    // A typed constant, not `satisfies`: the esbuild that bundles Tagify can't parse `satisfies`.
+    const pending: PendingImportSettings = { id: crypto.randomUUID(), changes: details.settings };
+    metadata.put({ key: IMPORT_SETTINGS_KEY, value: pending });
+  } else metadata.delete(IMPORT_SETTINGS_KEY);
+}
+
 export class IndexedDBStorageService implements IStorageService {
   private db: IDBDatabase | null = null;
   private initPromise: Promise<boolean> | null = null;
@@ -721,6 +789,9 @@ export class IndexedDBStorageService implements IStorageService {
       // Replacing the library starts a new editing history.
       metadataStore.delete("bulkUndo");
       metadataStore.delete("bulkRedo");
+      // What an earlier import changed is gone too, so undoing it would bring back only pieces.
+      // Filling an empty library replaces nothing, so there it stays.
+      if (!options.onlyIfEmpty) metadataStore.delete(IMPORT_UNDO_KEY);
       // Clear existing data
       trackStore.clear();
       playlistStore.clear();
@@ -1009,6 +1080,248 @@ export class IndexedDBStorageService implements IStorageService {
   }
 
   /** A failed read throws; it must never look like an empty set of tags. */
+  /**
+   * Saves only what an import changes (`planImport`), in one transaction, and keeps an undo
+   * point for it. Every record must still be what the person reviewed; otherwise nothing is
+   * saved. Unlike `saveAll`, sync sends only the changed records, never a whole library.
+   */
+  async applyImportPlan(plan: ImportChanges, expectedDatabaseName: string): Promise<ImportUndoPoint> {
+    const undo: ImportUndoPoint = {
+      id: crypto.randomUUID(), createdAt: Date.now(),
+      tracks: plan.tracks, playlists: plan.playlists, artists: plan.artists, taxonomy: plan.taxonomy, smartPlaylists: plan.smartPlaylists,
+      ...(plan.details ? { details: plan.details } : {}),
+    };
+    await this.writeImportChanges(expectedDatabaseName, (library, _undo, saved) => {
+      const stale = <T extends object>(current: Record<string, T>, changes: Record<string, RecordChange<T>>) =>
+        Object.entries(changes).some(([uri, change]) => !sameLibraryRecord(current[uri] ?? null, change.before));
+      if (stale(library.tracks, plan.tracks) || stale(library.playlists, plan.playlists) || stale(library.artists, plan.artists)
+        || (plan.taxonomy && !sameImportValue(library.taxonomy, plan.taxonomy.before))
+        || (plan.smartPlaylists && !sameSmartPlaylists(library.smartPlaylists ?? [], plan.smartPlaylists.before ?? []))
+        || Object.entries(plan.details?.notes ?? {}).some(([uri, change]) => !sameNote(saved.notes[uri] ?? null, change.before))
+        || (plan.details?.community?.before && !sameCommunityRecords(saved.community, plan.details.community.before))) {
+        throw new Error(IMPORT_LIBRARY_CHANGED_MESSAGE);
+      }
+      if (undo.smartPlaylists) undo.smartPlaylists = { ...undo.smartPlaylists, before: library.smartPlaylists ?? [] };
+      return { changes: plan, undo };
+    });
+    return undo;
+  }
+
+  /** The private notes and Community records an import compares a backup with. */
+  async readImportDetails(): Promise<SavedImportDetails> {
+    if (!(await this.ensureReady())) throw new Error("Your saved Tagify details could not be read. Please try again.");
+    return new Promise((resolve, reject) => {
+      const tx = this.db!.transaction([...IMPORT_DETAIL_STORES], "readonly");
+      const saved = readImportDetailStores(tx);
+      tx.oncomplete = () => resolve(saved());
+      tx.onerror = tx.onabort = () => reject(tx.error ?? new Error("Your saved Tagify details could not be read. Please try again."));
+    });
+  }
+
+  /** Settings an import or its undo saved with the library but hasn't finished putting in place. */
+  async getPendingImportSettings(account = getTagifyDatabaseName()): Promise<PendingImportSettings | null> {
+    if (!(await this.ensureReady())) return null;
+    if (this.db!.name !== account || account !== getTagifyDatabaseName()) throw new Error("Your Community account changed. Open the backup file again.");
+    return new Promise((resolve, reject) => {
+      const request = this.db!.transaction(STORES.METADATA, "readonly").objectStore(STORES.METADATA).get(IMPORT_SETTINGS_KEY);
+      request.onsuccess = () => resolve((request.result as { value?: PendingImportSettings } | undefined)?.value ?? null);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  /** Forgets the pending settings `id` once they are in place; a newer import's stay. */
+  async clearPendingImportSettings(id: string, account = getTagifyDatabaseName()): Promise<void> {
+    if (!(await this.ensureReady())) return;
+    if (this.db!.name !== account || account !== getTagifyDatabaseName()) throw new Error("Your Community account changed. Open the backup file again.");
+    return new Promise((resolve, reject) => {
+      const tx = this.db!.transaction(STORES.METADATA, "readwrite");
+      const store = tx.objectStore(STORES.METADATA);
+      const request = store.get(IMPORT_SETTINGS_KEY);
+      request.onsuccess = () => {
+        if ((request.result as { value?: PendingImportSettings } | undefined)?.value?.id === id) store.delete(IMPORT_SETTINGS_KEY);
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = tx.onabort = () => reject(tx.error);
+    });
+  }
+
+  /** The last import's undo point, or null when there is nothing to undo. */
+  async getImportUndo(): Promise<Pick<ImportUndoPoint, "id" | "createdAt"> | null> {
+    if (!(await this.ensureReady())) return null;
+    const record = await new Promise<{ value?: ImportUndoPoint } | undefined>((resolve, reject) => {
+      const request = this.db!.transaction(STORES.METADATA, "readonly").objectStore(STORES.METADATA).get(IMPORT_UNDO_KEY);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    return record?.value ? { id: record.value.id, createdAt: record.value.createdAt } : null;
+  }
+
+  /**
+   * Puts back what the import `id` changed. A record edited since the import keeps that newer
+   * edit; `kept` counts them. Details Tagify looked up since don't count as an edit.
+   */
+  async undoImport(id: string, expectedDatabaseName: string): Promise<{ restored: number; kept: number }> {
+    let restored = 0;
+    let kept = 0;
+    await this.writeImportChanges(expectedDatabaseName, (library, undo, saved) => {
+      if (!undo || undo.id !== id) throw new Error("This import can't be undone anymore.");
+      const reverse = <T extends object>(current: Record<string, T>, changes: Record<string, RecordChange<T>>) => {
+        const result: Record<string, RecordChange<T>> = {};
+        for (const [uri, change] of Object.entries(changes)) {
+          if (sameLibraryRecord(current[uri] ?? null, change.after)) { result[uri] = { before: change.after, after: change.before }; restored++; }
+          else kept++;
+        }
+        return result;
+      };
+      const reverseOne = <T>(current: T, change: RecordChange<T> | null, same: (left: T, right: T) => boolean = sameImportValue): RecordChange<T> | null => {
+        if (!change) return null;
+        if (change.after !== null && same(current, change.after)) { restored++; return { before: change.after, after: change.before }; }
+        kept++;
+        return null;
+      };
+      const reverseDetails = (details: ImportDetails): ImportDetails => {
+        const notes: ImportDetails["notes"] = {};
+        for (const [uri, change] of Object.entries(details.notes)) {
+          if (sameNote(saved.notes[uri] ?? null, change.after)) { notes[uri] = { before: change.after, after: change.before }; restored++; }
+          else kept++;
+        }
+        const { community } = details;
+        const communityUnchanged = !!community?.after && sameCommunityRecords(saved.community, community.after);
+        if (community) { if (communityUnchanged) restored++; else kept++; }
+        return {
+          notes,
+          community: community && communityUnchanged ? { before: community.after, after: community.before } : null,
+          // Settings live outside this database; whoever applies them checks for newer changes.
+          settings: Object.fromEntries(Object.entries(details.settings)
+            .map(([key, change]) => [key, { before: change.after, after: change.before }])),
+        };
+      };
+      return {
+        changes: {
+          ...(undo.details ? { details: reverseDetails(undo.details) } : {}),
+          tracks: reverse(library.tracks, undo.tracks),
+          playlists: reverse(library.playlists, undo.playlists),
+          artists: reverse(library.artists, undo.artists),
+          taxonomy: reverseOne(library.taxonomy, undo.taxonomy),
+          smartPlaylists: reverseOne(library.smartPlaylists ?? [], undo.smartPlaylists, sameSmartPlaylists),
+        },
+        undo: null,
+      };
+    });
+    return { restored, kept };
+  }
+
+  /**
+   * Reads the whole saved library (normalized exactly as `loadAllStrict` returns it) and the
+   * import undo point, then writes the `after` side of each change `decide` returns, in the
+   * same transaction. `undo` replaces the stored undo point (null removes it).
+   */
+  private async writeImportChanges(
+    expectedDatabaseName: string,
+    decide: (library: TagDataStructure, undo: ImportUndoPoint | null, saved: SavedImportDetails) => { changes: ImportChanges; undo: ImportUndoPoint | null },
+  ): Promise<void> {
+    if (!(await this.ensureReady())) throw new Error("Your saved Tagify details could not be read. Please try again.");
+    const accountChanged = () => this.db?.name !== expectedDatabaseName || getTagifyDatabaseName() !== expectedDatabaseName;
+    const accountMessage = "Your Spotify account changed. Return to the account where you started importing your backup.";
+    if (accountChanged()) throw new Error(accountMessage);
+    return new Promise<void>((resolve, reject) => {
+      let failure: unknown = null;
+      const tx = this.db!.transaction(withHistoryStore(this.db!, [
+        STORES.TRACKS, STORES.PLAYLISTS, STORES.ARTISTS, STORES.SMART_PLAYLISTS, STORES.CATEGORIES, STORES.METADATA, STORES.OUTBOX, SYNC_STORES.STATE,
+        ...IMPORT_DETAIL_STORES,
+        // On disk before Tagify says the import is done.
+      ]), "readwrite", { durability: "strict" });
+      const savedDetails = readImportDetailStores(tx);
+      const categories = tx.objectStore(STORES.CATEGORIES).getAll();
+      const tracks = tx.objectStore(STORES.TRACKS).getAll();
+      const playlists = tx.objectStore(STORES.PLAYLISTS).getAll();
+      const artists = tx.objectStore(STORES.ARTISTS).getAll();
+      const smartPlaylists = tx.objectStore(STORES.SMART_PLAYLISTS).getAll();
+      const undoRequest = tx.objectStore(STORES.METADATA).get(IMPORT_UNDO_KEY);
+      const shadowRequest = tx.objectStore(SYNC_STORES.STATE).get("taxonomy-shadow");
+      const outboxRequest = tx.objectStore(STORES.OUTBOX).getAll();
+      outboxRequest.onsuccess = () => {
+        try {
+          if (accountChanged()) throw new Error(accountMessage);
+          const library = tagDataFromStoreRecords(categories.result, tracks.result, playlists.result, artists.result, smartPlaylists.result);
+          const { changes, undo } = decide(library, (undoRequest.result as { value?: ImportUndoPoint } | undefined)?.value ?? null, savedDetails());
+          const batchId = crypto.randomUUID();
+          const writeRecords = <T extends TrackData | PlaylistData | ArtistData>(
+            storeName: string, kind: "track" | "playlist" | "artist", records: Record<string, RecordChange<T>>,
+          ) => {
+            const store = tx.objectStore(storeName);
+            for (const [uri, { before, after }] of Object.entries(records)) {
+              if (kind === "track") noteLocalFileChange(tx, uri);
+              if (after) {
+                store.put({ uri, ...after });
+                appendIntent(tx, makeEntityReplaceIntent(uri, kind, after, batchId, before));
+              } else {
+                store.delete(uri);
+                appendIntent(tx, makeEntityDeleteIntent(uri, kind, batchId, before));
+              }
+            }
+          };
+          writeRecords(STORES.TRACKS, "track", changes.tracks);
+          writeRecords(STORES.PLAYLISTS, "playlist", changes.playlists);
+          writeRecords(STORES.ARTISTS, "artist", changes.artists);
+
+          if (changes.taxonomy?.after) {
+            const records = categories.result as Array<{ id: string }>;
+            const stored = taxonomyFromCategoryDocuments(
+              records.find((record) => record.id === CATEGORY_DOCUMENT_KEYS.TAXONOMY),
+              records.find((record) => record.id === CATEGORY_DOCUMENT_KEYS.LEGACY_CATEGORIES),
+            );
+            const taxonomy = stampNewTags(stored, changes.taxonomy.after);
+            if (undo?.taxonomy) {
+              // Keep the saved form, as it reads back, so Undo can tell whether tags changed since.
+              const saved = tagDataFromStoreRecords([{ id: CATEGORY_DOCUMENT_KEYS.TAXONOMY, data: taxonomy }], [], [], [], []).taxonomy;
+              undo.taxonomy = { before: undo.taxonomy.before, after: saved };
+            }
+            const categoryStore = tx.objectStore(STORES.CATEGORIES);
+            categoryStore.clear();
+            categoryStore.put({ id: CATEGORY_DOCUMENT_KEYS.TAXONOMY, data: taxonomy });
+            // Sync compares against the tags this device had before its first unsent edit,
+            // as `saveTaxonomy` does.
+            const pending = (outboxRequest.result as LocalSyncIntent[])
+              .filter((intent): intent is TaxonomyReplaceIntent => intent.type === "taxonomy.replace")
+              .sort((left, right) => left.createdAt - right.createdAt)[0];
+            const shadow = shadowRequest.result as TaxonomyShadowRecord | undefined;
+            const base = pending ? pending.base : stored ?? (shadow ? taxonomyFromShadowRecord(shadow) : undefined);
+            appendIntent(tx, makeTaxonomyIntent(taxonomy, batchId, base));
+          }
+
+          if (changes.smartPlaylists?.after) {
+            const store = tx.objectStore(STORES.SMART_PLAYLISTS);
+            const stored = new Map((smartPlaylists.result as Array<{ id: unknown }>).map((record) => [record.id, record]));
+            const kept = new Set(changes.smartPlaylists.after.map((playlist) => playlist.id));
+            stored.forEach((_, playlistId) => { if (!kept.has(playlistId as string)) store.delete(playlistId as IDBValidKey); });
+            changes.smartPlaylists.after.forEach((playlist) => { if (!sameStoredValue(playlist, stored.get(playlist.id))) store.put(playlist); });
+          }
+
+          if (changes.details) writeImportDetails(tx, changes.details, savedDetails().notes);
+
+          const metadata = tx.objectStore(STORES.METADATA);
+          if (undo) metadata.put({ key: IMPORT_UNDO_KEY, value: undo });
+          else metadata.delete(IMPORT_UNDO_KEY);
+          if (!importChangesNothing(changes)) {
+            // Bulk Undo entries describe the library before the import.
+            metadata.delete("bulkUndo");
+            metadata.delete("bulkRedo");
+            metadata.put({ key: META_KEYS.LAST_MODIFIED, value: Date.now() });
+            metadata.put({ key: META_KEYS.VERSION, value: TAG_DATA_SCHEMA_VERSION });
+            // One history marker, so an import never reads as a day of tagging.
+            appendSnapshotHistory(tx, "import");
+          }
+        } catch (error) {
+          failure = error;
+          abortQuietly(tx);
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = tx.onabort = () => reject(failure ?? new Error("Tagify couldn't save the import, so nothing was changed. Please try again."));
+    });
+  }
+
   async getTaxonomy(): Promise<TagTaxonomy> {
     if (!(await this.ensureReady())) {
       throw new Error("Your saved tags could not be read. Please try again.");
@@ -1110,6 +1423,33 @@ export class IndexedDBStorageService implements IStorageService {
     });
     if (!saved || !tag) throw new Error("Tagify couldn't create your tag. Please try again.");
     return tag;
+  }
+
+  /** Several new tags in one folder, saved together. A name the folder already has reuses that tag. */
+  async createQuickTags(names: readonly string[], parentId: string, expectedDatabaseName = getTagifyDatabaseName()): Promise<TaxonomyTag[]> {
+    let tags: TaxonomyTag[] = [];
+    const saved = await this.saveTaxonomy((current) => {
+      if (this.db?.name !== expectedDatabaseName) throw new Error("Your account changed. Reopen the music before adding tags.");
+      tags = [];
+      let taxonomy = current;
+      for (const name of names) {
+        const result = addQuickTag(taxonomy, name, parentId);
+        taxonomy = result.taxonomy;
+        tags.push(result.tag);
+      }
+      return taxonomy;
+    });
+    if (!saved || tags.length !== names.length) throw new Error("Tagify couldn't create your tags. Please try again.");
+    return tags;
+  }
+
+  /** Remembers or forgets which tag a pasted term means. */
+  async savePastedTermChanges(changes: PastedTermChanges, expectedDatabaseName = getTagifyDatabaseName()): Promise<void> {
+    const saved = await this.saveTaxonomy((current) => {
+      if (this.db?.name !== expectedDatabaseName) throw new Error("Your account changed. Reopen the music before pasting tags.");
+      return applyPastedTermChanges(current, changes);
+    });
+    if (!saved) throw new Error("Tagify couldn't save that choice. Please try again.");
   }
 
   /** Another member's tag in this library: the same-named tag, or a new one where people keep it. */

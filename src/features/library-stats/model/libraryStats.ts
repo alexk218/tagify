@@ -1,7 +1,11 @@
 import type { TagDataStructure, TrackData } from "@/types/tagData";
+import type { StatsBaseline } from "@/types/libraryStats.types";
 import { buildResolvedTagLookup, findTagAccentId } from "@/utils/tagTaxonomy";
 import { getTagAccentTokens } from "@/features/tag-data/utils/tagAccent";
 import { recordingDisplayKeys } from "@/features/recording-reuse/utils/recordingLibrary";
+
+// Moved to src/types/libraryStats.types.ts, so shared code can use it without importing a feature.
+export type { StatsBaseline };
 
 /** Which tracks the stats describe, by when they were first tagged. */
 export type StatsRange = "all" | "12m" | "90d" | "30d";
@@ -189,16 +193,6 @@ export function countSongsFirstTaggedInYear(tracks: TagDataStructure["tracks"], 
     if (track.tagIds.length > 0 && typeof created === "number" && created >= start && created < end) count += 1;
   }
   return count;
-}
-
-/**
- * Each track's last-updated date when Stats first opened, so a library already has a history on
- * day one. Tracks tagged after `takenAt` count from when they were first tagged. Saved once and
- * never updated, since last-updated moves with every edit.
- */
-export interface StatsBaseline {
-  takenAt: number;
-  dates: Record<string, number>;
 }
 
 /** The baseline for a library: each annotated track's last-updated date (or first-tagged date). */

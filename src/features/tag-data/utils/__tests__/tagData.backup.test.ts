@@ -2,7 +2,7 @@ import packageJson from "@/package";
 import { describe, expect, it, vi } from "vitest";
 import { defaultTagData } from "@/constants/defaultTagData";
 import {
-  backupIncludesSmartPlaylists,
+  keepPartsMissingFromBackup,
   buildTagifyBackupEnvelopeV2,
   downloadOlderCopyBackup,
   downloadSafetyTagDataBackup,
@@ -319,12 +319,35 @@ describe("complete backup files", () => {
     });
   });
 
-  it("treats a file without Smart Playlists as silent about them", () => {
-    const withoutSmartPlaylists: Partial<TagDataStructure> = { ...taggedBackupData };
-    delete withoutSmartPlaylists.smartPlaylists;
-    expect(backupIncludesSmartPlaylists(withoutSmartPlaylists)).toBe(false);
-    expect(backupIncludesSmartPlaylists({ ...taggedBackupData, smartPlaylists: [] })).toBe(true);
-    expect(backupIncludesSmartPlaylists(buildTagifyBackupEnvelopeV2({ ...taggedBackupData, smartPlaylists: [] }))).toBe(true);
+  it("keeps the current playlists, artists and Smart Playlists a file says nothing about", () => {
+    const current = {
+      playlists: { "spotify:playlist:current": { rating: 4 } },
+      artists: { "spotify:artist:current": { rating: 5 } },
+      smartPlaylists: [{ id: "current" }],
+    } as unknown as TagDataStructure;
+    const imported = { ...taggedBackupData, playlists: {}, artists: {}, smartPlaylists: [] } as TagDataStructure;
+    const { schemaVersion, taxonomy, tracks } = taggedBackupData;
+    const libraryOnly = { schemaVersion, taxonomy, tracks };
+
+    expect(keepPartsMissingFromBackup(libraryOnly, imported, current)).toEqual({ ...imported, ...current });
+    // A part that is in the file but empty clears what is there.
+    const emptied = { ...libraryOnly, playlists: {}, artists: {}, smartPlaylists: [] };
+    expect(keepPartsMissingFromBackup(emptied, imported, current)).toEqual(imported);
+    expect(keepPartsMissingFromBackup(buildTagifyBackupEnvelopeV2(imported), imported, current)).toEqual(imported);
+  });
+
+  it("keeps the saved dates of a Smart Playlist whose dates aren't in the file", () => {
+    const list = (dates: object) => ({ id: "one", playlistId: "", playlistName: "Invented", isActive: false, criteria: {}, ...dates });
+    const library = (dates: object) => ({ taxonomy: {}, tracks: {}, playlists: {}, artists: {}, smartPlaylists: [list(dates)] }) as never;
+    const datesAfter = (file: object) => {
+      const { createdAt, updatedAt } = keepPartsMissingFromBackup(
+        library(file), library({ createdAt: 900, updatedAt: 900, ...file }), library({ createdAt: 1, updatedAt: 2 }),
+      ).smartPlaylists![0];
+      return [createdAt, updatedAt];
+    };
+    expect(datesAfter({})).toEqual([1, 2]);
+    expect(datesAfter({ createdAt: 5 })).toEqual([5, 2]);
+    expect(datesAfter({ createdAt: 5, updatedAt: 6 })).toEqual([5, 6]);
   });
 
   it("recognizes the empty Community block written by older automatic backups", () => {

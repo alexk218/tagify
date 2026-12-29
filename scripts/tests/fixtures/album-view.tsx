@@ -22,12 +22,8 @@ import type { SpotifyTrack } from "../../../src/types/SpotifyTypes";
 import type { PlaylistMetadata, TrackMetadata } from "../../../src/features/tag-data";
 import { spotifyApiService } from "../../../src/services/SpotifyApiService";
 import { useFilterState } from "../../../src/features/filter-state";
-import {
-  createInitialPlaylistData,
-  withPlaylistEnergy,
-  withPlaylistRating,
-  withToggledPlaylistTag,
-} from "../../../src/features/tag-data/utils/tagData.playlistMutations";
+import { createInitialPlaylistData } from "../../../src/features/tag-data/utils/tagData.playlistMutations";
+import { withEntityEnergy, withEntityRating, withToggledEntityTag } from "../../../src/features/tag-data/utils/tagData.entityMutations";
 import { buildCategoryTree, buildTaxonomyFromCategoryTree } from "../../../src/utils/tagTaxonomy";
 import { applyBatchTagUpdatesToData } from "../../../src/features/tag-data/utils/tagData.batchUpdates";
 import type { ArtistData, BatchTagUpdate, PlaylistData, TrackData } from "../../../src/types/tagData";
@@ -763,10 +759,10 @@ function FixtureApp() {
                     taxonomy={taxonomy}
                     activeTagFilters={filters.activeTagFilters}
                     excludedTagFilters={filters.excludedTagFilters}
-                    onSetRating={(rating) => updateActiveEntity((entity) => withPlaylistRating(entity, rating, Date.now()))}
-                    onSetEnergy={(energy) => updateActiveEntity((entity) => withPlaylistEnergy(entity, energy, Date.now()))}
-                    onAddTag={(tagId) => updateActiveEntity((entity) => entity.tagIds.includes(tagId) ? entity : withToggledPlaylistTag(entity, tagId, Date.now()))}
-                    onRemoveTag={(tagId) => updateActiveEntity((entity) => withToggledPlaylistTag(entity, tagId, Date.now()))}
+                    onSetRating={(rating) => updateActiveEntity((entity) => withEntityRating(entity, rating, Date.now()))}
+                    onSetEnergy={(energy) => updateActiveEntity((entity) => withEntityEnergy(entity, energy, Date.now()))}
+                    onAddTag={(tagId) => updateActiveEntity((entity) => entity.tagIds.includes(tagId) ? entity : withToggledEntityTag(entity, tagId, Date.now()))}
+                    onRemoveTag={(tagId) => updateActiveEntity((entity) => withToggledEntityTag(entity, tagId, Date.now()))}
                     onToggleTagIncludeOff={filters.toggleBasicTagFilter}
                     onOpenPlaylist={(uri) => showNotification(`Opened ${uri} in Spotify`)}
                     onRefreshMetadata={() => undefined}
@@ -782,7 +778,7 @@ function FixtureApp() {
                     categories={categoryTree}
                     customAccentsById={taxonomy.customAccentsById}
                     selectedTagIds={activeEntityData?.tagIds || []}
-                    onToggleTag={(tagId) => updateActiveEntity((entity) => withToggledPlaylistTag(entity, tagId, Date.now()))}
+                    onToggleTag={(tagId) => updateActiveEntity((entity) => withToggledEntityTag(entity, tagId, Date.now()))}
                     onOpenTagManager={() => showNotification("Tag Manager is not part of this example")}
                     targetType={entityType}
                     isMultiTagging={false}

@@ -53,3 +53,7 @@ test("Tagify's own source parses with the esbuild that builds it", () => {
   }
   assert.deepEqual(failures, []);
 });
+
+// In the monorepo, also check the wording of the README, landing page and app.
+const wording = new URL('../../../../.agents/departments/learning/app-wording.test.mjs', import.meta.url);
+if (existsSync(wording)) await import(wording.href);

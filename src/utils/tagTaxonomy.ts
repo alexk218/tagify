@@ -8,12 +8,11 @@ import {
   TaxonomyFolder,
   TaxonomySubcategory,
   TaxonomyTag,
-  TrackData,
 } from "@/types/tagData";
 import {
   normalizeCustomTagAccents,
   normalizeTagAccentId,
-} from "@/features/tag-data/utils/tagAccent";
+} from "@/utils/tagAccent";
 
 export const TAG_DATA_SCHEMA_VERSION = 9;
 
@@ -80,6 +79,9 @@ export function createLegacyTagIdentityId(
   subcategoryId: string,
   tagId: string,
 ): string {
+  // The tag list keeps an ID that is already permanent (`buildTaxonomyFromCategoryTree`),
+  // so songs and filters that point at it must keep it too.
+  if (isOpaqueId(tagId, "tag")) return tagId;
   return createDeterministicOpaqueId(
     "tag",
     `legacy:tag:${categoryId}:${subcategoryId}:${tagId}`,
@@ -293,31 +295,6 @@ export function resolveTagId(
 
 export function buildValidTagIdSet(taxonomy: TagTaxonomy): Set<string> {
   return new Set(Object.keys(taxonomy.tagsById));
-}
-
-export function keepTracksWithValidTagIds(
-  tracks: Record<string, TrackData>,
-  validTagIds: Set<string>,
-): Record<string, TrackData> {
-  const nextTracks: Record<string, TrackData> = {};
-
-  Object.entries(tracks).forEach(([trackUri, trackData]) => {
-    const nextTagIds = trackData.tagIds.filter((tagId) => validTagIds.has(tagId));
-    const nextTrackData: TrackData = {
-      ...trackData,
-      tagIds: nextTagIds,
-    };
-
-    if (
-      nextTrackData.rating !== 0 ||
-      nextTrackData.energy !== 0 ||
-      nextTrackData.tagIds.length > 0
-    ) {
-      nextTracks[trackUri] = nextTrackData;
-    }
-  });
-
-  return nextTracks;
 }
 
 export function findTagNameInTaxonomy(

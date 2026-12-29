@@ -7,13 +7,13 @@ import {
   normalizeFilterState,
   normalizeSmartPlaylistCriteriaList,
   normalizeTagDataStructure,
-} from "@/features/tag-data/utils/tagData.schema";
+} from "@/utils/tagData.schema";
 import {
   downloadOlderCopyBackup,
   downloadTagDataBackup,
 } from "@/features/tag-data/utils/tagData.backup";
-import { isTrackEmpty } from "@/features/tag-data/utils/tagData.helpers";
-import { blankAutomaticRecordingCopies } from "@/features/recording-reuse/utils/recordingReuse";
+import { isTrackEmpty } from "@/utils/tagData.helpers";
+import { blankAutomaticRecordingCopies } from "@/utils/recordingReuse";
 import { getDesktopSyncConfiguration } from "@/services/sync/SyncLocalState";
 import { setLibraryChoicePending } from "@/services/storage/libraryChoice";
 import { markTasteQuestionOffered } from "@/features/onboarding/services/tasteQuestion";

@@ -6,7 +6,7 @@ import {
   hasUserLibraryContent,
   isSupportedTagDataBackup,
   normalizeTagDataStructure,
-} from "@/features/tag-data/utils/tagData.schema";
+} from "@/utils/tagData.schema";
 import { getDesktopSyncConfiguration } from "@/services/sync/SyncLocalState";
 import { markTasteQuestionOffered } from "@/features/onboarding/services/tasteQuestion";
 

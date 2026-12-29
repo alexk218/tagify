@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
     saveSmartPlaylists: vi.fn(),
     patchTracks: vi.fn(),
     getRecordingGroupTracksStrict: vi.fn(),
+    getRecordingTracks: vi.fn(async () => ({})),
     getSmartPlaylistSyncState: vi.fn(),
   },
 }));

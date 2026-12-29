@@ -283,6 +283,136 @@ describe("useTagDataPersistence recovery gate", () => {
   });
 
   // Spotify's views used to read the whole library after every page save.
+  describe("a flush (Backup, import, reset, sync) that also fails", () => {
+    const changed = { ...defaultTagData, tracks: { "spotify:track:4uLU6hMCjMI75M1A2tKUQC": { rating: 5, energy: 0, bpm: null, camelotKey: null, tagIds: [] } } };
+    const editOnce = () => {
+      const options = { isLoading: false, initRef: { current: true }, latestTagDataRef: { current: defaultTagData }, setTagData: vi.fn(), setLastSaved: vi.fn(), saveTimeoutRef: { current: null }, pendingSaveRef: { current: null }, skipNextAutoSaveRef: { current: true }, persistedDataRef: { current: defaultTagData } };
+      const page = renderHook(({ data }) => useTagDataPersistence({ ...options, tagData: data }), { initialProps: { data: defaultTagData } });
+      options.latestTagDataRef.current = changed as never;
+      page.rerender({ data: changed as never });
+      return page;
+    };
+    const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const failedFlush = async () => {
+      let message = "";
+      await act(async () => { await flushLocalPersistence().catch((error: Error) => { message = error.message; }); });
+      expect(message).toContain("Failed to save pending changes");
+    };
+
+    it("keeps the automatic retry going until the edit is saved", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      persistTagDataDiffMock.mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+      editOnce();
+      await wait(100);
+      expect(persistTagDataDiffMock).toHaveBeenCalledTimes(1);
+
+      await failedFlush();
+      expect(persistTagDataDiffMock).toHaveBeenCalledTimes(2);
+
+      await wait(1_000);
+      expect(persistTagDataDiffMock).toHaveBeenCalledTimes(3);
+      expect(persistTagDataDiffMock).toHaveBeenLastCalledWith(defaultTagData, changed);
+      expect(vi.mocked(Spicetify.showNotification).mock.calls.map(([message]) => message)).toEqual([
+        "Tagify couldn't save your latest changes yet. Keep Spotify open while it tries again.",
+        "Your latest changes are saved",
+      ]);
+      await wait(60_000);
+      expect(persistTagDataDiffMock).toHaveBeenCalledTimes(3);
+    });
+
+    it("retries an edit whose first save was the flush", async () => {
+      persistTagDataDiffMock.mockResolvedValueOnce(false);
+      editOnce();
+      await failedFlush();
+      await wait(1_000);
+      expect(persistTagDataDiffMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("doesn't start retrying after the page closes", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      persistTagDataDiffMock.mockResolvedValue(false);
+      const page = editOnce();
+      await wait(100);
+      page.unmount();
+      await wait(60_000);
+      expect(persistTagDataDiffMock).toHaveBeenCalledTimes(2);
+    });
+
+    // A retry left behind by a closed page could write its old edit over a file imported since.
+    it.each([
+      ["a scheduled save", async () => { const page = editOnce(); await wait(100); return page; }],
+      ["the save after a restore", async () => {
+        setLocalPersistencePaused(true);
+        const page = editOnce();
+        await act(async () => { setLocalPersistencePaused(false); await Promise.resolve(); });
+        return page;
+      }],
+    ])("tries once more, and never again, when the page closes while %s is failing", async (_name, startSaving) => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      let fail = () => {};
+      persistTagDataDiffMock.mockResolvedValue(false).mockImplementationOnce(() => new Promise((resolve) => { fail = () => resolve(false); }));
+      const page = await startSaving();
+      expect(persistTagDataDiffMock).toHaveBeenCalledTimes(1);
+      page.unmount();
+      await act(async () => { fail(); });
+      await wait(0);
+      expect(persistTagDataDiffMock).toHaveBeenCalledTimes(2);
+      expect(persistTagDataDiffMock).toHaveBeenLastCalledWith(defaultTagData, changed);
+      await wait(120_000);
+      expect(persistTagDataDiffMock).toHaveBeenCalledTimes(2);
+    });
+
+    const messages = () => vi.mocked(Spicetify.showNotification).mock.calls.map(([message]) => message);
+    const COULD_NOT_SAVE = "Tagify couldn't save your latest changes yet. Keep Spotify open while it tries again.";
+
+    it("says the changes are saved as soon as a flush saves them, and only once", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      persistTagDataDiffMock.mockResolvedValueOnce(false);
+      editOnce();
+      await wait(100);
+      expect(messages()).toEqual([COULD_NOT_SAVE]);
+      await act(async () => { await flushLocalPersistence(); });
+      expect(messages()).toEqual([COULD_NOT_SAVE, "Your latest changes are saved"]);
+      await wait(60_000);
+      expect(messages()).toHaveLength(2);
+    });
+
+    it("waits for an edit made during the retry before it says the changes are saved", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const newer = { ...changed, tracks: { "spotify:track:4uLU6hMCjMI75M1A2tKUQC": { rating: 4, energy: 0, bpm: null, camelotKey: null, tagIds: [] } } };
+      let finishRetry = (): void => {};
+      persistTagDataDiffMock
+        .mockResolvedValueOnce(false)
+        .mockImplementationOnce(() => new Promise((resolve) => { finishRetry = () => resolve({ tracks: {}, otherRecords: false }); }))
+        .mockResolvedValueOnce(false);
+      const page = editOnce();
+      await wait(100);
+      let flush = Promise.resolve();
+      act(() => { flush = flushLocalPersistence().catch(() => {}); });
+      page.rerender({ data: newer as never });
+      await act(async () => { finishRetry(); await flush; });
+      expect(persistTagDataDiffMock).toHaveBeenCalledTimes(3);
+      expect(messages()).toEqual([COULD_NOT_SAVE]);
+      await wait(60_000);
+      expect(persistTagDataDiffMock).toHaveBeenCalledTimes(4);
+      expect(messages()).toEqual([COULD_NOT_SAVE, "Your latest changes are saved"]);
+    });
+
+    it("doesn't say the changes are saved while saving is paused", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      persistTagDataDiffMock.mockResolvedValueOnce(false);
+      editOnce();
+      await wait(100);
+      setLocalPersistencePaused(true);
+      await wait(60_000);
+      expect(persistTagDataDiffMock).toHaveBeenCalledTimes(1);
+      expect(messages()).toEqual([COULD_NOT_SAVE]);
+      await act(async () => { setLocalPersistencePaused(false); });
+      await wait(0);
+      expect(messages()).toEqual([COULD_NOT_SAVE, "Your latest changes are saved"]);
+    });
+  });
+
   it("sends the songs a save wrote so Spotify's views show them without reading the library", async () => {
     const savedRecord = { rating: 4, energy: 0, bpm: null, tagIds: [], dateModified: 5 };
     persistTagDataDiffMock.mockResolvedValueOnce({ tracks: { first: savedRecord, linked: savedRecord }, otherRecords: false });

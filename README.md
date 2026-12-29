@@ -1,6 +1,6 @@
 # Tagify: music tagging and playlist organization for Spotify
 
-Tag, rate and organize your Spotify library your own way: custom tags, energy levels, star ratings, and smart playlists built from them, right inside the Spotify desktop app. Tagify is a free, open source [Spicetify](https://github.com/spicetify/cli) custom app.
+Tag, rate and organize your Spotify library your own way: custom tags, energy levels, star ratings, and smart playlists built from them, right inside the Spotify desktop app. Tagify is a free [Spicetify](https://github.com/spicetify/cli) custom app.
 
 [![GitHub release](https://img.shields.io/github/release/alexk218/tagify.svg)](https://github.com/alexk218/tagify/releases)
 [![GitHub Discussions](https://img.shields.io/github/discussions/alexk218/tagify?color=blue&logo=github&label=discussions)](https://github.com/alexk218/tagify/discussions)
@@ -83,7 +83,7 @@ Discover music and share your tags on [Tagify Community](https://tagify.fm).
 
 ## FAQ
 
-**Is Tagify free?** Yes. The Spotify desktop app and the website are both free, and this app is open source.
+**Is Tagify free?** Yes. The Spotify desktop app and the website are both free.
 
 **Does it work with Apple Music?** The desktop app is for Spotify. On [tagify.fm](https://tagify.fm) you can tag Apple Music songs too.
 

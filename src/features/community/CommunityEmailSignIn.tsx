@@ -111,7 +111,8 @@ export function CommunityEmailSignIn({ pairing, heading = "Create account or sig
         </form>
         <div className={styles.divider} aria-hidden="true"><span>or</span></div>
         <div className={styles.alternatives}>
-          <button type="button" className={styles.secondary} disabled={!pairing.pending} onClick={() => onUseBrowser("apple")}><AppleLogo /> Continue with Apple</button>
+          {/* Finishes on the website's page, so it shows only while that page has the button too. */}
+          {pairing.pending?.appleSignIn ? <button type="button" className={styles.secondary} onClick={() => onUseBrowser("apple")}><AppleLogo /> Continue with Apple</button> : null}
           <button type="button" className={styles.link} disabled={!pairing.pending} onClick={() => onUseBrowser("browser")}>Use my browser instead</button>
         </div>
       </> : <>
